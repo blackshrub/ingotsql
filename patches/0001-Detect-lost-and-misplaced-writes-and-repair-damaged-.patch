@@ -1,0 +1,1763 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 11:52:50 +0000
+Subject: [PATCH] Detect lost and misplaced writes, and repair damaged pages
+ from a standby
+
+The integrity map keeps a fingerprint of the last written version of every page
+outside the relation files. A read that returns an old, foreign or empty page now
+fails like a checksum error. page_repair_hook lets a module supply a good copy
+before the query sees the error; contrib/pg_selfheal fetches it from a standby.
+---
+ contrib/Makefile                              |   1 +
+ contrib/pg_selfheal/Makefile                  |  24 +
+ contrib/pg_selfheal/pg_selfheal--1.0.sql      |  13 +
+ contrib/pg_selfheal/pg_selfheal.c             | 281 +++++++++
+ contrib/pg_selfheal/pg_selfheal.control       |   5 +
+ src/backend/access/transam/xlog.c             |   8 +
+ src/backend/backup/basebackup.c               |   6 +
+ src/backend/catalog/storage.c                 |  12 +
+ src/backend/commands/dbcommands.c             |   9 +
+ src/backend/storage/buffer/bufmgr.c           |  98 +++-
+ src/backend/storage/smgr/Makefile             |   1 +
+ src/backend/storage/smgr/integrity.c          | 549 ++++++++++++++++++
+ src/backend/storage/smgr/md.c                 |  66 +++
+ src/backend/storage/smgr/meson.build          |   1 +
+ src/backend/storage/smgr/smgr.c               |  18 +
+ src/backend/utils/misc/guc_parameters.dat     |   7 +
+ src/backend/utils/misc/guc_tables.c           |   1 +
+ src/backend/utils/misc/postgresql.conf.sample |   2 +
+ src/bin/pg_rewind/filemap.c                   |   6 +
+ src/include/storage/bufmgr.h                  |   8 +
+ src/include/storage/integrity.h               |  67 +++
+ src/include/storage/md.h                      |   2 +
+ src/include/storage/smgr.h                    |   2 +
+ src/include/storage/subsystemlist.h           |   1 +
+ 24 files changed, 1180 insertions(+), 8 deletions(-)
+ create mode 100644 contrib/pg_selfheal/Makefile
+ create mode 100644 contrib/pg_selfheal/pg_selfheal--1.0.sql
+ create mode 100644 contrib/pg_selfheal/pg_selfheal.c
+ create mode 100644 contrib/pg_selfheal/pg_selfheal.control
+ create mode 100644 src/backend/storage/smgr/integrity.c
+ create mode 100644 src/include/storage/integrity.h
+
+diff --git a/contrib/Makefile b/contrib/Makefile
+index 7d91fe7..926fe98 100644
+--- a/contrib/Makefile
++++ b/contrib/Makefile
+@@ -36,6 +36,7 @@ SUBDIRS = \
+ 		pg_overexplain \
+ 		pg_plan_advice \
+ 		pg_prewarm	\
++		pg_selfheal	\
+ 		pg_stash_advice	\
+ 		pg_stat_statements \
+ 		pg_surgery	\
+diff --git a/contrib/pg_selfheal/Makefile b/contrib/pg_selfheal/Makefile
+new file mode 100644
+index 0000000..197860f
+--- /dev/null
++++ b/contrib/pg_selfheal/Makefile
+@@ -0,0 +1,24 @@
++# contrib/pg_selfheal/Makefile
++
++MODULE_big = pg_selfheal
++OBJS = \
++	$(WIN32RES) \
++	pg_selfheal.o
++PGFILEDESC = "pg_selfheal - repair damaged pages with the copy of a standby"
++
++PG_CPPFLAGS = -I$(libpq_srcdir)
++SHLIB_LINK_INTERNAL = $(libpq)
++
++EXTENSION = pg_selfheal
++DATA = pg_selfheal--1.0.sql
++
++ifdef USE_PGXS
++PG_CONFIG = pg_config
++PGXS := $(shell $(PG_CONFIG) --pgxs)
++include $(PGXS)
++else
++subdir = contrib/pg_selfheal
++top_builddir = ../..
++include $(top_builddir)/src/Makefile.global
++include $(top_srcdir)/contrib/contrib-global.mk
++endif
+diff --git a/contrib/pg_selfheal/pg_selfheal--1.0.sql b/contrib/pg_selfheal/pg_selfheal--1.0.sql
+new file mode 100644
+index 0000000..338cb23
+--- /dev/null
++++ b/contrib/pg_selfheal/pg_selfheal--1.0.sql
+@@ -0,0 +1,13 @@
++/* contrib/pg_selfheal/pg_selfheal--1.0.sql */
++
++-- complain if script is sourced in psql, rather than via CREATE EXTENSION
++\echo Use "CREATE EXTENSION pg_selfheal" to load this file. \quit
++
++-- Answers a repair request from the primary. Only a standby of the same cluster answers.
++CREATE FUNCTION read_page(system_identifier int8, timeline int4, tablespace oid, database oid, relfilenode oid,
++                          fork int4, block int8, replayed_to pg_lsn, timeout_ms int4)
++RETURNS bytea
++AS 'MODULE_PATHNAME', 'selfheal_read_page'
++LANGUAGE C STRICT VOLATILE;
++
++REVOKE ALL ON FUNCTION read_page(int8, int4, oid, oid, oid, int4, int8, pg_lsn, int4) FROM PUBLIC;
+diff --git a/contrib/pg_selfheal/pg_selfheal.c b/contrib/pg_selfheal/pg_selfheal.c
+new file mode 100644
+index 0000000..11a9e83
+--- /dev/null
++++ b/contrib/pg_selfheal/pg_selfheal.c
+@@ -0,0 +1,281 @@
++/*-------------------------------------------------------------------------
++ *
++ * pg_selfheal.c
++ *	  Repairs a damaged page of the primary with the copy of a standby.
++ *
++ * The backend that finds the damage holds the I/O of the buffer, so nobody can
++ * change the page while it is repaired.  Every change of the page was flushed
++ * to WAL before the page was written.  A standby that has replayed up to the
++ * current flush position therefore has exactly the version that is missing.
++ *
++ * The page is written back before the query sees it.  No WAL is needed: if the
++ * server crashes before the page is synced, the damage is found again.
++ *
++ * When no standby can help, the read fails with the original error.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * IDENTIFICATION
++ *	  contrib/pg_selfheal/pg_selfheal.c
++ *
++ *-------------------------------------------------------------------------
++ */
++#include "postgres.h"
++
++#include "access/xlog.h"
++#include "access/xlogrecovery.h"
++#include "fmgr.h"
++#include "libpq-fe.h"
++#include "miscadmin.h"
++#include "storage/bufmgr.h"
++#include "storage/fd.h"
++#include "storage/latch.h"
++#include "storage/smgr.h"
++#include "utils/guc.h"
++#include "utils/pg_lsn.h"
++#include "utils/timestamp.h"
++#include "utils/wait_event.h"
++#include "varatt.h"
++
++PG_MODULE_MAGIC_EXT(
++					.name = "pg_selfheal",
++					.version = PG_VERSION
++);
++
++PG_FUNCTION_INFO_V1(selfheal_read_page);
++
++static char *selfheal_source = NULL;
++static int	selfheal_timeout = 5000;
++
++/* A repair, or reading a page for another server, must not start a repair. */
++static bool busy = false;
++
++/*
++ * Wait for the socket.  Returns false when the time is up.
++ */
++static bool
++wait_for_socket(PGconn *conn, int event, TimestampTz deadline)
++{
++	long		left = TimestampDifferenceMilliseconds(GetCurrentTimestamp(), deadline);
++	int			rc;
++
++	if (left <= 0)
++		return false;
++	rc = WaitLatchOrSocket(MyLatch, event | WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
++						   PQsocket(conn), left, PG_WAIT_EXTENSION);
++	if (rc & WL_LATCH_SET)
++	{
++		ResetLatch(MyLatch);
++		CHECK_FOR_INTERRUPTS();
++	}
++	return true;
++}
++
++/*
++ * Ask the standby for a page.  Returns NULL or an error message.
++ */
++static const char *
++fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkNumber forknum,
++		   BlockNumber blocknum, XLogRecPtr lsn, TimeLineID tli, TimestampTz deadline, char *page)
++{
++	PostgresPollingStatusType poll = PGRES_POLLING_WRITING;
++	const char *values[9];
++	bool		checksum_failure;
++
++	while (PQstatus(conn) != CONNECTION_BAD && poll != PGRES_POLLING_OK && poll != PGRES_POLLING_FAILED)
++	{
++		if (!wait_for_socket(conn, poll == PGRES_POLLING_READING ? WL_SOCKET_READABLE : WL_SOCKET_WRITEABLE, deadline))
++			return "connection timed out";
++		poll = PQconnectPoll(conn);
++	}
++	if (PQstatus(conn) != CONNECTION_OK)
++		return pchomp(PQerrorMessage(conn));
++
++	values[0] = psprintf(INT64_FORMAT, (int64) GetSystemIdentifier());
++	values[1] = psprintf("%d", (int) tli);
++	values[2] = psprintf("%u", rlocator.spcOid);
++	values[3] = psprintf("%u", rlocator.dbOid);
++	values[4] = psprintf("%u", rlocator.relNumber);
++	values[5] = psprintf("%d", (int) forknum);
++	values[6] = psprintf("%u", blocknum);
++	values[7] = psprintf("%X/%08X", LSN_FORMAT_ARGS(lsn));
++	values[8] = psprintf("%d", selfheal_timeout);
++	if (!PQsendQueryParams(conn, "SELECT selfheal.read_page($1, $2, $3, $4, $5, $6, $7, $8, $9)",
++						   lengthof(values), NULL, values, NULL, NULL, 1))
++		return pchomp(PQerrorMessage(conn));
++	while (PQisBusy(conn))
++	{
++		if (!wait_for_socket(conn, WL_SOCKET_READABLE, deadline))
++			return "no answer in time";
++		if (!PQconsumeInput(conn))
++			return pchomp(PQerrorMessage(conn));
++	}
++	*res = PQgetResult(conn);
++	if (PQresultStatus(*res) != PGRES_TUPLES_OK)
++		return pchomp(PQresultErrorMessage(*res));
++	if (PQntuples(*res) != 1 || PQgetlength(*res, 0, 0) != BLCKSZ)
++		return "unexpected answer";
++
++	memcpy(page, PQgetvalue(*res, 0, 0), BLCKSZ);
++	if (PageIsNew((Page) page) || PageGetLSN((Page) page) > lsn ||
++		!PageIsVerified((Page) page, blocknum, PIV_LOG_LOG, &checksum_failure))
++		return "the copy of the standby is not usable";
++	return NULL;
++}
++
++static bool
++repair_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *page)
++{
++	PGresult   *volatile res = NULL;
++	PGconn	   *volatile conn = NULL;
++	volatile bool have_fd = false;
++	const char *volatile problem;
++	TimestampTz deadline;
++	TimeLineID	tli;
++	XLogRecPtr	lsn;
++
++	if (busy || selfheal_source[0] == '\0' || RecoveryInProgress())
++		return false;
++
++	lsn = GetFlushRecPtr(&tli);
++	deadline = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), selfheal_timeout);
++
++	busy = true;
++	PG_TRY();
++	{
++		have_fd = AcquireExternalFD();
++		if (have_fd)
++			conn = PQconnectStart(selfheal_source);
++		if (conn == NULL)
++			problem = "out of file descriptors or memory";
++		else
++			problem = fetch_page(conn, &res, smgr->smgr_rlocator.locator, forknum, blocknum,
++								 lsn, tli, deadline, page);
++
++		if (problem == NULL)
++			smgrwrite(smgr, forknum, blocknum, page, false);
++	}
++	PG_FINALLY();
++	{
++		busy = false;
++		PQclear(res);
++		PQfinish(conn);
++		if (have_fd)
++			ReleaseExternalFD();
++		SetLatch(MyLatch);		/* somebody else may have been waiting for it */
++	}
++	PG_END_TRY();
++
++	if (problem != NULL)
++		ereport(LOG,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("could not repair block %u of relation \"%s\": %s",
++						blocknum, relpath(smgr->smgr_rlocator, forknum).str, problem)));
++	else
++		ereport(LOG,
++				(errmsg("repaired block %u of relation \"%s\" with the copy of the standby",
++						blocknum, relpath(smgr->smgr_rlocator, forknum).str)));
++	return problem == NULL;
++}
++
++/*
++ * The other side: read a page of this standby as of a WAL position.
++ */
++Datum
++selfheal_read_page(PG_FUNCTION_ARGS)
++{
++	uint64		sysid = (uint64) PG_GETARG_INT64(0);
++	TimeLineID	tli = (TimeLineID) PG_GETARG_INT32(1);
++	RelFileLocator rlocator = {
++		.spcOid = PG_GETARG_OID(2),
++		.dbOid = PG_GETARG_OID(3),
++		.relNumber = PG_GETARG_OID(4)
++	};
++	int32		forknum = PG_GETARG_INT32(5);
++	int64		blocknum = PG_GETARG_INT64(6);
++	XLogRecPtr	lsn = PG_GETARG_LSN(7);
++	TimestampTz deadline = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), PG_GETARG_INT32(8));
++	TimeLineID	replay_tli;
++	bytea	   *result;
++
++	if (sysid != GetSystemIdentifier())
++		ereport(ERROR,
++				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++				 errmsg("this server belongs to a different database cluster")));
++	if (!RecoveryInProgress())
++		ereport(ERROR,
++				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++				 errmsg("this server is not a standby")));
++	if (forknum < 0 || forknum > MAX_FORKNUM || blocknum < 0 || blocknum > MaxBlockNumber)
++		ereport(ERROR,
++				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
++				 errmsg("invalid fork or block number")));
++
++	while (GetXLogReplayRecPtr(&replay_tli) < lsn)
++	{
++		if (GetCurrentTimestamp() >= deadline)
++			ereport(ERROR,
++					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++					 errmsg("this standby has not replayed up to %X/%08X yet", LSN_FORMAT_ARGS(lsn))));
++		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 5, PG_WAIT_EXTENSION);
++		ResetLatch(MyLatch);
++		CHECK_FOR_INTERRUPTS();
++	}
++	if (replay_tli != tli)
++		ereport(ERROR,
++				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++				 errmsg("this standby is on timeline %u, not %u", replay_tli, tli)));
++
++	result = (bytea *) palloc(VARHDRSZ + BLCKSZ);
++	SET_VARSIZE(result, VARHDRSZ + BLCKSZ);
++
++	busy = true;
++	PG_TRY();
++	{
++		PGAlignedBlock copy;
++		SMgrRelation smgr = smgropen(rlocator, INVALID_PROC_NUMBER);
++		Buffer		buf;
++
++		if (!smgrexists(smgr, forknum) || blocknum >= smgrnblocks(smgr, forknum))
++			ereport(ERROR,
++					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
++					 errmsg("block " INT64_FORMAT " of relation \"%s\" does not exist on this standby",
++							blocknum, relpathperm(rlocator, forknum).str)));
++
++		buf = ReadBufferWithoutRelcache(rlocator, forknum, (BlockNumber) blocknum, RBM_NORMAL, NULL, true);
++		LockBuffer(buf, BUFFER_LOCK_SHARE);
++		memcpy(copy.data, BufferGetPage(buf), BLCKSZ);
++		UnlockReleaseBuffer(buf);
++
++		PageSetChecksum((Page) copy.data, (BlockNumber) blocknum);
++		memcpy(VARDATA(result), copy.data, BLCKSZ);
++	}
++	PG_FINALLY();
++	{
++		busy = false;
++	}
++	PG_END_TRY();
++
++	PG_RETURN_BYTEA_P(result);
++}
++
++void
++_PG_init(void)
++{
++	if (!process_shared_preload_libraries_in_progress)
++		return;
++
++	DefineCustomStringVariable("pg_selfheal.source",
++							   "Connection string of the standby that supplies healthy pages.",
++							   "Empty turns repairs off.",
++							   &selfheal_source, "",
++							   PGC_SIGHUP, GUC_SUPERUSER_ONLY, NULL, NULL, NULL);
++	DefineCustomIntVariable("pg_selfheal.timeout",
++							"Longest time to spend on the repair of one page.",
++							NULL,
++							&selfheal_timeout, 5000, 100, 600000,
++							PGC_SIGHUP, GUC_UNIT_MS, NULL, NULL, NULL);
++	MarkGUCPrefixReserved("pg_selfheal");
++
++	page_repair_hook = repair_page;
++}
+diff --git a/contrib/pg_selfheal/pg_selfheal.control b/contrib/pg_selfheal/pg_selfheal.control
+new file mode 100644
+index 0000000..b263583
+--- /dev/null
++++ b/contrib/pg_selfheal/pg_selfheal.control
+@@ -0,0 +1,5 @@
++comment = 'repair damaged pages with the copy of a standby'
++default_version = '1.0'
++module_pathname = '$libdir/pg_selfheal'
++relocatable = false
++schema = selfheal
+diff --git a/src/backend/access/transam/xlog.c b/src/backend/access/transam/xlog.c
+index f164d87..bc8e1a5 100644
+--- a/src/backend/access/transam/xlog.c
++++ b/src/backend/access/transam/xlog.c
+@@ -86,6 +86,7 @@
+ #include "replication/walsender.h"
+ #include "storage/bufmgr.h"
+ #include "storage/fd.h"
++#include "storage/integrity.h"
+ #include "storage/ipc.h"
+ #include "storage/large_object.h"
+ #include "storage/latch.h"
+@@ -5674,6 +5675,10 @@ StartupXLOG(void)
+ 	else
+ 		didCrash = false;
+ 
++	IntegrityMapStartup(ControlFile->checkPointCopy.redo,
++						ControlFile->data_checksum_version,
++						!didCrash || ControlFile->checkPointCopy.fullPageWrites);
++
+ 	/*
+ 	 * Prepare for WAL recovery if needed.
+ 	 *
+@@ -7704,6 +7709,9 @@ CheckPointGuts(XLogRecPtr checkPointRedo, int flags)
+ 
+ 	/* We deliberately delay 2PC checkpointing as long as possible */
+ 	CheckPointTwoPhase(checkPointRedo);
++
++	IntegrityMapCheckPoint(ControlFile->checkPointCopy.redo, checkPointRedo,
++						   ControlFile->data_checksum_version);
+ }
+ 
+ /*
+diff --git a/src/backend/backup/basebackup.c b/src/backend/backup/basebackup.c
+index 06dc9d7..1660979 100644
+--- a/src/backend/backup/basebackup.c
++++ b/src/backend/backup/basebackup.c
+@@ -178,6 +178,12 @@ static const char *const excludeDirContents[] =
+ 	/* Contents removed on startup, see AsyncShmemInit(). */
+ 	"pg_notify",
+ 
++	/*
++	 * The integrity map describes the files of one server only.  A copy starts
++	 * its own.
++	 */
++	"pg_integrity",
++
+ 	/*
+ 	 * Old contents are loaded for possible debugging but are not required for
+ 	 * normal operation, see SerialInit().
+diff --git a/src/backend/catalog/storage.c b/src/backend/catalog/storage.c
+index e443a49..ac1fdf7 100644
+--- a/src/backend/catalog/storage.c
++++ b/src/backend/catalog/storage.c
+@@ -30,6 +30,7 @@
+ #include "pgstat.h"
+ #include "storage/bulk_write.h"
+ #include "storage/freespace.h"
++#include "storage/integrity.h"
+ #include "storage/proc.h"
+ #include "storage/smgr.h"
+ #include "utils/hsearch.h"
+@@ -511,6 +512,7 @@ RelationCopyStorage(SMgrRelation src, SMgrRelation dst,
+ 		int			piv_flags;
+ 		bool		checksum_failure;
+ 		bool		verified;
++		uint32		expected = 0;
+ 
+ 		/* If we got a cancel signal during the copy of the data, quit */
+ 		CHECK_FOR_INTERRUPTS();
+@@ -523,6 +525,16 @@ RelationCopyStorage(SMgrRelation src, SMgrRelation dst,
+ 			piv_flags |= PIV_IGNORE_CHECKSUM_FAILURE;
+ 		verified = PageIsVerified((Page) buf, blkno, piv_flags,
+ 								  &checksum_failure);
++
++		/* Do not carry an old or a foreign page over to the new place. */
++		if (relpersistence == RELPERSISTENCE_PERMANENT)
++			smgrfingerprints(src, forkNum, blkno, &expected, 1);
++		if (verified && expected != 0 && PageGetFingerprint((Page) buf) != expected)
++		{
++			checksum_failure = true;
++			verified = ignore_checksum_failure;
++		}
++
+ 		if (checksum_failure)
+ 		{
+ 			RelFileLocatorBackend rloc = src->smgr_rlocator;
+diff --git a/src/backend/commands/dbcommands.c b/src/backend/commands/dbcommands.c
+index 5ca1a29..e85df17 100644
+--- a/src/backend/commands/dbcommands.c
++++ b/src/backend/commands/dbcommands.c
+@@ -56,6 +56,7 @@
+ #include "replication/slot.h"
+ #include "storage/copydir.h"
+ #include "storage/fd.h"
++#include "storage/integrity.h"
+ #include "storage/ipc.h"
+ #include "storage/lmgr.h"
+ #include "storage/md.h"
+@@ -619,6 +620,7 @@ CreateDatabaseUsingFileCopy(Oid src_dboid, Oid dst_dboid, Oid src_tsid,
+ 		 * We don't need to copy subdirectories
+ 		 */
+ 		copydir(srcpath, dstpath, false);
++		IntegrityMapCopyDatabase(src_dboid, srctablespace, dst_dboid, dsttablespace);
+ 
+ 		/* Record the filesystem change in XLOG */
+ 		{
+@@ -2214,6 +2216,7 @@ movedb(const char *dbname, const char *tblspcname)
+ 		 * Copy files from the old tablespace to the new one
+ 		 */
+ 		copydir(src_dbpath, dst_dbpath, false);
++		IntegrityMapCopyDatabase(db_id, src_tblspcoid, db_id, dst_tblspcoid);
+ 
+ 		/*
+ 		 * Record the filesystem change in XLOG
+@@ -2308,6 +2311,7 @@ movedb(const char *dbname, const char *tblspcname)
+ 	/*
+ 	 * Remove files from the old tablespace
+ 	 */
++	IntegrityMapDropDatabase(db_id, src_tblspcoid);
+ 	if (!rmtree(src_dbpath, true))
+ 		ereport(WARNING,
+ 				(errmsg("some useless files may be left behind in old database directory \"%s\"",
+@@ -2348,6 +2352,7 @@ movedb_failure_callback(int code, Datum arg)
+ 	/* Get rid of anything we managed to copy to the target directory */
+ 	dstpath = GetDatabasePath(fparms->dest_dboid, fparms->dest_tsoid);
+ 
++	IntegrityMapDropDatabase(fparms->dest_dboid, fparms->dest_tsoid);
+ 	(void) rmtree(dstpath, true);
+ 
+ 	pfree(dstpath);
+@@ -3052,6 +3057,7 @@ remove_dbtablespaces(Oid db_id)
+ 			continue;
+ 		}
+ 
++		IntegrityMapDropDatabase(db_id, dsttablespace);
+ 		if (!rmtree(dstpath, true))
+ 			ereport(WARNING,
+ 					(errmsg("some useless files may be left behind in old database directory \"%s\"",
+@@ -3376,6 +3382,8 @@ dbase_redo(XLogReaderState *record)
+ 		 * We don't need to copy subdirectories
+ 		 */
+ 		copydir(src_path, dst_path, false);
++		IntegrityMapCopyDatabase(xlrec->src_db_id, xlrec->src_tablespace_id,
++								 xlrec->db_id, xlrec->tablespace_id);
+ 
+ 		pfree(src_path);
+ 		pfree(dst_path);
+@@ -3442,6 +3450,7 @@ dbase_redo(XLogReaderState *record)
+ 			dst_path = GetDatabasePath(xlrec->db_id, xlrec->tablespace_ids[i]);
+ 
+ 			/* And remove the physical files */
++			IntegrityMapDropDatabase(xlrec->db_id, xlrec->tablespace_ids[i]);
+ 			if (!rmtree(dst_path, true))
+ 				ereport(WARNING,
+ 						(errmsg("some useless files may be left behind in old database directory \"%s\"",
+diff --git a/src/backend/storage/buffer/bufmgr.c b/src/backend/storage/buffer/bufmgr.c
+index 656f145..23db26a 100644
+--- a/src/backend/storage/buffer/bufmgr.c
++++ b/src/backend/storage/buffer/bufmgr.c
+@@ -56,6 +56,7 @@
+ #include "storage/buf_internals.h"
+ #include "storage/bufmgr.h"
+ #include "storage/fd.h"
++#include "storage/integrity.h"
+ #include "storage/ipc.h"
+ #include "storage/lmgr.h"
+ #include "storage/proc.h"
+@@ -191,6 +192,8 @@ int			bgwriter_lru_maxpages = 100;
+ double		bgwriter_lru_multiplier = 2.0;
+ bool		track_io_timing = false;
+ 
++page_repair_hook_type page_repair_hook = NULL;
++
+ /*
+  * How many buffers PrefetchBuffer callers should try to stay ahead of their
+  * ReadBuffer calls by.  Zero means "never prefetch".  This value is only used
+@@ -1708,6 +1711,48 @@ TrackBufferHit(IOObject io_object, IOContext io_context,
+ 		pgstat_count_buffer_hit(rel);
+ }
+ 
++/*
++ * Helper for ProcessReadBuffersResult() that tries to repair the pages of a
++ * failed read.  Returns true if the operation can go on.
++ */
++static bool
++RepairReadBuffers(ReadBuffersOperation *operation)
++{
++	bool		progress = false;
++
++	if (page_repair_hook == NULL || operation->persistence != RELPERSISTENCE_PERMANENT)
++		return false;
++
++	while (operation->nblocks_done < operation->nblocks)
++	{
++		Buffer		buffer = operation->buffers[operation->nblocks_done];
++		BufferDesc *desc = GetBufferDescriptor(buffer - 1);
++		uint64		buf_state = pg_atomic_read_u64(&desc->state);
++
++		if (!(buf_state & BM_VALID))
++		{
++			if (!(buf_state & BM_IO_ERROR))
++				break;			/* was not part of the failed read */
++
++			/* Others wait for us now.  An error releases the buffer again. */
++			if (StartSharedBufferIO(desc, true, true, NULL) == BUFFER_IO_READY_FOR_IO)
++			{
++				bool		repaired;
++
++				repaired = page_repair_hook(operation->smgr, operation->forknum,
++											operation->blocknum + operation->nblocks_done,
++											(char *) BufferGetBlock(buffer));
++				TerminateBufferIO(desc, false, repaired ? BM_VALID : BM_IO_ERROR, true, false);
++				if (!repaired)
++					return false;
++			}
++		}
++		operation->nblocks_done++;
++		progress = true;
++	}
++	return progress;
++}
++
+ /*
+  * Helper for WaitReadBuffers() that processes the results of a readv
+  * operation, raising an error if necessary.
+@@ -1730,6 +1775,9 @@ ProcessReadBuffersResult(ReadBuffersOperation *operation)
+ 	if (likely(rs != PGAIO_RS_ERROR))
+ 		newly_read_blocks = aio_ret->result.result;
+ 
++	if (rs == PGAIO_RS_ERROR && RepairReadBuffers(operation))
++		return;
++
+ 	if (rs == PGAIO_RS_ERROR || rs == PGAIO_RS_WARNING)
+ 		pgaio_result_report(aio_ret->result, &aio_ret->target_data,
+ 							rs == PGAIO_RS_ERROR ? ERROR : WARNING);
+@@ -1951,6 +1999,8 @@ AsyncReadBuffers(ReadBuffersOperation *operation, int *nblocks_progress)
+ 	PgAioHandle *ioh;
+ 	uint32		ioh_flags = 0;
+ 	void	   *io_pages[MAX_IO_COMBINE_LIMIT];
++	uint32		expected[MAX_IO_COMBINE_LIMIT] = {0};
++	uint64		io_data[MAX_IO_COMBINE_LIMIT];
+ 	IOContext	io_context;
+ 	IOObject	io_object;
+ 	instr_time	io_start;
+@@ -2000,6 +2050,16 @@ AsyncReadBuffers(ReadBuffersOperation *operation, int *nblocks_progress)
+ 		flags |= READ_BUFFERS_IGNORE_CHECKSUM_FAILURES;
+ 
+ 
++	/*
++	 * Look up which version of each page to expect.  This can be done before
++	 * StartBufferIO(): we hold pins, so if another backend reads one of these
++	 * blocks and writes a newer version, the buffer stays valid and we will
++	 * not read it.
++	 */
++	if (persistence == RELPERSISTENCE_PERMANENT)
++		smgrfingerprints(operation->smgr, forknum, blocknum, expected,
++						 operation->nblocks - nblocks_done);
++
+ 	/*
+ 	 * To be allowed to report stats in the local completion callback we need
+ 	 * to prepare to report stats now. This ensures we can safely report the
+@@ -2131,8 +2191,13 @@ AsyncReadBuffers(ReadBuffersOperation *operation, int *nblocks_progress)
+ 	/* get a reference to wait for in WaitReadBuffers() */
+ 	pgaio_io_get_wref(ioh, &operation->io_wref);
+ 
+-	/* provide the list of buffers to the completion callbacks */
+-	pgaio_io_set_handle_data_32(ioh, (uint32 *) io_buffers, io_buffers_len);
++	/*
++	 * Provide the list of buffers to the completion callbacks, with the
++	 * expected version of each page in the upper half.
++	 */
++	for (int i = 0; i < io_buffers_len; i++)
++		io_data[i] = ((uint64) expected[i] << 32) | (uint32) io_buffers[i];
++	pgaio_io_set_handle_data_64(ioh, io_data, io_buffers_len);
+ 
+ 	pgaio_io_register_callbacks(ioh,
+ 								persistence == RELPERSISTENCE_TEMP ?
+@@ -8347,7 +8412,7 @@ buffer_stage_common(PgAioHandle *ioh, bool is_write, bool is_temp)
+ 	/* iterate over all buffers affected by the vectored readv/writev */
+ 	for (int i = 0; i < handle_data_len; i++)
+ 	{
+-		Buffer		buffer = (Buffer) io_data[i];
++		Buffer		buffer = (Buffer) (uint32) io_data[i];
+ 		BufferDesc *buf_hdr = is_temp ?
+ 			GetLocalBufferDescriptor(-buffer - 1)
+ 			: GetBufferDescriptor(buffer - 1);
+@@ -8578,7 +8643,7 @@ buffer_readv_encode_error(PgAioResult *result,
+  */
+ static pg_always_inline void
+ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+-						  uint8 flags, bool failed, bool is_temp,
++						  uint32 expected, uint8 flags, bool failed, bool is_temp,
+ 						  bool *buffer_invalid,
+ 						  bool *failed_checksum,
+ 						  bool *ignored_checksum,
+@@ -8632,6 +8697,8 @@ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+ 	/* Check for garbage data. */
+ 	if (!failed)
+ 	{
++		bool		verified;
++
+ 		/*
+ 		 * If the buffer is not currently pinned by this backend, e.g. because
+ 		 * we're completing this IO after an error, the buffer data will have
+@@ -8645,8 +8712,22 @@ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+ 			VALGRIND_MAKE_MEM_DEFINED(bufdata, BLCKSZ);
+ #endif
+ 
+-		if (!PageIsVerified((Page) bufdata, tag.blockNum, piv_flags,
+-							failed_checksum))
++		verified = PageIsVerified((Page) bufdata, tag.blockNum, piv_flags,
++								  failed_checksum);
++
++		/* An intact page can still be an old or a foreign one. */
++		if (verified && expected != 0 &&
++			PageGetFingerprint((Page) bufdata) != expected)
++		{
++			ereport(LOG,
++					(errcode(ERRCODE_DATA_CORRUPTED),
++					 errmsg("page verification failed, block %u is not the version that was last written",
++							tag.blockNum)));
++			*failed_checksum = true;
++			verified = (flags & READ_BUFFERS_IGNORE_CHECKSUM_FAILURES) != 0;
++		}
++
++		if (!verified)
+ 		{
+ 			if (flags & READ_BUFFERS_ZERO_ON_ERROR)
+ 			{
+@@ -8758,7 +8839,8 @@ buffer_readv_complete(PgAioHandle *ioh, PgAioResult prior_result,
+ 	io_data = pgaio_io_get_handle_data(ioh, &handle_data_len);
+ 	for (uint8 buf_off = 0; buf_off < handle_data_len; buf_off++)
+ 	{
+-		Buffer		buf = io_data[buf_off];
++		Buffer		buf = (Buffer) (uint32) io_data[buf_off];
++		uint32		expected = io_data[buf_off] >> 32;
+ 		bool		failed;
+ 		bool		failed_verification = false;
+ 		bool		failed_checksum = false;
+@@ -8776,7 +8858,7 @@ buffer_readv_complete(PgAioHandle *ioh, PgAioResult prior_result,
+ 			prior_result.status == PGAIO_RS_ERROR
+ 			|| prior_result.result <= buf_off;
+ 
+-		buffer_readv_complete_one(td, buf_off, buf, cb_data, failed, is_temp,
++		buffer_readv_complete_one(td, buf_off, buf, expected, cb_data, failed, is_temp,
+ 								  &failed_verification,
+ 								  &failed_checksum,
+ 								  &ignored_checksum,
+diff --git a/src/backend/storage/smgr/Makefile b/src/backend/storage/smgr/Makefile
+index 1d0b987..c8c9b38 100644
+--- a/src/backend/storage/smgr/Makefile
++++ b/src/backend/storage/smgr/Makefile
+@@ -14,6 +14,7 @@ include $(top_builddir)/src/Makefile.global
+ 
+ OBJS = \
+ 	bulk_write.o \
++	integrity.o \
+ 	md.o \
+ 	smgr.o
+ 
+diff --git a/src/backend/storage/smgr/integrity.c b/src/backend/storage/smgr/integrity.c
+new file mode 100644
+index 0000000..a7acdc8
+--- /dev/null
++++ b/src/backend/storage/smgr/integrity.c
+@@ -0,0 +1,549 @@
++/*-------------------------------------------------------------------------
++ *
++ * integrity.c
++ *	  Integrity map: remembers which version of every page was last written.
++ *
++ * A checksum proves that a page is intact.  It cannot prove that it is the
++ * right page: when the disk loses a write, puts a page in the wrong file or
++ * returns zeroes, the checksum still matches and old or foreign rows are
++ * served without an error.  The map closes that gap.  Outside the relation
++ * files it keeps a fingerprint of every page as it was last written, and each
++ * read from disk is compared with it.
++ *
++ * Layout: pg_integrity/<tablespace>/<database>/<relfilenumber>[_fork][.segment]
++ * with one 8 byte entry per block, so 1 MB for each 1 GB segment.  An entry is
++ * the fingerprint plus a check over the entry, its place and the id of the map.
++ * An entry that fails its own check counts as "not known", as does a missing
++ * entry or file.  Then only the checksum is verified, as without the map, so a
++ * damaged map does not make healthy data unreadable.
++ *
++ * Crash safety: md.c writes the entry right after the page and syncs both for
++ * the same checkpoint.  A page that was written after the redo point has a full
++ * page image in WAL, so replay writes the page and its entry again.  All other
++ * pages were synced together with their entries.  This needs full_page_writes;
++ * without it the map starts from scratch after a crash.
++ *
++ * pg_integrity/state ties the map to the control file.  When the two do not
++ * match, for example because an unmodified PostgreSQL ran on this directory in
++ * between, the map gets a new id, which makes every old entry "not known".
++ *
++ * Free space maps are not covered, they are hints.  Reads of unlogged and
++ * temporary relations do not consult the map, a crash resets them anyway.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * IDENTIFICATION
++ *	  src/backend/storage/smgr/integrity.c
++ *
++ *-------------------------------------------------------------------------
++ */
++#include "postgres.h"
++
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include "access/xlog.h"
++#include "access/xlogrecovery.h"
++#include "access/xlogutils.h"
++#include "miscadmin.h"
++#include "port/pg_crc32c.h"
++#include "storage/bufmgr.h"
++#include "storage/copydir.h"
++#include "storage/integrity.h"
++#include "storage/shmem.h"
++#include "storage/subsystems.h"
++#include "utils/wait_event.h"
++
++#define STATE_FILE		INTEGRITY_DIR "/state"
++#define STATE_MAGIC		0x494D4150
++#define STATE_VERSION	1
++
++typedef struct IntegrityState
++{
++	uint32		magic;
++	uint32		version;
++	uint64		system_identifier;
++	uint64		map_id;			/* part of the check in every entry */
++	XLogRecPtr	redo[2];		/* the control file must have one of these */
++	uint32		checksum_version;
++	pg_crc32c	crc;
++} IntegrityState;
++
++typedef struct IntegrityShared
++{
++	bool		active;
++	IntegrityState state;
++} IntegrityShared;
++
++bool		integrity_map = true;
++
++static IntegrityShared *Shared = NULL;
++
++static void IntegrityMapShmemRequest(void *arg);
++
++const ShmemCallbacks IntegrityMapShmemCallbacks = {
++	.request_fn = IntegrityMapShmemRequest,
++};
++
++static void
++IntegrityMapShmemRequest(void *arg)
++{
++	ShmemRequestStruct(.name = "Integrity Map",
++					   .size = sizeof(IntegrityShared),
++					   .ptr = (void **) &Shared,
++		);
++}
++
++static inline bool
++map_covers(ForkNumber forknum)
++{
++	return Shared != NULL && Shared->active && forknum != FSM_FORKNUM;
++}
++
++static inline uint64
++make_entry(uint32 fingerprint, RelFileLocator rlocator, ForkNumber forknum, BlockNumber blocknum)
++{
++	uint64		h;
++
++	/* The database is left out, so that the map can be copied along with it. */
++	h = hash_combine64(Shared->state.map_id, ((uint64) forknum << 32) | rlocator.relNumber);
++	h = hash_combine64(h, ((uint64) fingerprint << 32) | blocknum);
++	return ((uint64) fingerprint << 32) | (uint32) murmurhash64(h);
++}
++
++static inline pgoff_t
++entry_offset(BlockNumber blocknum)
++{
++	return (pgoff_t) (blocknum % RELSEG_SIZE) * sizeof(uint64);
++}
++
++static void
++map_path(char *path, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno)
++{
++	int			len;
++
++	len = snprintf(path, MAXPGPATH, INTEGRITY_DIR "/%u/%u/%u",
++				   rlocator.spcOid, rlocator.dbOid, rlocator.relNumber);
++	if (forknum != MAIN_FORKNUM)
++		len += snprintf(path + len, MAXPGPATH - len, "_%s", forkNames[forknum]);
++	if (segno > 0)
++		snprintf(path + len, MAXPGPATH - len, ".%u", segno);
++}
++
++/*
++ * Open the map of one segment.  Returns -1 with errno set if that fails.
++ */
++static File
++map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool create)
++{
++	char		path[MAXPGPATH];
++	char		dir[MAXPGPATH];
++	struct stat st;
++	BlockNumber first = segno;
++	File		file;
++
++	map_path(path, rlocator, forknum, segno);
++	file = PathNameOpenFile(path, O_RDWR | PG_BINARY);
++	if (file >= 0 || errno != ENOENT || !create)
++		return file;
++
++	snprintf(dir, sizeof(dir), INTEGRITY_DIR "/%u", rlocator.spcOid);
++	if (MakePGDirectory(dir) < 0 && errno != EEXIST)
++		return -1;
++	snprintf(dir, sizeof(dir), INTEGRITY_DIR "/%u/%u", rlocator.spcOid, rlocator.dbOid);
++	if (MakePGDirectory(dir) < 0 && errno != EEXIST)
++		return -1;
++
++	/*
++	 * Create missing lower segments too.  Loops over the segments of a map
++	 * can then stop at the first one that does not exist.
++	 */
++	while (first > 0)
++	{
++		map_path(path, rlocator, forknum, first - 1);
++		if (stat(path, &st) == 0)
++			break;
++		first--;
++	}
++	for (;; first++)
++	{
++		map_path(path, rlocator, forknum, first);
++		file = PathNameOpenFile(path, O_RDWR | O_CREAT | PG_BINARY);
++		if (file < 0 || first == segno)
++			return file;
++		FileClose(file);
++	}
++}
++
++/*
++ * Remember the pages that were just written to consecutive blocks.
++ */
++void
++IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
++				  File *file, BlockNumber blocknum, const void **pages, int npages)
++{
++	uint64		entries[PG_IOV_MAX];
++	ssize_t		size = npages * sizeof(uint64);
++	ssize_t		written;
++	bool		known = false;
++
++	if (!map_covers(forknum))
++		return;
++
++	Assert(npages <= lengthof(entries));
++	for (int i = 0; i < npages; i++)
++	{
++		uint32		fingerprint = PageGetFingerprint(pages[i]);
++
++		entries[i] = 0;
++		if (fingerprint != 0)
++		{
++			entries[i] = make_entry(fingerprint, rlocator, forknum, blocknum + i);
++			known = true;
++		}
++	}
++
++	if (*file < 0)
++	{
++		*file = map_open(rlocator, forknum, segno, known);
++		if (*file < 0 && errno == ENOENT && !known)
++			return;				/* there is nothing to forget */
++		if (*file < 0)
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not open integrity map of relation \"%s\": %m",
++							relpathperm(rlocator, forknum).str)));
++	}
++
++	errno = 0;
++	written = FileWrite(*file, entries, size, entry_offset(blocknum), WAIT_EVENT_DATA_FILE_WRITE);
++	if (written != size)
++	{
++		if (errno == 0)
++			errno = ENOSPC;
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not write file \"%s\": %m", FilePathName(*file))));
++	}
++}
++
++/*
++ * Look up what was last written to consecutive blocks.  Blocks the map does
++ * not know get 0.  Trouble with the map is logged but is not an error, the
++ * pages can still be read.
++ */
++void
++IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
++				 File *file, BlockNumber blocknum, uint32 *fingerprints, int npages)
++{
++	uint64		entries[MAX_IO_COMBINE_LIMIT];
++	ssize_t		got;
++
++	Assert(npages <= lengthof(entries));
++	memset(fingerprints, 0, npages * sizeof(uint32));
++
++	/*
++	 * Before the database is consistent, replay may meet pages that are newer
++	 * or older than their entries.  It overwrites them with full page images.
++	 */
++	if (!map_covers(forknum) || (InRecovery && !reachedConsistency))
++		return;
++
++	if (*file < 0)
++		*file = map_open(rlocator, forknum, segno, false);
++	if (*file < 0)
++	{
++		if (errno != ENOENT)
++			ereport(LOG,
++					(errcode_for_file_access(),
++					 errmsg("could not open integrity map of relation \"%s\": %m",
++							relpathperm(rlocator, forknum).str)));
++		return;
++	}
++
++	got = FileRead(*file, entries, npages * sizeof(uint64), entry_offset(blocknum),
++				   WAIT_EVENT_DATA_FILE_READ);
++	if (got < 0)
++		ereport(LOG,
++				(errcode_for_file_access(),
++				 errmsg("could not read file \"%s\": %m", FilePathName(*file))));
++
++	for (int i = 0; i < got / (ssize_t) sizeof(uint64); i++)
++	{
++		uint32		fingerprint = entries[i] >> 32;
++
++		if (fingerprint != 0 &&
++			entries[i] == make_entry(fingerprint, rlocator, forknum, blocknum + i))
++			fingerprints[i] = fingerprint;
++	}
++}
++
++/*
++ * Forget all blocks from nblocks on.  This must come before the relation is
++ * truncated: a block that is added later starts as zeroes and must not meet
++ * the entry of its predecessor.
++ */
++void
++IntegrityMapTruncate(RelFileLocator rlocator, ForkNumber forknum, BlockNumber nblocks)
++{
++	BlockNumber first = nblocks / RELSEG_SIZE;
++
++	if (!map_covers(forknum))
++		return;
++
++	for (BlockNumber segno = first;; segno++)
++	{
++		char		path[MAXPGPATH];
++
++		map_path(path, rlocator, forknum, segno);
++		if (pg_truncate(path, segno == first ? entry_offset(nblocks) : 0) < 0)
++		{
++			if (errno == ENOENT)
++				break;
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not truncate file \"%s\": %m", path)));
++		}
++	}
++}
++
++/*
++ * Remove the map of a fork, highest segment first, so that an interrupted
++ * removal does not leave segments behind that nobody looks for.
++ */
++void
++IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum)
++{
++	char		path[MAXPGPATH];
++	struct stat st;
++	BlockNumber nsegs = 0;
++
++	if (!map_covers(forknum))
++		return;
++
++	for (;; nsegs++)
++	{
++		map_path(path, rlocator, forknum, nsegs);
++		if (stat(path, &st) < 0)
++			break;
++	}
++	while (nsegs > 0)
++	{
++		map_path(path, rlocator, forknum, --nsegs);
++		if (unlink(path) < 0 && errno != ENOENT)
++			ereport(WARNING,
++					(errcode_for_file_access(),
++					 errmsg("could not remove file \"%s\": %m", path)));
++	}
++}
++
++/*
++ * Sync the map of a segment, using the given file if the caller has it open.
++ * On failure returns -1 with errno set and the name of the file in path.
++ */
++int
++IntegrityMapSync(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
++				 File file, char *path)
++{
++	File		opened = -1;
++	int			result;
++	int			save_errno;
++
++	if (!map_covers(forknum))
++		return 0;
++
++	if (file < 0)
++	{
++		file = opened = map_open(rlocator, forknum, segno, false);
++		if (file < 0)
++		{
++			if (errno == ENOENT)
++				return 0;		/* no page of this segment is known */
++			map_path(path, rlocator, forknum, segno);
++			return -1;
++		}
++	}
++
++	result = FileSync(file, WAIT_EVENT_DATA_FILE_SYNC);
++	save_errno = errno;
++	if (result < 0)
++		strlcpy(path, FilePathName(file), MAXPGPATH);
++	if (opened >= 0)
++		FileClose(opened);
++	errno = save_errno;
++	return result;
++}
++
++void
++IntegrityMapClose(File *file)
++{
++	if (*file >= 0)
++		FileClose(*file);
++	*file = -1;
++}
++
++/*
++ * Follow a database whose files are copied or removed as a whole directory.
++ */
++void
++IntegrityMapDropDatabase(Oid db, Oid spc)
++{
++	char		path[MAXPGPATH];
++	struct stat st;
++
++	snprintf(path, sizeof(path), INTEGRITY_DIR "/%u/%u", spc, db);
++	if (stat(path, &st) == 0 && !rmtree(path, true))
++		ereport(WARNING,
++				(errmsg("some useless files may be left behind in directory \"%s\"", path)));
++}
++
++void
++IntegrityMapCopyDatabase(Oid src_db, Oid src_spc, Oid dst_db, Oid dst_spc)
++{
++	char		src[MAXPGPATH];
++	char		dst[MAXPGPATH];
++	struct stat st;
++
++	IntegrityMapDropDatabase(dst_db, dst_spc);
++
++	snprintf(src, sizeof(src), INTEGRITY_DIR "/%u/%u", src_spc, src_db);
++	if (!map_covers(MAIN_FORKNUM) || stat(src, &st) < 0)
++		return;
++
++	snprintf(dst, sizeof(dst), INTEGRITY_DIR "/%u", dst_spc);
++	if (MakePGDirectory(dst) < 0 && errno != EEXIST)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not create directory \"%s\": %m", dst)));
++	snprintf(dst, sizeof(dst), INTEGRITY_DIR "/%u/%u", dst_spc, dst_db);
++	copydir(src, dst, false);
++}
++
++static pg_crc32c
++state_crc(const IntegrityState *state)
++{
++	pg_crc32c	crc;
++
++	INIT_CRC32C(crc);
++	COMP_CRC32C(crc, state, offsetof(IntegrityState, crc));
++	FIN_CRC32C(crc);
++	return crc;
++}
++
++/*
++ * The state fits in one disk sector, so like pg_control it is overwritten in
++ * place.  A torn write fails the CRC, and then the map starts from scratch.
++ */
++static void
++write_state(void)
++{
++	IntegrityState *state = &Shared->state;
++	int			fd;
++
++	state->crc = state_crc(state);
++
++	fd = OpenTransientFile(STATE_FILE, O_RDWR | O_CREAT | PG_BINARY);
++	if (fd < 0)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not open file \"%s\": %m", STATE_FILE)));
++	errno = 0;
++	if (write(fd, state, sizeof(*state)) != sizeof(*state))
++	{
++		if (errno == 0)
++			errno = ENOSPC;
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not write file \"%s\": %m", STATE_FILE)));
++	}
++	if (pg_fsync(fd) != 0)
++		ereport(data_sync_elevel(ERROR),
++				(errcode_for_file_access(),
++				 errmsg("could not fsync file \"%s\": %m", STATE_FILE)));
++	if (CloseTransientFile(fd) != 0)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not close file \"%s\": %m", STATE_FILE)));
++}
++
++static bool
++read_state(IntegrityState *state)
++{
++	int			fd = OpenTransientFile(STATE_FILE, O_RDONLY | PG_BINARY);
++	bool		ok;
++
++	if (fd < 0)
++		return false;
++	ok = read(fd, state, sizeof(*state)) == sizeof(*state) &&
++		state->magic == STATE_MAGIC &&
++		state->version == STATE_VERSION &&
++		state->crc == state_crc(state);
++	CloseTransientFile(fd);
++	return ok;
++}
++
++/*
++ * Decide at server start whether the map still belongs to the data files.
++ * redo and checksum_version come from the control file.  The caller does not
++ * trust the map after a crash without full page writes.
++ */
++void
++IntegrityMapStartup(XLogRecPtr redo, uint32 checksum_version, bool trusted)
++{
++	IntegrityState *state = &Shared->state;
++	struct stat st;
++
++	if (!integrity_map)
++	{
++		/* Pages will change behind the back of the map, so give up its id. */
++		if (stat(STATE_FILE, &st) == 0)
++			durable_unlink(STATE_FILE, ERROR);
++		return;
++	}
++
++	if (!trusted || !read_state(state) ||
++		state->system_identifier != GetSystemIdentifier() ||
++		state->checksum_version != checksum_version ||
++		(state->redo[0] != redo && state->redo[1] != redo))
++	{
++		memset(state, 0, sizeof(*state));
++		state->magic = STATE_MAGIC;
++		state->version = STATE_VERSION;
++		state->system_identifier = GetSystemIdentifier();
++		state->checksum_version = checksum_version;
++		state->redo[0] = state->redo[1] = redo;
++		if (!pg_strong_random(&state->map_id, sizeof(state->map_id)))
++			ereport(ERROR,
++					(errcode(ERRCODE_INTERNAL_ERROR),
++					 errmsg("could not generate the id of the integrity map")));
++
++		if (MakePGDirectory(INTEGRITY_DIR) < 0 && errno != EEXIST)
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not create directory \"%s\": %m", INTEGRITY_DIR)));
++		write_state();
++		fsync_fname(INTEGRITY_DIR, true);
++		if (IsPostmasterEnvironment)
++			ereport(LOG,
++					(errmsg("starting a new integrity map"),
++					 errdetail("Pages are covered from the next time they are written.")));
++	}
++	Shared->active = true;
++}
++
++/*
++ * Called after all pages of a checkpoint were synced and before the control
++ * file is updated.  Until that happens the old redo point stays valid.
++ */
++void
++IntegrityMapCheckPoint(XLogRecPtr old_redo, XLogRecPtr new_redo, uint32 checksum_version)
++{
++	if (!map_covers(MAIN_FORKNUM))
++		return;
++
++	Shared->state.redo[0] = old_redo;
++	Shared->state.redo[1] = new_redo;
++	Shared->state.checksum_version = checksum_version;
++	write_state();
++}
+diff --git a/src/backend/storage/smgr/md.c b/src/backend/storage/smgr/md.c
+index dee2903..066fa90 100644
+--- a/src/backend/storage/smgr/md.c
++++ b/src/backend/storage/smgr/md.c
+@@ -35,6 +35,7 @@
+ #include "storage/aio.h"
+ #include "storage/bufmgr.h"
+ #include "storage/fd.h"
++#include "storage/integrity.h"
+ #include "storage/md.h"
+ #include "storage/relfilelocator.h"
+ #include "storage/smgr.h"
+@@ -93,6 +94,7 @@ typedef struct _MdfdVec
+ {
+ 	File		mdfd_vfd;		/* fd number in fd.c's pool */
+ 	BlockNumber mdfd_segno;		/* segment number, from 0 */
++	File		mdfd_imap;		/* integrity map of the segment, or -1 */
+ } MdfdVec;
+ 
+ static MemoryContext MdCxt;		/* context for all MdfdVec objects */
+@@ -248,6 +250,10 @@ mdcreate(SMgrRelation reln, ForkNumber forknum, bool isRedo)
+ 
+ 	fd = PathNameOpenFile(path.str, _mdfd_open_flags() | O_CREAT | O_EXCL);
+ 
++	/* A new file must not inherit what the map knew about an older one. */
++	if (fd >= 0 && !SmgrIsTemp(reln))
++		IntegrityMapUnlink(reln->smgr_rlocator.locator, forknum);
++
+ 	if (fd < 0)
+ 	{
+ 		int			save_errno = errno;
+@@ -268,6 +274,7 @@ mdcreate(SMgrRelation reln, ForkNumber forknum, bool isRedo)
+ 	mdfd = &reln->md_seg_fds[forknum][0];
+ 	mdfd->mdfd_vfd = fd;
+ 	mdfd->mdfd_segno = 0;
++	mdfd->mdfd_imap = -1;
+ 
+ 	if (!SmgrIsTemp(reln))
+ 		register_dirty_segment(reln, forknum, mdfd);
+@@ -380,6 +387,9 @@ mdunlinkfork(RelFileLocatorBackend rlocator, ForkNumber forknum, bool isRedo)
+ 
+ 	path = relpath(rlocator, forknum);
+ 
++	if (!RelFileLocatorBackendIsTemp(rlocator))
++		IntegrityMapUnlink(rlocator.locator, forknum);
++
+ 	/*
+ 	 * Truncate and then unlink the first segment, or just register a request
+ 	 * to unlink it later, as described in the comments for mdunlink().
+@@ -537,6 +547,10 @@ mdextend(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
+ 				 errhint("Check free disk space.")));
+ 	}
+ 
++	if (!SmgrIsTemp(reln))
++		IntegrityMapStore(reln->smgr_rlocator.locator, forknum, v->mdfd_segno,
++						  &v->mdfd_imap, blocknum, &buffer, 1);
++
+ 	if (!skipFsync && !SmgrIsTemp(reln))
+ 		register_dirty_segment(reln, forknum, v);
+ 
+@@ -701,6 +715,7 @@ mdopenfork(SMgrRelation reln, ForkNumber forknum, int behavior)
+ 	mdfd = &reln->md_seg_fds[forknum][0];
+ 	mdfd->mdfd_vfd = fd;
+ 	mdfd->mdfd_segno = 0;
++	mdfd->mdfd_imap = -1;
+ 
+ 	Assert(_mdnblocks(reln, forknum, mdfd) <= ((BlockNumber) RELSEG_SIZE));
+ 
+@@ -736,6 +751,7 @@ mdclose(SMgrRelation reln, ForkNumber forknum)
+ 		MdfdVec    *v = &reln->md_seg_fds[forknum][nopensegs - 1];
+ 
+ 		FileClose(v->mdfd_vfd);
++		IntegrityMapClose(&v->mdfd_imap);
+ 		_fdvec_resize(reln, forknum, nopensegs - 1);
+ 		nopensegs--;
+ 	}
+@@ -1060,6 +1076,26 @@ mdstartreadv(PgAioHandle *ioh,
+ 	 */
+ }
+ 
++/*
++ * mdfingerprints() -- What the integrity map knows about a range of blocks.
++ *
++ * Gives 0 for blocks that are not known.
++ */
++void
++mdfingerprints(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
++			   uint32 *fingerprints, BlockNumber nblocks)
++{
++	BlockNumber in_segment = RELSEG_SIZE - (blocknum % ((BlockNumber) RELSEG_SIZE));
++	MdfdVec    *v;
++
++	memset(fingerprints, 0, nblocks * sizeof(uint32));
++
++	v = _mdfd_getseg(reln, forknum, blocknum, false, EXTENSION_RETURN_NULL);
++	if (v != NULL && !SmgrIsTemp(reln))
++		IntegrityMapLoad(reln->smgr_rlocator.locator, forknum, v->mdfd_segno,
++						 &v->mdfd_imap, blocknum, fingerprints, Min(nblocks, in_segment));
++}
++
+ /*
+  * mdwritev() -- Write the supplied blocks at the appropriate location.
+  *
+@@ -1156,6 +1192,10 @@ mdwritev(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
+ 			iovcnt = compute_remaining_iovec(iov, iov, iovcnt, nbytes);
+ 		}
+ 
++		if (!SmgrIsTemp(reln))
++			IntegrityMapStore(reln->smgr_rlocator.locator, forknum, v->mdfd_segno,
++							  &v->mdfd_imap, blocknum, buffers, nblocks_this_segment);
++
+ 		if (!skipFsync && !SmgrIsTemp(reln))
+ 			register_dirty_segment(reln, forknum, v);
+ 
+@@ -1305,6 +1345,13 @@ mdtruncate(SMgrRelation reln, ForkNumber forknum,
+ 	BlockNumber priorblocks;
+ 	int			curopensegs;
+ 
++	/*
++	 * Comes first, and also when the relation has the right size already: the
++	 * server may have crashed between the two on an earlier attempt.
++	 */
++	if (!SmgrIsTemp(reln))
++		IntegrityMapTruncate(reln->smgr_rlocator.locator, forknum, nblocks);
++
+ 	if (nblocks > curnblk)
+ 	{
+ 		/* Bogus request ... but no complaint if InRecovery */
+@@ -1350,6 +1397,7 @@ mdtruncate(SMgrRelation reln, ForkNumber forknum,
+ 			Assert(v != &reln->md_seg_fds[forknum][0]);
+ 
+ 			FileClose(v->mdfd_vfd);
++			IntegrityMapClose(&v->mdfd_imap);
+ 			_fdvec_resize(reln, forknum, curopensegs - 1);
+ 		}
+ 		else if (priorblocks + ((BlockNumber) RELSEG_SIZE) > nblocks)
+@@ -1420,6 +1468,7 @@ mdregistersync(SMgrRelation reln, ForkNumber forknum)
+ 		if (segno > min_inactive_seg)
+ 		{
+ 			FileClose(v->mdfd_vfd);
++			IntegrityMapClose(&v->mdfd_imap);
+ 			_fdvec_resize(reln, forknum, segno - 1);
+ 		}
+ 
+@@ -1480,10 +1529,22 @@ mdimmedsync(SMgrRelation reln, ForkNumber forknum)
+ 					 errmsg("could not fsync file \"%s\": %m",
+ 							FilePathName(v->mdfd_vfd))));
+ 
++		if (!SmgrIsTemp(reln))
++		{
++			char		mappath[MAXPGPATH];
++
++			if (IntegrityMapSync(reln->smgr_rlocator.locator, forknum, v->mdfd_segno,
++								 v->mdfd_imap, mappath) < 0)
++				ereport(data_sync_elevel(ERROR),
++						(errcode_for_file_access(),
++						 errmsg("could not fsync file \"%s\": %m", mappath)));
++		}
++
+ 		/* Close inactive segments immediately */
+ 		if (segno > min_inactive_seg)
+ 		{
+ 			FileClose(v->mdfd_vfd);
++			IntegrityMapClose(&v->mdfd_imap);
+ 			_fdvec_resize(reln, forknum, segno - 1);
+ 		}
+ 
+@@ -1736,6 +1797,7 @@ _mdfd_openseg(SMgrRelation reln, ForkNumber forknum, BlockNumber segno,
+ 	v = &reln->md_seg_fds[forknum][segno];
+ 	v->mdfd_vfd = fd;
+ 	v->mdfd_segno = segno;
++	v->mdfd_imap = -1;
+ 
+ 	Assert(_mdnblocks(reln, forknum, v) <= ((BlockNumber) RELSEG_SIZE));
+ 
+@@ -1906,6 +1968,7 @@ mdsyncfiletag(const FileTag *ftag, char *path)
+ {
+ 	SMgrRelation reln = smgropen(ftag->rlocator, INVALID_PROC_NUMBER);
+ 	File		file;
++	File		imap = -1;
+ 	instr_time	io_start;
+ 	bool		need_to_close;
+ 	int			result,
+@@ -1916,6 +1979,7 @@ mdsyncfiletag(const FileTag *ftag, char *path)
+ 	{
+ 		file = reln->md_seg_fds[ftag->forknum][ftag->segno].mdfd_vfd;
+ 		strlcpy(path, FilePathName(file), MAXPGPATH);
++		imap = reln->md_seg_fds[ftag->forknum][ftag->segno].mdfd_imap;
+ 		need_to_close = false;
+ 	}
+ 	else
+@@ -1935,6 +1999,8 @@ mdsyncfiletag(const FileTag *ftag, char *path)
+ 
+ 	/* Sync the file. */
+ 	result = FileSync(file, WAIT_EVENT_DATA_FILE_SYNC);
++	if (result == 0)
++		result = IntegrityMapSync(ftag->rlocator, ftag->forknum, ftag->segno, imap, path);
+ 	save_errno = errno;
+ 
+ 	if (need_to_close)
+diff --git a/src/backend/storage/smgr/meson.build b/src/backend/storage/smgr/meson.build
+index 3785c40..e662c18 100644
+--- a/src/backend/storage/smgr/meson.build
++++ b/src/backend/storage/smgr/meson.build
+@@ -2,6 +2,7 @@
+ 
+ backend_sources += files(
+   'bulk_write.c',
++  'integrity.c',
+   'md.c',
+   'smgr.c',
+ )
+diff --git a/src/backend/storage/smgr/smgr.c b/src/backend/storage/smgr/smgr.c
+index 5391640..b92ee7b 100644
+--- a/src/backend/storage/smgr/smgr.c
++++ b/src/backend/storage/smgr/smgr.c
+@@ -111,6 +111,9 @@ typedef struct f_smgr
+ 									SMgrRelation reln, ForkNumber forknum,
+ 									BlockNumber blocknum,
+ 									void **buffers, BlockNumber nblocks);
++	void		(*smgr_fingerprints) (SMgrRelation reln, ForkNumber forknum,
++									  BlockNumber blocknum,
++									  uint32 *fingerprints, BlockNumber nblocks);
+ 	void		(*smgr_writev) (SMgrRelation reln, ForkNumber forknum,
+ 								BlockNumber blocknum,
+ 								const void **buffers, BlockNumber nblocks,
+@@ -141,6 +144,7 @@ static const f_smgr smgrsw[] = {
+ 		.smgr_maxcombine = mdmaxcombine,
+ 		.smgr_readv = mdreadv,
+ 		.smgr_startreadv = mdstartreadv,
++		.smgr_fingerprints = mdfingerprints,
+ 		.smgr_writev = mdwritev,
+ 		.smgr_writeback = mdwriteback,
+ 		.smgr_nblocks = mdnblocks,
+@@ -761,6 +765,20 @@ smgrstartreadv(PgAioHandle *ioh,
+ 	RESUME_INTERRUPTS();
+ }
+ 
++/*
++ * smgrfingerprints() -- Look up which version of each block was last written.
++ *
++ * The fingerprint of an unknown version is 0, see integrity.c.
++ */
++void
++smgrfingerprints(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
++				 uint32 *fingerprints, BlockNumber nblocks)
++{
++	HOLD_INTERRUPTS();
++	smgrsw[reln->smgr_which].smgr_fingerprints(reln, forknum, blocknum, fingerprints, nblocks);
++	RESUME_INTERRUPTS();
++}
++
+ /*
+  * smgrwritev() -- Write the supplied buffers out.
+  *
+diff --git a/src/backend/utils/misc/guc_parameters.dat b/src/backend/utils/misc/guc_parameters.dat
+index f08536a..b7e567b 100644
+--- a/src/backend/utils/misc/guc_parameters.dat
++++ b/src/backend/utils/misc/guc_parameters.dat
+@@ -1361,6 +1361,13 @@
+   boot_val => 'true',
+ },
+ 
++{ name => 'integrity_map', type => 'bool', context => 'PGC_POSTMASTER', group => 'ERROR_HANDLING_OPTIONS',
++  short_desc => 'Detects lost and misplaced page writes.',
++  long_desc => 'Remembers outside the relation files which version of each page was last written and compares every page read from disk with it.',
++  variable => 'integrity_map',
++  boot_val => 'true',
++},
++
+ { name => 'IntervalStyle', type => 'enum', context => 'PGC_USERSET', group => 'CLIENT_CONN_LOCALE',
+   short_desc => 'Sets the display format for interval values.',
+   flags => 'GUC_REPORT',
+diff --git a/src/backend/utils/misc/guc_tables.c b/src/backend/utils/misc/guc_tables.c
+index 5bed0bf..5f1690d 100644
+--- a/src/backend/utils/misc/guc_tables.c
++++ b/src/backend/utils/misc/guc_tables.c
+@@ -83,6 +83,7 @@
+ #include "storage/bufpage.h"
+ #include "storage/copydir.h"
+ #include "storage/fd.h"
++#include "storage/integrity.h"
+ #include "storage/io_worker.h"
+ #include "storage/large_object.h"
+ #include "storage/pg_shmem.h"
+diff --git a/src/backend/utils/misc/postgresql.conf.sample b/src/backend/utils/misc/postgresql.conf.sample
+index 5218395..6c9f15a 100644
+--- a/src/backend/utils/misc/postgresql.conf.sample
++++ b/src/backend/utils/misc/postgresql.conf.sample
+@@ -910,6 +910,8 @@
+                                         # data?
+                                         # (change requires restart)
+ #recovery_init_sync_method = fsync      # fsync, syncfs (Linux 5.8+)
++#integrity_map = on                     # detect lost and misplaced page writes
++                                        # (change requires restart)
+ 
+ 
+ #------------------------------------------------------------------------------
+diff --git a/src/bin/pg_rewind/filemap.c b/src/bin/pg_rewind/filemap.c
+index b79c47f..85050cb 100644
+--- a/src/bin/pg_rewind/filemap.c
++++ b/src/bin/pg_rewind/filemap.c
+@@ -135,6 +135,12 @@ static const char *const excludeDirContents[] =
+ 	/* Contents removed on startup, see AsyncShmemInit(). */
+ 	"pg_notify",
+ 
++	/*
++	 * The integrity map describes the files of one server only.  A copy starts
++	 * its own.
++	 */
++	"pg_integrity",
++
+ 	/*
+ 	 * Old contents are loaded for possible debugging but are not required for
+ 	 * normal operation, see SerialInit().
+diff --git a/src/include/storage/bufmgr.h b/src/include/storage/bufmgr.h
+index 6837b35..3e114fa 100644
+--- a/src/include/storage/bufmgr.h
++++ b/src/include/storage/bufmgr.h
+@@ -237,6 +237,14 @@ extern Buffer ReadBuffer(Relation reln, BlockNumber blockNum);
+ extern Buffer ReadBufferExtended(Relation reln, ForkNumber forkNum,
+ 								 BlockNumber blockNum, ReadBufferMode mode,
+ 								 BufferAccessStrategy strategy);
++/*
++ * Called when a page of a permanent relation could not be read or is damaged.
++ * Puts a good copy in page and on disk and returns true, or returns false.
++ */
++typedef bool (*page_repair_hook_type) (SMgrRelation smgr, ForkNumber forknum,
++									   BlockNumber blocknum, char *page);
++extern PGDLLIMPORT page_repair_hook_type page_repair_hook;
++
+ extern Buffer ReadBufferWithoutRelcache(RelFileLocator rlocator,
+ 										ForkNumber forkNum, BlockNumber blockNum,
+ 										ReadBufferMode mode, BufferAccessStrategy strategy,
+diff --git a/src/include/storage/integrity.h b/src/include/storage/integrity.h
+new file mode 100644
+index 0000000..a7b2211
+--- /dev/null
++++ b/src/include/storage/integrity.h
+@@ -0,0 +1,67 @@
++/*-------------------------------------------------------------------------
++ *
++ * integrity.h
++ *	  Integrity map: remembers which version of every page was last written.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * src/include/storage/integrity.h
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef INTEGRITY_H
++#define INTEGRITY_H
++
++#include "common/hashfn.h"
++#include "common/relpath.h"
++#include "storage/block.h"
++#include "storage/bufpage.h"
++#include "storage/fd.h"
++#include "storage/relfilelocator.h"
++
++/* Directory of the map, relative to the data directory */
++#define INTEGRITY_DIR	"pg_integrity"
++
++extern PGDLLIMPORT bool integrity_map;
++
++/*
++ * Fingerprint of a page version, or 0 for a page that was never initialized.
++ *
++ * The checksum in the page header vouches for the content, and the LSN and
++ * the checksum together tell this version from every other one, so there is
++ * no need to read the rest of the page.
++ */
++static inline uint32
++PageGetFingerprint(const PageData *page)
++{
++	uint32		fingerprint;
++
++	if (PageIsNew(page))
++		return 0;
++
++	fingerprint = (uint32) (murmurhash64(PageGetLSN(page) ^
++										 ((uint64) ((const PageHeaderData *) page)->pd_checksum << 48)) >> 32);
++	return fingerprint != 0 ? fingerprint : 1;
++}
++
++extern void IntegrityMapStartup(XLogRecPtr redo, uint32 checksum_version, bool trusted);
++extern void IntegrityMapCheckPoint(XLogRecPtr old_redo, XLogRecPtr new_redo,
++								   uint32 checksum_version);
++
++extern void IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum,
++							  BlockNumber segno, File *file, BlockNumber blocknum,
++							  const void **pages, int npages);
++extern void IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum,
++							 BlockNumber segno, File *file, BlockNumber blocknum,
++							 uint32 *fingerprints, int npages);
++extern void IntegrityMapTruncate(RelFileLocator rlocator, ForkNumber forknum,
++								 BlockNumber nblocks);
++extern void IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum);
++extern int	IntegrityMapSync(RelFileLocator rlocator, ForkNumber forknum,
++							 BlockNumber segno, File file, char *path);
++extern void IntegrityMapClose(File *file);
++
++extern void IntegrityMapCopyDatabase(Oid src_db, Oid src_spc, Oid dst_db, Oid dst_spc);
++extern void IntegrityMapDropDatabase(Oid db, Oid spc);
++
++#endif							/* INTEGRITY_H */
+diff --git a/src/include/storage/md.h b/src/include/storage/md.h
+index b8d1032..5ad07f7 100644
+--- a/src/include/storage/md.h
++++ b/src/include/storage/md.h
+@@ -42,6 +42,8 @@ extern void mdreadv(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
+ extern void mdstartreadv(PgAioHandle *ioh,
+ 						 SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
+ 						 void **buffers, BlockNumber nblocks);
++extern void mdfingerprints(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
++						   uint32 *fingerprints, BlockNumber nblocks);
+ extern void mdwritev(SMgrRelation reln, ForkNumber forknum,
+ 					 BlockNumber blocknum,
+ 					 const void **buffers, BlockNumber nblocks, bool skipFsync);
+diff --git a/src/include/storage/smgr.h b/src/include/storage/smgr.h
+index 09bd42f..4c6a8ab 100644
+--- a/src/include/storage/smgr.h
++++ b/src/include/storage/smgr.h
+@@ -104,6 +104,8 @@ extern void smgrstartreadv(PgAioHandle *ioh,
+ 						   SMgrRelation reln, ForkNumber forknum,
+ 						   BlockNumber blocknum,
+ 						   void **buffers, BlockNumber nblocks);
++extern void smgrfingerprints(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
++							 uint32 *fingerprints, BlockNumber nblocks);
+ extern void smgrwritev(SMgrRelation reln, ForkNumber forknum,
+ 					   BlockNumber blocknum,
+ 					   const void **buffers, BlockNumber nblocks,
+diff --git a/src/include/storage/subsystemlist.h b/src/include/storage/subsystemlist.h
+index 1b07e4b..0d7842b 100644
+--- a/src/include/storage/subsystemlist.h
++++ b/src/include/storage/subsystemlist.h
+@@ -42,6 +42,7 @@ PG_SHMEM_SUBSYSTEM(MultiXactShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(BufferManagerShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(StrategyCtlShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(BufTableShmemCallbacks)
++PG_SHMEM_SUBSYSTEM(IntegrityMapShmemCallbacks)
+ 
+ /* lock manager */
+ PG_SHMEM_SUBSYSTEM(LockManagerShmemCallbacks)

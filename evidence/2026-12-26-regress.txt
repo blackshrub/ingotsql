@@ -1,0 +1,11 @@
+PostgreSQL's own tests, 2026-12-26, bench/regress.sh
+
+== pg19
+contrib: pass, 218 tests ok, 0 not ok
+core: pass, 243 tests ok, 0 not ok
+isolation: pass, 139 tests ok, 0 not ok
+
+== ours
+contrib: pass, 218 tests ok, 0 not ok
+core: pass, 243 tests ok, 0 not ok
+isolation: pass, 139 tests ok, 0 not ok
