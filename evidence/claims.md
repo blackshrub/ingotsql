@@ -17,14 +17,21 @@ was asked for by primary key.
 | 5 | After those kills the map still works: 600 zeroed pages | 600 caught, 600 healed | not run | not run | [crash](2026-12-26-crash.json) |
 | 6 | A PostgreSQL 19 data directory opens in our build and goes back, also after a kill, and `pg_upgrade` works with copy, link and swap | 10 starts and 3 upgrades, same content, 0 false alarms | is the other half of the test | not run | [swap](2026-12-26-swap.json) |
 | 7 | Passes the core, isolation and contrib tests of PostgreSQL 19.0 | 600 of 600 | 600 of 600 | not run | [regress](2026-12-26-regress.txt) |
-| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 37 of 37 groups | 37 of 37 groups | not run | [tap](2026-12-26-tap.txt) |
+| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-26-tap-repeat.txt), [PostgreSQL](2026-12-26-tap.txt) |
 | 9 | A power cut at a random moment loses no confirmed transaction | 400 cuts, 0 lost | 400 cuts, 0 lost | 194 cuts, 0 lost | ours [1](2026-12-26-powercut-ours-1.json) [2](2026-12-26-powercut-ours-2.json), PostgreSQL [1](2026-12-26-powercut-postgresql-1.json) [2](2026-12-26-powercut-postgresql-2.json), [pgrust](2026-12-26-powercut-pgrust.json) |
 | 10 | After a power cut no healthy page is called damaged | 0 of 400 cuts | 6 of 400 cuts | 4 of 194 cuts | the same files |
 
-Rows 1 to 7 were measured before patches 2 and 3. With all three patches rows 1 to 6 gave the same result again
-([damage](2026-12-26-damage-repeat.json), [crash](2026-12-26-crash-repeat.json) with 66 kills and 13,612 confirmed
-transactions, [swap](2026-12-26-swap-repeat.json)), and so did row 7 ([regress](2026-12-26-regress-repeat.txt)). pgrust
-was not part of the repeat.
+Row 8 was measured with all four patches. With the default settings 12 checks in 6 of the 58 files of `src/test/recovery`
+fail, and 33 checks did not run because two of those files stop at a failure. All 12 expect that old WAL is removed at once,
+or that a replication slot becomes invalid because its WAL is gone. `crash_recovery_margin` keeps that WAL a minute longer.
+
+The other rows show the first measurements. With all four patches they gave the same result again: 600
+damaged pages ([damage](2026-12-26-damage-repeat.json)), 73 kills with 9,707 confirmed transactions
+([crash](2026-12-26-crash-repeat.json)), moving to PostgreSQL 19 and back ([swap](2026-12-26-swap-repeat.json)), the 600
+tests ([regress](2026-12-26-regress-repeat.txt)) and 200 power cuts on an honest disk with 24,810 confirmed
+transactions, 0 lost and no false alarm ([power cut](2026-12-26-powercut-ours-repeat.json)). PostgreSQL lost 0 of 25,622 in
+200 cuts and had no false alarm this time ([power cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was not part of
+the repeat.
 
 The kinds of damage:
 
@@ -45,12 +52,73 @@ test looks for every confirmed transaction, compares every account with the jour
 pages.
 
 In 20 of our 400 cuts, and in 20 of PostgreSQL's, a second virtual machine mounted the disk. For the others `e2fsck`
-replayed the journal of the file system and the database ran without a virtual machine. Six disks with pgrust gave no
+replayed the journal of the file system and the database ran without a virtual machine, on files copied out of the disk.
+Our build knows `pg_control` by its inode and birth time and would see that this is a copy. So the test checks that they
+are right on the disk, and then enters those of the copied file. Six disks with pgrust gave no
 result in the virtual machine: four ran into the time limit of the test, two did not start because of an old lock file.
 They are not counted.
 
 The alarms in row 10 are about the free space map. Recovery can read a page of it that is half written, shortly before it
 restores that page. We log this as a debug message, the other two as a damaged page.
+
+### A disk that forgets what it confirmed
+
+Some disks say that a flush is done while the data is still in their cache. In this test the disk forgets its last 20
+flushes at the moment of the power cut. Both databases have a synchronous standby on a disk that tells the truth, and both
+primaries start again on what is left.
+
+| # | Claim | Ours | PostgreSQL 19.0 |
+| --- | --- | --- | --- |
+| 11 | No confirmed transaction is lost | 400 cuts, 0 of 16,772 lost | 400 cuts, 2,174 of 19,093 lost |
+| 12 | The primary starts and all its answers are right | 399 of 400 | 109 of 400 |
+| 13 | The standby follows the primary again without being rebuilt | 399 of 400 | 45 of 400 |
+| 14 | After the start, no table or index that a query can read holds a change from after the end of the WAL | 0 of 399 starts | 100 of 389 starts |
+
+Raw data: ours [1](2026-12-26-forgetful-disk-ours-1.json) [2](2026-12-26-forgetful-disk-ours-2.json)
+[3](2026-12-26-forgetful-disk-ours-3.json) [4](2026-12-26-forgetful-disk-ours-4.json), PostgreSQL
+[1](2026-12-26-forgetful-disk-postgresql-1.json) [2](2026-12-26-forgetful-disk-postgresql-2.json)
+[3](2026-12-26-forgetful-disk-postgresql-3.json) [4](2026-12-26-forgetful-disk-postgresql-4.json).
+
+For row 14 the test reads every page right after recovery and compares it with the end of the WAL. A page that is newer holds
+a change that the rest of the database knows nothing about.
+
+The other 291 cuts with PostgreSQL: 206 gave wrong answers and no error, 17 gave wrong answers with an error in the log, in
+57 a query failed, and in 11 the server did not start. Whenever the primary started, the test also asked the standby. With both
+databases it still had every confirmed transaction, so switching to it would have lost nothing. In those 206 cuts PostgreSQL
+gave no reason to switch. One client prepares its transactions first. The standby shows them only after the commit, so up to
+13 of them are not counted as missing there.
+
+What our build did in the 400 cuts: it fetched missing WAL from the standby in 364, and went without a small state file that
+the disk had lost in 2. In 1 it did not start and asked for a decision. The data directory had been copied to that disk just
+before, and the disk had forgotten its first start there. The server cannot tell this from an old copy that somebody starts by
+mistake. No transaction had been confirmed yet at that moment.
+
+In runs 2 and 4 `crash_recovery_margin` had its default of 60 s, in runs 1 and 3 it was 5 s. In runs 3 and 4 the standby
+answered 20 ms later. One of the four clients recorded positions of a replication origin.
+
+### Failures staged one at a time
+
+Random cuts seldom hit a rare moment. `recovery.py` therefore builds 60 situations one by one. It takes away WAL, pages or
+state files that the disk had confirmed, stops a start halfway, lets the standby come late, be promoted or lose its own
+WAL, restores a backup, or starts a copy of the data directory. Each situation has one right end. In 46 the server runs
+with every confirmed transaction and the standby follows it. In 9 the start is refused, also at the second try. In 5
+transactions are gone, because nobody has them or because the owner decided to go on without them, and the log must say so.
+
+| # | Claim | Ours | PostgreSQL 19.0 |
+| --- | --- | --- | --- |
+| 15 | Every staged failure ends as it should | 60 of 60 | 29 of 60 |
+
+Raw data: [ours](2026-12-26-staged-failures-ours.json), [PostgreSQL](2026-12-26-staged-failures-postgresql.json).
+In 16 of its other 31 situations PostgreSQL refused to start, so nothing was lost as long as the standby was there. In 10 it
+started without changes that it had confirmed, and gave no error. In 3 the old primary could not become a standby of the
+promoted one, in one of them not even with `pg_rewind`. In 1 it did, but answered queries before its data was consistent. In
+1 it wrote pages with changes that the standby did not have yet.
+
+Many of these situations come from three reviews of our own code. The version before the first review had passed 400 random
+cuts with 0 of 17,905 transactions lost ([1](2026-12-26-forgetful-disk-first-version-1.json)
+[2](2026-12-26-forgetful-disk-first-version-2.json) [3](2026-12-26-forgetful-disk-first-version-3.json)
+[4](2026-12-26-forgetful-disk-first-version-4.json)). It ended 41 of the 60 situations wrong, some of them without an error
+([staged](2026-12-26-staged-failures-first-version.json)).
 
 ## What it costs
 
@@ -66,18 +134,72 @@ Extra time with the map on, compared with the same build with the map off. Media
 | Write transactions, data fits in `shared_buffers` | -1.9% | -3.0% to +2.9% | [disk](2026-12-26-overhead-disk.json) |
 | Creating 300 tables | +15% | +10% to +50% | [disk](2026-12-26-overhead-disk.json) |
 | Checkpoint right after creating 300 tables, 5.6 s becomes 8.2 s | +43% | +40% to +48% | [disk](2026-12-26-overhead-disk.json) |
-| Start after a power cut, small database, 120 ms becomes 149 ms, compared with PostgreSQL 19.0 | +24% | +19% to +42% | [ours](2026-12-26-powercut-ours-2.json), [PostgreSQL](2026-12-26-powercut-postgresql-2.json) |
 
 The checkpoint syncs one extra file for each small table. The CPU time of write transactions on disk varied too much to
 say anything (-2% to +97%).
 
+What it costs not to trust the disk, compared with PostgreSQL 19.0. Both have a synchronous standby. 16 clients write, in
+slices of 3 seconds that run at the same moment for both. The difference is the median over these pairs of slices, so it is
+not the ratio of the two columns before it. The interval holds 95%, or it is the lowest and the highest of 3 runs. Raw data:
+[first minute and starts](2026-12-26-margin.json), [after 100 s of load](2026-12-26-margin-warm.json).
+
+| Situation | PostgreSQL 19.0 | Ours | Difference | Interval |
+| --- | --- | --- | --- | --- |
+| Transactions per second, first minute | 493 | 488 | -3.2% | -4.7% to -0.5% |
+| The same after 100 s of load | 603 | 599 | -2.5% | -4.9% to +0.5% |
+| Median time of a transaction, after 100 s | 21.6 ms | 21.0 ms | +0.6% | -1.9% to +4.4% |
+| 99th percentile, first minute | 151 ms | 175 ms | +18.0% | +10.2% to +49.2% |
+| 99th percentile, after 100 s | 94 ms | 103 ms | +11.0% | -4.7% to +34.1% |
+| Loading 350,000 rows and an index, first minute | 2.24 s | 2.50 s | +11.4% | +8.6% to +19.6% |
+| The same after 100 s | 2.16 s | 2.29 s | +6.9% | +1.6% to +19.6% |
+| WAL on disk, first minute | 560 MB | 992 MB | +77% | +55% to +130% in 3 runs |
+| WAL on disk, after 100 s | 864 MB | 2,016 MB | +133% | one run |
+| Start after `kill -9` | 14.4 s | 14.3 s | -13% | -29% to -1% in 3 runs |
+| Start after a power cut | 7.3 s | 14.9 s | +103% | +102% to +148% in 3 runs |
+| Start after a power cut, small database without a standby | 169 ms | 533 ms | +215% | +198% to +269% |
+
+Our build starts recovery further back than PostgreSQL, so it has more WAL to replay. The last row comes from the 200 power
+cuts on an honest disk ([ours](2026-12-26-powercut-ours-repeat.json),
+[PostgreSQL](2026-12-26-powercut-postgresql-repeat.json)).
+
+`ALTER DATABASE SET TABLESPACE` takes about two minutes longer. It waits before it commits, until no recovery can start from
+before the copy. Canceling it leaves the database where it was. The standby then keeps the copied files until the command
+runs again. PostgreSQL leaves them there too, if it is canceled in the shorter time that it needs.
+
+After a power failure the primary waits until its synchronous standby answers, because it cannot know whether confirmed
+transactions are missing. It answers no queries during that time. The log says how to start it without the standby.
+PostgreSQL starts, answers queries, and every commit then waits for the standby. Our build does not wait for a standby that
+has `hot_standby` off or that needs the primary before it can answer. It starts with a warning then. After a planned restart
+of the machine it waits for `pg_selfheal.startup_wait` (60 s) at most.
+
+A page is written only when the standby has its changes. If the standby is gone, or not yet back after a start, the first
+checkpoint takes up to 10 s longer. Then the log says that data is written without the standby.
+
+If the disks of both servers forget the same transactions, nobody has them, and nothing shows the loss. The standby has to
+be on another machine with its own power.
+
 ## Not proven
 
 - Speed. Nothing here shows that we are faster than PostgreSQL or pgrust. The map makes us a little slower.
-- A disk that confirms a flush and then forgets it. We are as blind there as PostgreSQL. The disk forgot its last 20
-  flushes in 200 cuts for each engine. Confirmed transactions were gone in 173 cuts with our build and in 178 with
-  PostgreSQL. In 145 and 156 of them no query gave an error
+- A disk that forgets, without a synchronous standby. Nobody else has the missing transactions then.
+  In 100 cuts for each database confirmed transactions were gone in 67 with our build and in 71 with PostgreSQL. In 67 and
+  45 of them no query gave an error. In 4 other cuts our build refused to start, because it could see that WAL was missing.
+  PostgreSQL did not start in 6
   ([ours](2026-12-26-powercut-lying-disk-ours.json), [PostgreSQL](2026-12-26-powercut-lying-disk-postgresql.json)).
+- The same disk in these cases: it forgets more than `crash_recovery_margin`, the power goes out seconds after a clean
+  shutdown, the standby was not connected at that moment, or `wal_level` is `minimal`. A power failure shortly after a
+  failover was only staged, not cut at random moments.
+- Cases in which our build asks for a decision although nothing is wrong. After a snapshot of the whole disk was restored,
+  or on a file system that gives files new inode numbers at a restart, the server stops if the standby is further, until
+  `pg_selfheal.fetch_wal` is set to `on` or `off`. The same happens if the power fails right after the first start of a
+  copied data directory and the disk forgets that start, as in 1 of the 400 cuts above. A `kill -9` followed by a power
+  failure within seconds can end in a refused start too.
+- Several standbys, any of which may confirm a commit. Our build asks the one in `pg_selfheal.source`, which may not be the
+  one that has the newest transaction. It writes a warning then. It gives no warning if several standbys share one name in
+  `synchronous_standby_names`, and `walreceiver` is the name of every standby that sets none.
+- Three things that such a disk can still take. A logical replication slot whose file was lost has to be created again.
+  Settings changed with `ALTER SYSTEM` in the last minute can be gone. A table file that lost its end is not noticed. The
+  last two are the same in PostgreSQL.
 - Power loss on real hardware, and on another file system than ext4.
 - A damaged standby. The same check runs there, but it was not tested and the standby is not repaired.
 - Damage to WAL, the control file, the commit log or the free space map. The map does not cover them.
@@ -105,7 +227,25 @@ sh $T/sandbox.sh $T/swap.py $W/run/swap --vanilla $I/pg19/bin --ours $I/ours/bin
 CPUS=20 MEMORY=24 sh $T/sandbox.sh $T/overhead.py $W/run/overhead --vanilla $I/pg19/bin --ours $I/ours/bin --client $I/pg19/bin
 ```
 
-`powercut.py` needs QEMU and `gcc`. `--lie 20` gives the disk that forgets. `bench/regress.sh` runs row 7 on a build
+Rows 11 to 15, and the cost of not trusting the disk:
+
+```sh
+FORGET="--client $I/pg19/bin --machines 4 --cuts 25 --confirm 100 --lie 20 --standby"
+CPUS=16 MEMORY=28 LIMIT=290 sh $T/sandbox.sh $T/powercut.py $W/run/forget-ours --name ours --engine $I/ours/bin $FORGET \
+  --peer pg_selfheal.source --sql "CREATE EXTENSION pg_selfheal" \
+  --options "-c shared_preload_libraries=pg_selfheal" --seed 42
+CPUS=16 MEMORY=28 LIMIT=290 sh $T/sandbox.sh $T/powercut.py $W/run/forget-postgresql --name postgresql \
+  --engine $I/pg19/bin $FORGET --seed 42
+CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/recovery.py $W/run/staged-ours --engine $I/ours/bin
+CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/recovery.py $W/run/staged-postgresql --name postgresql --engine $I/pg19/bin
+CPUS=24 MEMORY=24 LIMIT=600 sh $T/sandbox.sh $T/margin.py $W/run/margin --vanilla $I/pg19/bin --ours $I/ours/bin \
+  --client $I/pg19/bin
+```
+
+The seeds of runs 1 to 4 were 41, 42, 51 and 61. Runs 1 and 3 had `-c crash_recovery_margin=5` in `--options`, runs 3 and 4
+had `--standby-lag 20`. The costs after 100 s of load come from `margin.py` with `--warmup 100 --runs 1 --rounds 24`.
+
+`powercut.py` needs QEMU and `gcc`. `bench/regress.sh` runs row 7 on a build
 directory, and `bench/tap.sh` runs row 8 on one that was configured with `--enable-tap-tests --enable-cassert
 --enable-injection-points`. The settings for pgrust are the ones its README gives for starting
 the server.

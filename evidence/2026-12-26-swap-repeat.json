@@ -11,55 +11,55 @@
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "ee7c8ea7591438f8"
+    "map": "18ccac443575995"
    },
    {
     "by": "ours",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "ee7c8ea7591438f8"
+    "map": "18ccac443575995"
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "ee7c8ea7591438f8"
+    "map": "18ccac443575995"
    },
    {
     "by": "postgresql",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "ee7c8ea7591438f8"
+    "map": null
    },
    {
     "by": "ours",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "ac2a2933a89f1584"
+    "map": "55c29a246671718c"
    },
    {
     "by": "postgresql",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "ac2a2933a89f1584"
+    "map": null
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "eda709fe465e17e3"
+    "map": "34b03bca3663345"
    },
    {
     "by": "postgresql",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "eda709fe465e17e3"
+    "map": null
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "eda709fe465e17e3"
+    "map": "86d75fd60439db6a"
    }
   ],
   "false_alarms": [],

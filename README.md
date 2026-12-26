@@ -9,6 +9,9 @@ table. PostgreSQL's checksums accept all three, and the query gives a wrong answ
 fingerprint of the last written version of every page in a separate map and compares it when the page is read. With a
 standby it then fetches the good copy, and the query gets the right answer.
 
+A disk can also confirm a write that is still in its cache. After a power cut the newest transactions are then gone, and
+PostgreSQL starts without a word. IngotSQL starts further back and fetches what is missing from the standby.
+
 IngotSQL is a series of patches on PostgreSQL 19.0. A PostgreSQL 19 data directory opens in it and can go back.
 
 ## Measured so far
@@ -18,11 +21,11 @@ IngotSQL is a series of patches on PostgreSQL 19.0. A PostgreSQL 19 data directo
 | Read 600 damaged pages, no standby | 600 errors, 0 wrong answers | 300 errors, 300 wrong answers |
 | Read 600 damaged pages, with a standby | 600 right answers | 300 errors, 300 wrong answers |
 | Cut the power at 400 random moments | 0 confirmed transactions lost | 0 confirmed transactions lost |
+| The same with a synchronous standby, on a disk that forgets its last 20 flushes | 0 of 16,772 confirmed transactions lost. After 1 of 400 cuts the server asked for a decision before it started | 2,174 of 19,093 lost. 206 of 400 cuts gave wrong answers without an error |
 | PostgreSQL's core, isolation and contrib tests | 600 of 600 pass | 600 of 600 pass |
 
-The map costs some speed, and a disk that confirms a flush and then forgets it still loses transactions, as it does with
-PostgreSQL. [evidence/claims.md](evidence/claims.md) lists every claim with its test and raw data, the costs, and what is
-not proven.
+These protections cost some speed, and a start after a power cut takes two to three times as long as with PostgreSQL.
+[evidence/claims.md](evidence/claims.md) lists every claim with its test and raw data, the costs, and what is not proven.
 
 ## Build
 
@@ -41,12 +44,20 @@ shared_preload_libraries = 'pg_selfheal'
 pg_selfheal.source = 'host=standby.example dbname=postgres'
 ```
 
+Add `synchronous_standby_names = '*'` and every commit waits for the standby. Then a disk that forgets costs no confirmed
+transaction. `crash_recovery_margin` (60 s) says how far back such a disk may forget. 0 turns this off.
+
+After a power failure IngotSQL asks its synchronous standby whether transactions are missing, and waits until it answers.
+The standby needs `hot_standby = on`, which is the default. If there are several, give each its own name with
+`cluster_name`. To start without the standby, set `pg_selfheal.fetch_wal` to `off`. If transactions are known to be missing,
+the server also needs `ignore_missing_wal = on`. A copy of a data directory does not start when the standby has newer
+transactions. Set `pg_selfheal.fetch_wal` to `on` to get them, or to `off` to keep the content of the copy.
+
 ## Next
 
-1. Disks that forget what they confirmed: at startup the primary fetches the missing WAL from the standby.
-2. Repair on the standby, a cheaper map, and automatic failover without loss.
-3. Speed of transactions, then of analytics.
-4. Scale: connections, CPU cores, then several servers.
+1. Repair on the standby, a cheaper map, and automatic failover without loss.
+2. Speed of transactions, then of analytics.
+3. Scale: connections, CPU cores, then several servers.
 
 ## Licence
 

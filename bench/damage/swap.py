@@ -47,7 +47,7 @@ def swap(a):
         if n % 4 == 3:
             s.sql("CHECKPOINT")
         expected = s.sql(CONTENT)
-        r["steps"].append({"by": who, "ended_with": end, "content_ok": ok, "map": f"{map_id(s):x}" if (s.data / "pg_integrity/state").exists() else None})
+        r["steps"].append({"by": who, "ended_with": end, "content_ok": ok, "map": map_id(s) and f"{map_id(s):x}"})
         s.stop() if end == "stop" else slay(s)
     r["false_alarms"] = alarms(s)
     r["passed"] = not r["false_alarms"] and all(x["content_ok"] for x in r["steps"])

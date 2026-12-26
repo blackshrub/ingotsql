@@ -1,0 +1,3547 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:52:28 +0000
+Subject: [PATCH 4/4] Lose nothing when the disk forgets what it confirmed
+
+Some disks confirm a flush while the data is still in their cache.  After a power failure the newest writes are gone, and
+PostgreSQL starts from the older state without an error.  Four changes deal with that.
+
+Recovery begins earlier.  pg_control remembers a few older checkpoints and in which run of the operating system the last
+recovery ended.  After a restart of the machine, recovery starts at the newest checkpoint that had been complete for
+crash_recovery_margin (60 s), so the full page images in WAL restore whatever the disk took back.  This holds for every
+start until one recovery has ended.  When only the server crashed, it starts at the last checkpoint as before.
+crash_recovery_margin = 0 gives the behaviour of PostgreSQL.
+
+The missing WAL comes from the standby.  missing_wal_hook lets a module supply WAL from after the end of the local WAL.
+pg_selfheal asks the standby for it.  After a crash with synchronous commits the server waits until the standby has
+answered, because transactions may be missing that a client was told about.  In other cases it waits no longer than
+pg_selfheal.startup_wait (60 s), and it never waits for a standby that has hot_standby off or needs the primary first.
+It does not start, as a primary or as a standby, if WAL ends before a record that pg_control knows and nobody has the
+rest.  ignore_missing_wal overrides both.  When a copy of a data directory finds that the standby has more WAL, only the
+owner can know whether that is missing or belongs to the original server, so it does not start until
+pg_selfheal.fetch_wal is on or off.
+
+Data waits for the standby.  Changes reach the data files, and a checkpoint reaches pg_control, only after the synchronous
+standbys have confirmed their WAL.  Otherwise a page could survive whose WAL nobody has.  When they have confirmed
+nothing for 10 s, the server says so in its log and writes the data as before, until they are back.
+
+Small files outside the data pages survive as well.  A checkpoint writes the positions of all replication origins to WAL
+before it replaces their file.  If the disk has lost the content of that file or of a prepared transaction, WAL must bring
+it back, or the server refuses to start.  A replication slot keeps two older versions of its file.  A logical slot that
+had to use one of them is invalidated, because rows it needs may be gone.
+
+Replaying from an older checkpoint would repeat two operations that copy whole directories.  CREATE DATABASE therefore
+uses the wal_log strategy instead of file_copy.  ALTER DATABASE SET TABLESPACE waits before it commits until no recovery
+can start before the copy, so it takes about two margins longer, and canceling it leaves the database where it was.
+---
+ contrib/pg_selfheal/pg_selfheal--1.0.sql      |  13 +-
+ contrib/pg_selfheal/pg_selfheal.c             | 729 ++++++++++++++++--
+ src/backend/access/transam/Makefile           |   1 +
+ src/backend/access/transam/clog.c             |   2 +
+ src/backend/access/transam/crashmargin.c      | 502 ++++++++++++
+ src/backend/access/transam/meson.build        |   1 +
+ src/backend/access/transam/multixact.c        |   2 +
+ src/backend/access/transam/slru.c             |  17 +-
+ src/backend/access/transam/twophase.c         |  93 ++-
+ src/backend/access/transam/xlog.c             |  64 +-
+ src/backend/access/transam/xlogrecovery.c     | 194 ++++-
+ src/backend/catalog/storage.c                 |   2 +
+ src/backend/commands/dbcommands.c             |  27 +-
+ src/backend/postmaster/checkpointer.c         |   6 +
+ src/backend/postmaster/postmaster.c           |   5 +
+ src/backend/replication/logical/origin.c      | 137 ++++
+ src/backend/replication/slot.c                |  74 ++
+ src/backend/replication/syncrep.c             |  99 +++
+ src/backend/replication/walsender.c           |   2 +
+ src/backend/storage/buffer/bufmgr.c           |   4 +
+ src/backend/storage/smgr/integrity.c          | 163 +---
+ src/backend/tcop/backend_startup.c            |   7 +-
+ src/backend/utils/cache/relmapper.c           |   2 +
+ src/backend/utils/misc/guc_parameters.dat     |  18 +
+ src/backend/utils/misc/guc_tables.c           |   1 +
+ src/backend/utils/misc/postgresql.conf.sample |   2 +
+ src/common/controldata_utils.c                |   2 +
+ src/include/access/crashmargin.h              |  92 +++
+ src/include/access/twophase.h                 |   1 +
+ src/include/access/xlog.h                     |   1 +
+ src/include/access/xlogrecovery.h             |  33 +
+ src/include/replication/origin.h              |   2 +
+ src/include/replication/slot.h                |   3 +
+ src/include/replication/syncrep.h             |   3 +
+ src/include/replication/walsender_private.h   |  10 +
+ src/include/storage/integrity.h               |   5 +-
+ src/include/storage/pmsignal.h                |   1 +
+ src/include/storage/subsystemlist.h           |   1 +
+ 38 files changed, 2123 insertions(+), 198 deletions(-)
+ create mode 100644 src/backend/access/transam/crashmargin.c
+ create mode 100644 src/include/access/crashmargin.h
+
+diff --git a/contrib/pg_selfheal/pg_selfheal--1.0.sql b/contrib/pg_selfheal/pg_selfheal--1.0.sql
+index 338cb23..c2c96c6 100644
+--- a/contrib/pg_selfheal/pg_selfheal--1.0.sql
++++ b/contrib/pg_selfheal/pg_selfheal--1.0.sql
+@@ -4,10 +4,19 @@
+ \echo Use "CREATE EXTENSION pg_selfheal" to load this file. \quit
+ 
+ -- Answers a repair request from the primary. Only a standby of the same cluster answers.
++-- NULL means that it has not replayed enough WAL yet.
+ CREATE FUNCTION read_page(system_identifier int8, timeline int4, tablespace oid, database oid, relfilenode oid,
+-                          fork int4, block int8, replayed_to pg_lsn, timeout_ms int4)
++                          fork int4, block int8, replayed_to pg_lsn)
+ RETURNS bytea
+ AS 'MODULE_PATHNAME', 'selfheal_read_page'
+ LANGUAGE C STRICT VOLATILE;
+ 
+-REVOKE ALL ON FUNCTION read_page(int8, int4, oid, oid, oid, int4, int8, pg_lsn, int4) FROM PUBLIC;
++REVOKE ALL ON FUNCTION read_page(int8, int4, oid, oid, oid, int4, int8, pg_lsn) FROM PUBLIC;
++
++-- Gives WAL to a primary that has lost the end of its own.
++CREATE FUNCTION read_wal(system_identifier int8, timeline int4, start pg_lsn, max_bytes int4,
++                         OUT last_timeline int4, OUT complete pg_lsn, OUT upto pg_lsn, OUT wal bytea)
++AS 'MODULE_PATHNAME', 'selfheal_read_wal'
++LANGUAGE C STRICT VOLATILE;
++
++REVOKE ALL ON FUNCTION read_wal(int8, int4, pg_lsn, int4) FROM PUBLIC;
+diff --git a/contrib/pg_selfheal/pg_selfheal.c b/contrib/pg_selfheal/pg_selfheal.c
+index 11a9e83..452b8db 100644
+--- a/contrib/pg_selfheal/pg_selfheal.c
++++ b/contrib/pg_selfheal/pg_selfheal.c
+@@ -1,9 +1,9 @@
+ /*-------------------------------------------------------------------------
+  *
+  * pg_selfheal.c
+- *	  Repairs a damaged page of the primary with the copy of a standby.
++ *	  Repairs the primary with what a standby has.
+  *
+- * The backend that finds the damage holds the I/O of the buffer, so nobody can
++ * Damaged pages: the backend that finds the damage holds the I/O of the buffer, so nobody can
+  * change the page while it is repaired.  Every change of the page was flushed
+  * to WAL before the page was written.  A standby that has replayed up to the
+  * current flush position therefore has exactly the version that is missing.
+@@ -13,6 +13,11 @@
+  *
+  * When no standby can help, the read fails with the original error.
+  *
++ * Missing WAL: after a power failure the disk may have lost the end of the WAL,
++ * even if it had confirmed every sync.  Before the primary ends its recovery it
++ * asks the standby for what comes next.  With synchronous replication the
++ * standby has every transaction that a client was told about.
++ *
+  * SPDX-License-Identifier: Apache-2.0
+  *
+  * IDENTIFICATION
+@@ -22,15 +27,30 @@
+  */
+ #include "postgres.h"
+ 
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include "access/crashmargin.h"
++#include "access/htup_details.h"
++#include "access/timeline.h"
+ #include "access/xlog.h"
++#include "access/xlog_internal.h"
++#include "access/xlogreader.h"
+ #include "access/xlogrecovery.h"
+ #include "fmgr.h"
++#include "funcapi.h"
+ #include "libpq-fe.h"
+ #include "miscadmin.h"
++#include "port/pg_bswap.h"
++#include "postmaster/startup.h"
++#include "replication/syncrep.h"
++#include "replication/walreceiver.h"
+ #include "storage/bufmgr.h"
+ #include "storage/fd.h"
+ #include "storage/latch.h"
+ #include "storage/smgr.h"
++#include "storage/spin.h"
+ #include "utils/guc.h"
+ #include "utils/pg_lsn.h"
+ #include "utils/timestamp.h"
+@@ -43,13 +63,49 @@ PG_MODULE_MAGIC_EXT(
+ );
+ 
+ PG_FUNCTION_INFO_V1(selfheal_read_page);
++PG_FUNCTION_INFO_V1(selfheal_read_wal);
++
++/* How much WAL to ask for at once */
++#define WAL_CHUNK	(1024 * 1024)
++
++/*
++ * An answer about WAL that takes longer than this will not come any more, in
++ * milliseconds.  The standby spends at most WAL_SEARCH_TIME on each.
++ */
++#define WAL_ANSWER_TIME	10000
++#define WAL_SEARCH_TIME	100
+ 
+ static char *selfheal_source = NULL;
+ static int	selfheal_timeout = 5000;
++static int	selfheal_startup_wait = 60;
++
++enum
++{
++	FETCH_WAL_OFF,
++	FETCH_WAL_ON,
++	FETCH_WAL_AUTO,
++};
++
++static const struct config_enum_entry fetch_wal_options[] = {
++	{"auto", FETCH_WAL_AUTO, false},
++	{"on", FETCH_WAL_ON, false},
++	{"off", FETCH_WAL_OFF, false},
++	{NULL, 0, false}
++};
++static int	selfheal_fetch_wal = FETCH_WAL_AUTO;
+ 
+ /* A repair, or reading a page for another server, must not start a repair. */
+ static bool busy = false;
+ 
++static void
++check_for_interrupts(void)
++{
++	if (AmStartupProcess())
++		ProcessStartupProcInterrupts();
++	else
++		CHECK_FOR_INTERRUPTS();
++}
++
+ /*
+  * Wait for the socket.  Returns false when the time is up.
+  */
+@@ -61,27 +117,27 @@ wait_for_socket(PGconn *conn, int event, TimestampTz deadline)
+ 
+ 	if (left <= 0)
+ 		return false;
++	/* The startup process learns of a shutdown without its latch being set. */
+ 	rc = WaitLatchOrSocket(MyLatch, event | WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
+-						   PQsocket(conn), left, PG_WAIT_EXTENSION);
++						   PQsocket(conn), Min(left, 1000), PG_WAIT_EXTENSION);
+ 	if (rc & WL_LATCH_SET)
+-	{
+ 		ResetLatch(MyLatch);
+-		CHECK_FOR_INTERRUPTS();
+-	}
++	check_for_interrupts();
+ 	return true;
+ }
+ 
+ /*
+- * Ask the standby for a page.  Returns NULL or an error message.
++ * Send a query to the standby, and connect first if that is not done yet.
++ * Returns NULL or an error message.
+  */
+ static const char *
+-fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkNumber forknum,
+-		   BlockNumber blocknum, XLogRecPtr lsn, TimeLineID tli, TimestampTz deadline, char *page)
++ask_standby(PGconn *conn, PGresult *volatile *res, const char *query, int nvalues,
++			const char *const *values, TimestampTz deadline)
+ {
+ 	PostgresPollingStatusType poll = PGRES_POLLING_WRITING;
+-	const char *values[9];
+-	bool		checksum_failure;
+ 
++	if (PQstatus(conn) == CONNECTION_OK)
++		poll = PGRES_POLLING_OK;
+ 	while (PQstatus(conn) != CONNECTION_BAD && poll != PGRES_POLLING_OK && poll != PGRES_POLLING_FAILED)
+ 	{
+ 		if (!wait_for_socket(conn, poll == PGRES_POLLING_READING ? WL_SOCKET_READABLE : WL_SOCKET_WRITEABLE, deadline))
+@@ -91,17 +147,7 @@ fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkN
+ 	if (PQstatus(conn) != CONNECTION_OK)
+ 		return pchomp(PQerrorMessage(conn));
+ 
+-	values[0] = psprintf(INT64_FORMAT, (int64) GetSystemIdentifier());
+-	values[1] = psprintf("%d", (int) tli);
+-	values[2] = psprintf("%u", rlocator.spcOid);
+-	values[3] = psprintf("%u", rlocator.dbOid);
+-	values[4] = psprintf("%u", rlocator.relNumber);
+-	values[5] = psprintf("%d", (int) forknum);
+-	values[6] = psprintf("%u", blocknum);
+-	values[7] = psprintf("%X/%08X", LSN_FORMAT_ARGS(lsn));
+-	values[8] = psprintf("%d", selfheal_timeout);
+-	if (!PQsendQueryParams(conn, "SELECT selfheal.read_page($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+-						   lengthof(values), NULL, values, NULL, NULL, 1))
++	if (!PQsendQueryParams(conn, query, nvalues, NULL, values, NULL, NULL, 1))
+ 		return pchomp(PQerrorMessage(conn));
+ 	while (PQisBusy(conn))
+ 	{
+@@ -113,7 +159,51 @@ fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkN
+ 	*res = PQgetResult(conn);
+ 	if (PQresultStatus(*res) != PGRES_TUPLES_OK)
+ 		return pchomp(PQresultErrorMessage(*res));
+-	if (PQntuples(*res) != 1 || PQgetlength(*res, 0, 0) != BLCKSZ)
++	/* This ends the query, so that the connection can be used again. */
++	PQclear(PQgetResult(conn));
++	return NULL;
++}
++
++/*
++ * Ask the standby for a page.  Returns NULL or an error message.
++ */
++static const char *
++fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkNumber forknum,
++		   BlockNumber blocknum, XLogRecPtr lsn, TimeLineID tli, TimestampTz deadline, char *page)
++{
++	const char *problem;
++	const char *values[8];
++	bool		checksum_failure;
++
++	values[0] = psprintf(INT64_FORMAT, (int64) GetSystemIdentifier());
++	values[1] = psprintf("%d", (int) tli);
++	values[2] = psprintf("%u", rlocator.spcOid);
++	values[3] = psprintf("%u", rlocator.dbOid);
++	values[4] = psprintf("%u", rlocator.relNumber);
++	values[5] = psprintf("%d", (int) forknum);
++	values[6] = psprintf("%u", blocknum);
++	values[7] = psprintf("%X/%08X", LSN_FORMAT_ARGS(lsn));
++	for (;;)
++	{
++		problem = ask_standby(conn, res, "SELECT selfheal.read_page($1, $2, $3, $4, $5, $6, $7, $8)",
++							  lengthof(values), values, deadline);
++		if (problem != NULL)
++			return problem;
++		if (PQntuples(*res) != 1)
++			return "unexpected answer";
++		if (!PQgetisnull(*res, 0, 0))
++			break;
++
++		/* The standby has not replayed that much WAL yet. */
++		PQclear(*res);
++		*res = NULL;
++		if (GetCurrentTimestamp() >= deadline)
++			return "the standby is too far behind";
++		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 5, PG_WAIT_EXTENSION);
++		ResetLatch(MyLatch);
++		check_for_interrupts();
++	}
++	if (PQgetlength(*res, 0, 0) != BLCKSZ)
+ 		return "unexpected answer";
+ 
+ 	memcpy(page, PQgetvalue(*res, 0, 0), BLCKSZ);
+@@ -137,7 +227,13 @@ repair_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *p
+ 	if (busy || selfheal_source[0] == '\0' || RecoveryInProgress())
+ 		return false;
+ 
+-	lsn = GetFlushRecPtr(&tli);
++	/*
++	 * The flushed WAL may end within a record, and the standby would wait for
++	 * the rest of it.
++	 */
++	lsn = GetXLogInsertEndRecPtr();
++	XLogFlush(lsn);
++	tli = GetWALInsertionTimeLine();
+ 	deadline = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), selfheal_timeout);
+ 
+ 	busy = true;
+@@ -179,7 +275,321 @@ repair_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *p
+ }
+ 
+ /*
+- * The other side: read a page of this standby as of a WAL position.
++ * The last record that recovery has read must be the same on the standby.  The
++ * rest of its page may differ, because the disk can have lost that too.
++ */
++static void
++compare_wal(const char *wal, size_t len, XLogRecPtr lastrec, TimeLineID tli)
++{
++	uint32		offset = XLogSegmentOffset(lastrec, wal_segment_size);
++	char		path[MAXPGPATH];
++	XLogSegNo	segno;
++	uint32		total = 0;		/* a record begins with its length */
++	char	   *ours = palloc(len);
++	int			fd;
++
++	len = Min(len, wal_segment_size - offset);
++	XLByteToSeg(lastrec, segno, wal_segment_size);
++	XLogFilePath(path, tli, segno, wal_segment_size);
++	fd = OpenTransientFile(path, O_RDONLY | PG_BINARY);
++	if (fd < 0 || pg_pread(fd, ours, len, offset) != len)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not read file \"%s\": %m", path)));
++	CloseTransientFile(fd);
++
++	memcpy(&total, ours, Min(len, sizeof(total)));
++	if (memcmp(ours, wal, Min(len, total)) != 0)
++		ereport(FATAL,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("the standby in \"pg_selfheal.source\" has a different WAL record at %X/%08X",
++						LSN_FORMAT_ARGS(lastrec)),
++				 errhint("Find out which of the two servers has the right data before you start this one.")));
++	pfree(ours);
++}
++
++/*
++ * Put WAL into pg_wal.
++ */
++static void
++store_wal(const char *wal, size_t len, XLogRecPtr start, TimeLineID tli)
++{
++	/* Until recovery ends, nobody but us may add segments. */
++	SetInstallXLogFileSegmentActive();
++	while (len > 0)
++	{
++		uint32		offset = XLogSegmentOffset(start, wal_segment_size);
++		size_t		part = Min(len, wal_segment_size - offset);
++		char		path[MAXPGPATH];
++		XLogSegNo	segno;
++		struct stat st;
++		int			fd;
++
++		XLByteToSeg(start, segno, wal_segment_size);
++		XLogFilePath(path, tli, segno, wal_segment_size);
++		fd = XLogFileInit(segno, tli);
++
++		/* The file system may have lost the size of the file as well. */
++		if (fstat(fd, &st) < 0 ||
++			(st.st_size < wal_segment_size && ftruncate(fd, wal_segment_size) < 0))
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not extend file \"%s\": %m", path)));
++		errno = 0;
++		if (pg_pwrite(fd, wal, part, offset) != part)
++		{
++			if (errno == 0)
++				errno = ENOSPC;
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not write file \"%s\": %m", path)));
++		}
++		if (pg_fsync(fd) != 0)
++			ereport(data_sync_elevel(ERROR),
++					(errcode_for_file_access(),
++					 errmsg("could not fsync file \"%s\": %m", path)));
++		if (close(fd) != 0)
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not close file \"%s\": %m", path)));
++		wal += part;
++		start += part;
++		len -= part;
++	}
++	ResetInstallXLogFileSegmentActive();
++}
++
++/*
++ * Get the WAL behind endptr from the standby.  Returns NULL or an error message.
++ * The first answer has to come until the given time, but does not get more than
++ * WAL_ANSWER_TIME: nobody tells us if the connection is dead.
++ */
++static const char *
++fetch_wal(PGconn *conn, PGresult *volatile *res, XLogRecPtr lastrec, XLogRecPtr endptr,
++		  TimeLineID tli, TimestampTz until, XLogRecPtr *complete, XLogRecPtr *upto)
++{
++	/* Begin with a record that we have too, to see that it is the same WAL. */
++	XLogRecPtr	start = lastrec;
++	TimestampTz next_message = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), 60000);
++	const char *values[4];
++
++	values[0] = psprintf(INT64_FORMAT, (int64) GetSystemIdentifier());
++	values[1] = psprintf("%d", (int) tli);
++	values[3] = psprintf("%d", WAL_CHUNK);
++	do
++	{
++		TimestampTz now = GetCurrentTimestamp();
++		TimestampTz soon = TimestampTzPlusMilliseconds(now, selfheal_timeout);
++		TimestampTz latest = TimestampTzPlusMilliseconds(now, Max(selfheal_timeout, WAL_ANSWER_TIME));
++		const char *problem;
++		TimeLineID	their_tli;
++		int			len;
++
++		PQclear(*res);
++		*res = NULL;
++		values[2] = psprintf("%X/%08X", LSN_FORMAT_ARGS(start));
++		problem = ask_standby(conn, res, "SELECT * FROM selfheal.read_wal($1, $2, $3, $4)",
++							  lengthof(values), values, Min(Max(until, soon), latest));
++		if (problem != NULL)
++			return problem;
++		if (PQntuples(*res) != 1 || PQnfields(*res) != 4 || PQgetlength(*res, 0, 0) != sizeof(uint32) ||
++			PQgetlength(*res, 0, 1) != sizeof(uint64) ||
++			(!PQgetisnull(*res, 0, 2) && PQgetlength(*res, 0, 2) != sizeof(uint64)))
++			return "unexpected answer";
++		until = DT_NOEND;		/* it works on it */
++
++		their_tli = pg_ntoh32(*(uint32 *) PQgetvalue(*res, 0, 0));
++		*complete = pg_ntoh64(*(uint64 *) PQgetvalue(*res, 0, 1));
++		if (PQgetisnull(*res, 0, 2))
++		{
++			if (now >= next_message)
++			{
++				ereport(LOG,
++						(errmsg("waiting for the standby, which has read its WAL up to %X/%08X and is still looking for the end",
++								LSN_FORMAT_ARGS(*complete))));
++				next_message = TimestampTzPlusMilliseconds(now, 60000);
++			}
++			*upto = PG_UINT64_MAX;
++			continue;
++		}
++		*upto = pg_ntoh64(*(uint64 *) PQgetvalue(*res, 0, 2));
++		len = PQgetlength(*res, 0, 3);
++
++		/*
++		 * No client can connect in single-user mode, so there it does no harm to
++		 * go on.  pg_rewind does that, and it needs all WAL up to the promotion:
++		 * if ours ended before, it would think that there is nothing to rewind.
++		 */
++		if (their_tli > tli && start == lastrec)
++			ereport(IsUnderPostmaster ? FATAL : WARNING,
++					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++					 errmsg("the server in \"pg_selfheal.source\" was promoted, it is on timeline %u, not %u",
++							their_tli, tli),
++					 !IsUnderPostmaster ? 0 :
++					 errhint("Two primaries would accept different transactions. Make this server a standby of the other one. To start an old copy with its own content, set \"pg_selfheal.fetch_wal\" to \"off\".")));
++		if (their_tli < tli || *complete < endptr || *upto <= endptr)
++		{
++			*upto = InvalidXLogRecPtr;
++			return NULL;		/* it has nothing that we miss */
++		}
++
++		/*
++		 * Somebody may have moved the files to a new disk after a power failure,
++		 * and then transactions are missing.  Or this is an old copy that should
++		 * stay as it is.
++		 */
++		if (DataDirectoryIsCopy && selfheal_fetch_wal == FETCH_WAL_AUTO)
++			ereport(FATAL,
++					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++					 errmsg("this data directory is a copy, and the standby has WAL from after its end"),
++					 errdetail("WAL ends at %X/%08X. The standby has replayed up to %X/%08X.",
++							   LSN_FORMAT_ARGS(endptr), LSN_FORMAT_ARGS(*upto)),
++					 errhint("Set \"pg_selfheal.fetch_wal\" to \"on\" to go on where the original server stopped, or to \"off\" to start with the content of the copy.")));
++		if (len == 0)
++			ereport(FATAL,
++					(errcode(ERRCODE_DATA_CORRUPTED),
++					 errmsg("the end of the WAL is missing, and the standby has removed a part of it"),
++					 errdetail("WAL ends at %X/%08X. The standby has replayed up to %X/%08X.",
++							   LSN_FORMAT_ARGS(endptr), LSN_FORMAT_ARGS(*upto)),
++					 errhint("Promote the standby and make this server its standby, or set \"pg_selfheal.source\" to a server that has the WAL. To start an old copy with its own content, set \"pg_selfheal.fetch_wal\" to \"off\".")));
++
++		if (start == lastrec)
++			compare_wal(PQgetvalue(*res, 0, 3), len, lastrec, tli);
++		store_wal(PQgetvalue(*res, 0, 3), len, start, tli);
++		start += len;
++	} while (start < *upto);
++	return NULL;
++}
++
++/*
++ * Crash recovery has replayed all WAL up to endptr, and the disk may have lost
++ * what came next.
++ */
++static MissingWalResult
++get_missing_wal(XLogRecPtr lastrec, XLogRecPtr endptr, TimeLineID tli, bool crashed)
++{
++	static XLogRecPtr fetched_from = InvalidXLogRecPtr;
++	static XLogRecPtr complete = InvalidXLogRecPtr;
++	TimestampTz begin = GetCurrentTimestamp();
++	TimestampTz next_message = begin;
++	MemoryContext old_context;
++	MemoryContext attempt;
++
++	if (XLogRecPtrIsValid(complete) && endptr >= complete)
++		return MISSING_WAL_NONE;	/* we know its last record already */
++	if (fetched_from == endptr)
++		ereport(FATAL,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("could not read the WAL at %X/%08X, although the standby has sent it",
++						LSN_FORMAT_ARGS(endptr))));
++
++	attempt = AllocSetContextCreate(CurrentMemoryContext, "pg_selfheal", ALLOCSET_DEFAULT_SIZES);
++	for (;;)
++	{
++		PGresult   *volatile res = NULL;
++		PGconn	   *volatile conn = NULL;
++		volatile bool have_fd = false;
++		const char *volatile problem;
++		XLogRecPtr	upto = InvalidXLogRecPtr;
++		TimestampTz now = GetCurrentTimestamp();
++		TimestampTz until;
++		bool		promised;
++
++		/* Somebody may change the settings while we wait. */
++		if (selfheal_source[0] == '\0' || selfheal_fetch_wal == FETCH_WAL_OFF)
++		{
++			if (next_message > begin || (crashed && selfheal_source[0] != '\0'))
++				ereport(WARNING,
++						(selfheal_source[0] == '\0' ?
++						 errmsg("not asking the standby whether the end of the WAL is missing, because \"pg_selfheal.source\" is empty now") :
++						 errmsg("not asking the standby whether the end of the WAL is missing, because \"pg_selfheal.fetch_wal\" is off")));
++			return MISSING_WAL_NO_ANSWER;
++		}
++
++		/*
++		 * With synchronous replication a client was told that its transaction is
++		 * safe on the standby.  After a crash wait for as long as it takes, and
++		 * do not start as if that never happened.  If it looks like a proper
++		 * shutdown, the disk can still have lost everything since then, but
++		 * usually it is one.  In single-user mode somebody is watching.
++		 */
++		promised = !ignore_missing_wal && SyncRepStandbyNames != NULL && SyncRepStandbyNames[0] != '\0';
++		if (!IsUnderPostmaster || (!crashed && !promised))
++			until = begin;
++		else if (selfheal_startup_wait < 0 || (crashed && promised))
++			until = DT_NOEND;
++		else
++			until = TimestampTzPlusMilliseconds(begin, (int64) selfheal_startup_wait * 1000);
++
++		MemoryContextReset(attempt);
++		old_context = MemoryContextSwitchTo(attempt);
++		PG_TRY();
++		{
++			have_fd = AcquireExternalFD();
++			if (have_fd)
++				conn = PQconnectStart(selfheal_source);
++			if (conn == NULL)
++				problem = "out of file descriptors or memory";
++			else
++				problem = fetch_wal(conn, &res, lastrec, endptr, tli, until, &complete, &upto);
++		}
++		PG_FINALLY();
++		{
++			PQclear(res);
++			PQfinish(conn);
++			if (have_fd)
++				ReleaseExternalFD();
++		}
++		PG_END_TRY();
++		MemoryContextSwitchTo(old_context);
++
++		if (problem == NULL && XLogRecPtrIsValid(upto))
++		{
++			ereport(LOG,
++					(errmsg("the disk has lost the end of the WAL, got it from the standby"),
++					 errdetail("WAL ended at %X/%08X and goes up to %X/%08X now.",
++							   LSN_FORMAT_ARGS(endptr), LSN_FORMAT_ARGS(upto))));
++			fetched_from = endptr;
++			return MISSING_WAL_FETCHED;
++		}
++		if (problem == NULL)
++			return MISSING_WAL_NONE;
++
++		/* Do not wait for a standby that waits for us. */
++		now = GetCurrentTimestamp();
++		if (now >= until || strstr(problem, HINT_DO_NOT_WAIT) != NULL)
++		{
++			ereport(crashed || promised ? WARNING : LOG,
++					(errmsg("could not ask the standby whether the end of the WAL is missing: %s", problem),
++					 !crashed && !promised ? 0 :
++					 errdetail("If the disk has lost confirmed writes, transactions are missing and the standby cannot follow any more.")));
++			return MISSING_WAL_NO_ANSWER;
++		}
++		if (now >= next_message)
++		{
++			ereport(until == DT_NOEND ? WARNING : LOG,
++					(errmsg("waiting for the standby, to ask whether the end of the WAL is missing: %s", problem),
++					 errdetail("If the disk has lost confirmed writes, transactions are missing that the standby has."),
++					 until == DT_NOEND ?
++					 errhint("The server starts when the standby answers. To start without asking it, set \"pg_selfheal.fetch_wal\" to \"off\" and reload the configuration.") :
++					 errhint("\"pg_selfheal.startup_wait\" limits the time.")));
++			next_message = TimestampTzPlusMilliseconds(now, 60000);
++		}
++
++		/* Each attempt can leave a line in the log of the standby. */
++		for (int i = TimestampDifferenceExceeds(begin, now, 60000) ? 25 : 1; i > 0; i--)
++		{
++			(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 200, PG_WAIT_EXTENSION);
++			ResetLatch(MyLatch);
++			check_for_interrupts();
++		}
++	}
++}
++
++/*
++ * The other side: read a page of this standby as of a WAL position.  Returns
++ * NULL if the standby has not come that far.  It cannot wait for that here,
++ * because replay waits for queries that may still see the rows it removes.
+  */
+ Datum
+ selfheal_read_page(PG_FUNCTION_ARGS)
+@@ -194,7 +604,6 @@ selfheal_read_page(PG_FUNCTION_ARGS)
+ 	int32		forknum = PG_GETARG_INT32(5);
+ 	int64		blocknum = PG_GETARG_INT64(6);
+ 	XLogRecPtr	lsn = PG_GETARG_LSN(7);
+-	TimestampTz deadline = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), PG_GETARG_INT32(8));
+ 	TimeLineID	replay_tli;
+ 	bytea	   *result;
+ 
+@@ -211,15 +620,12 @@ selfheal_read_page(PG_FUNCTION_ARGS)
+ 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+ 				 errmsg("invalid fork or block number")));
+ 
+-	while (GetXLogReplayRecPtr(&replay_tli) < lsn)
++	if (GetXLogReplayRecPtr(&replay_tli) < lsn)
+ 	{
+-		if (GetCurrentTimestamp() >= deadline)
+-			ereport(ERROR,
+-					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+-					 errmsg("this standby has not replayed up to %X/%08X yet", LSN_FORMAT_ARGS(lsn))));
+-		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 5, PG_WAIT_EXTENSION);
+-		ResetLatch(MyLatch);
+-		CHECK_FOR_INTERRUPTS();
++		/* The primary is back, so do not wait for the next attempt to connect. */
++		if (!WalRcvStreaming())
++			WakeupRecovery();
++		PG_RETURN_NULL();
+ 	}
+ 	if (replay_tli != tli)
+ 		ereport(ERROR,
+@@ -236,18 +642,26 @@ selfheal_read_page(PG_FUNCTION_ARGS)
+ 		SMgrRelation smgr = smgropen(rlocator, INVALID_PROC_NUMBER);
+ 		Buffer		buf;
+ 
+-		if (!smgrexists(smgr, forknum) || blocknum >= smgrnblocks(smgr, forknum))
++		if (!smgrexists(smgr, forknum))
+ 			ereport(ERROR,
+ 					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+-					 errmsg("block " INT64_FORMAT " of relation \"%s\" does not exist on this standby",
+-							blocknum, relpathperm(rlocator, forknum).str)));
+-
+-		buf = ReadBufferWithoutRelcache(rlocator, forknum, (BlockNumber) blocknum, RBM_NORMAL, NULL, true);
+-		LockBuffer(buf, BUFFER_LOCK_SHARE);
+-		memcpy(copy.data, BufferGetPage(buf), BLCKSZ);
+-		UnlockReleaseBuffer(buf);
++					 errmsg("relation \"%s\" does not exist on this standby",
++							relpathperm(rlocator, forknum).str)));
+ 
+-		PageSetChecksum((Page) copy.data, (BlockNumber) blocknum);
++		/*
++		 * The primary may have more pages than this standby.  Those have not
++		 * been used yet, or their use was never written to WAL.
++		 */
++		if (blocknum < smgrnblocks(smgr, forknum))
++		{
++			buf = ReadBufferWithoutRelcache(rlocator, forknum, (BlockNumber) blocknum, RBM_NORMAL, NULL, true);
++			LockBuffer(buf, BUFFER_LOCK_SHARE);
++			memcpy(copy.data, BufferGetPage(buf), BLCKSZ);
++			UnlockReleaseBuffer(buf);
++			PageSetChecksum((Page) copy.data, (BlockNumber) blocknum);
++		}
++		else
++			memset(copy.data, 0, BLCKSZ);
+ 		memcpy(VARDATA(result), copy.data, BLCKSZ);
+ 	}
+ 	PG_FINALLY();
+@@ -259,6 +673,224 @@ selfheal_read_page(PG_FUNCTION_ARGS)
+ 	PG_RETURN_BYTEA_P(result);
+ }
+ 
++/*
++ * Open a segment of the WAL that leads to the first timeline of the history.
++ * The file of a newer timeline begins with a copy of the older one, so it comes
++ * first.  Behind *end the file does not belong to this history.
++ */
++static int
++open_segment(XLogSegNo segno, List *history, TimeLineID *tli, XLogRecPtr *end)
++{
++	foreach_ptr(TimeLineHistoryEntry, entry, history)
++	{
++		char		path[MAXPGPATH];
++		XLogSegNo	first;
++		int			fd;
++
++		XLByteToSeg(entry->begin, first, wal_segment_size);
++		if (segno < first)
++			continue;
++		XLogFilePath(path, entry->tli, segno, wal_segment_size);
++		fd = OpenTransientFile(path, O_RDONLY | PG_BINARY);
++		if (fd >= 0)
++		{
++			*tli = entry->tli;
++			*end = XLogRecPtrIsValid(entry->end) ? entry->end : PG_UINT64_MAX;
++			return fd;
++		}
++		if (errno != ENOENT)
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not open file \"%s\": %m", path)));
++	}
++	return -1;
++}
++
++/*
++ * Read a page of WAL for the XLogReader.  Whatever is behind the end of the WAL
++ * will not pass its checks.
++ */
++static int
++read_wal_page(XLogReaderState *reader, XLogRecPtr page, int reqLen, XLogRecPtr target, char *buf)
++{
++	XLogSegNo	segno;
++	XLogRecPtr	end;
++	int			fd;
++	int			got;
++
++	XLByteToSeg(page, segno, wal_segment_size);
++	fd = open_segment(segno, (List *) reader->private_data, &reader->seg.ws_tli, &end);
++	if (fd < 0)
++		return -1;
++	got = pg_pread(fd, buf, XLOG_BLCKSZ, XLogSegmentOffset(page, wal_segment_size));
++	CloseTransientFile(fd);
++	return got == XLOG_BLCKSZ ? got : -1;
++}
++
++/*
++ * Find the end of the WAL of this standby.  It may have more than it has
++ * replayed, also of a timeline that replay has not come to yet, and after a
++ * restart no process knows how much.
++ *
++ * tli is the timeline of the server that asks.  Returns the timeline that this
++ * standby has come to, the end of its last complete record and the end of its
++ * WAL.  *upto is invalid if there is more to read: a session goes on where it
++ * stopped at the last call.
++ */
++static TimeLineID
++find_end_of_wal(TimeLineID tli, List **history, XLogRecPtr *complete, XLogRecPtr *upto)
++{
++	static XLogRecPtr last_found = InvalidXLogRecPtr;
++	static TimeLineID last_found_for = 0;
++	TimestampTz begin = GetCurrentTimestamp();
++	XLogReaderState *reader;
++	XLogRecPtr	last;
++	TimeLineID	our_tli;
++	TimeLineID	target;
++	bool		unfinished = false;
++	char	   *errormsg;
++
++	SpinLockAcquire(&XLogRecoveryCtl->info_lck);
++	last = XLogRecoveryCtl->lastReplayedReadRecPtr;
++	*complete = XLogRecoveryCtl->lastReplayedEndRecPtr;
++	our_tli = XLogRecoveryCtl->lastReplayedTLI;
++	SpinLockRelease(&XLogRecoveryCtl->info_lck);
++
++	/* What was replayed may not be a part of the timeline that they are on. */
++	target = our_tli < tli && existsTimeLineHistory(tli) ? tli : our_tli;
++	*history = readTimeLineHistory(target);
++	if (tliOfPointInHistory(XLogRecPtrIsValid(last) ? last : *complete, *history) != our_tli)
++	{
++		target = our_tli;
++		*history = readTimeLineHistory(target);
++	}
++	*upto = *complete;
++	if (our_tli > tli)
++		return our_tli;			/* nobody needs the end */
++
++	/*
++	 * Begin with the last replayed record, because the next one must point back
++	 * to it.  Old records in a recycled file do not, but look fine otherwise.
++	 */
++	if (last_found_for == target && last_found > last)
++	{
++		last = last_found;
++		*complete = InvalidXLogRecPtr;
++	}
++	reader = XLogReaderAllocate(wal_segment_size, NULL, XL_ROUTINE(.page_read = &read_wal_page), *history);
++	if (reader == NULL)
++		ereport(ERROR,
++				(errcode(ERRCODE_OUT_OF_MEMORY),
++				 errmsg("out of memory")));
++	XLogBeginRead(reader, XLogRecPtrIsValid(last) ? last : *complete);
++	while (!unfinished && XLogReadRecord(reader, &errormsg) != NULL)
++	{
++		TimeLineID	file_tli = reader->seg.ws_tli;
++
++		if (file_tli != target && reader->EndRecPtr > tliSwitchPoint(file_tli, *history, NULL))
++			break;				/* written by a server that lost the timeline */
++		our_tli = tliOfPointInHistory(reader->ReadRecPtr, *history);
++		last_found = reader->ReadRecPtr;
++		last_found_for = target;
++		*complete = reader->EndRecPtr;
++		unfinished = last_found > last &&
++			TimestampDifferenceExceeds(begin, GetCurrentTimestamp(), WAL_SEARCH_TIME);
++		CHECK_FOR_INTERRUPTS();
++	}
++	if (!XLogRecPtrIsValid(*complete))
++		ereport(ERROR,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("could not read the WAL at %X/%08X again", LSN_FORMAT_ARGS(last))));
++	*upto = unfinished ? InvalidXLogRecPtr : Max(*complete, reader->missingContrecPtr);
++	XLogReaderFree(reader);
++	return our_tli;
++}
++
++/*
++ * The other side: give WAL to a primary that has lost it.
++ *
++ * Returns the timeline of this server, the end of its last complete WAL record,
++ * the end of its WAL, and the WAL from the given position on, at most max_bytes.
++ * If the WAL at that position was removed already, the last column is empty.
++ * If the end of the WAL is NULL, this server has not found it yet and wants to
++ * be asked again.  If it was promoted, the WAL ends at that point.
++ *
++ * The WAL may end with a part of a record.  The primary needs that too: this
++ * server keeps it, and will ask only for what comes after it.
++ */
++Datum
++selfheal_read_wal(PG_FUNCTION_ARGS)
++{
++	uint64		sysid = (uint64) PG_GETARG_INT64(0);
++	TimeLineID	tli = (TimeLineID) PG_GETARG_INT32(1);
++	XLogRecPtr	start = PG_GETARG_LSN(2);
++	int32		max_bytes = PG_GETARG_INT32(3);
++	TimeLineID	our_tli;
++	List	   *history;
++	XLogRecPtr	complete;
++	XLogRecPtr	upto;
++	bytea	   *wal;
++	char	   *pos;
++	TupleDesc	tupdesc;
++	Datum		values[4];
++	bool		nulls[4] = {0};
++
++	if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
++		elog(ERROR, "return type must be a row type");
++	if (sysid != GetSystemIdentifier())
++		ereport(ERROR,
++				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
++				 errmsg("this server belongs to a different database cluster")));
++	if (max_bytes < 1 || max_bytes > 16 * WAL_CHUNK)
++		ereport(ERROR,
++				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
++				 errmsg("invalid number of bytes")));
++
++	if (RecoveryInProgress())
++		our_tli = find_end_of_wal(tli, &history, &complete, &upto);
++	else
++	{
++		complete = upto = GetXLogInsertEndRecPtr();
++		our_tli = GetWALInsertionTimeLine();
++		history = readTimeLineHistory(our_tli);
++	}
++	if (our_tli > tli)
++		complete = upto = tliInHistory(tli, history) ? tliSwitchPoint(tli, history, NULL) : 0;
++
++	wal = (bytea *) palloc(VARHDRSZ + max_bytes);
++	pos = VARDATA(wal);
++	while (our_tli >= tli && start < upto && pos < VARDATA(wal) + max_bytes)
++	{
++		XLogSegNo	segno;
++		XLogRecPtr	end;
++		TimeLineID	file_tli;
++		size_t		part;
++		int			fd;
++
++		XLByteToSeg(start, segno, wal_segment_size);
++		fd = open_segment(segno, history, &file_tli, &end);
++		if (fd < 0 || start >= end)
++			break;
++		part = Min(Min(upto, end) - start, wal_segment_size - XLogSegmentOffset(start, wal_segment_size));
++		part = Min(part, VARDATA(wal) + max_bytes - pos);
++		if (pg_pread(fd, pos, part, XLogSegmentOffset(start, wal_segment_size)) != part)
++			ereport(ERROR,
++					(errcode_for_file_access(),
++					 errmsg("could not read the WAL at %X/%08X: %m", LSN_FORMAT_ARGS(start))));
++		CloseTransientFile(fd);
++		pos += part;
++		start += part;
++	}
++	SET_VARSIZE(wal, pos - (char *) wal);
++
++	values[0] = Int32GetDatum((int32) our_tli);
++	values[1] = LSNGetDatum(complete);
++	values[2] = LSNGetDatum(upto);
++	nulls[2] = our_tli <= tli && !XLogRecPtrIsValid(upto);
++	values[3] = PointerGetDatum(wal);
++	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(tupdesc), values, nulls)));
++}
++
+ void
+ _PG_init(void)
+ {
+@@ -275,7 +907,18 @@ _PG_init(void)
+ 							NULL,
+ 							&selfheal_timeout, 5000, 100, 600000,
+ 							PGC_SIGHUP, GUC_UNIT_MS, NULL, NULL, NULL);
++	DefineCustomIntVariable("pg_selfheal.startup_wait",
++							"After a power failure, longest time to wait for the standby, to ask it for missing WAL.",
++							"Then the server starts without asking. -1 waits as long as it takes, and so does a server with \"synchronous_standby_names\" that was not shut down properly.",
++							&selfheal_startup_wait, 60, -1, INT_MAX / 1000,
++							PGC_SIGHUP, GUC_UNIT_S, NULL, NULL, NULL);
++	DefineCustomEnumVariable("pg_selfheal.fetch_wal",
++							 "Gets missing WAL from the standby after a power failure.",
++							 "With auto, a copy of a data directory does not start if the standby has WAL from after its end.",
++							 &selfheal_fetch_wal, FETCH_WAL_AUTO, fetch_wal_options,
++							 PGC_SIGHUP, 0, NULL, NULL, NULL);
+ 	MarkGUCPrefixReserved("pg_selfheal");
+ 
+ 	page_repair_hook = repair_page;
++	missing_wal_hook = get_missing_wal;
+ }
+diff --git a/src/backend/access/transam/Makefile b/src/backend/access/transam/Makefile
+index a32f473..b1d969f 100644
+--- a/src/backend/access/transam/Makefile
++++ b/src/backend/access/transam/Makefile
+@@ -15,6 +15,7 @@ include $(top_builddir)/src/Makefile.global
+ OBJS = \
+ 	clog.o \
+ 	commit_ts.o \
++	crashmargin.o \
+ 	generic_xlog.o \
+ 	multixact.o \
+ 	parallel.o \
+diff --git a/src/backend/access/transam/clog.c b/src/backend/access/transam/clog.c
+index 75012d4..819ea4a 100644
+--- a/src/backend/access/transam/clog.c
++++ b/src/backend/access/transam/clog.c
+@@ -42,6 +42,7 @@
+ #include "miscadmin.h"
+ #include "pg_trace.h"
+ #include "pgstat.h"
++#include "replication/syncrep.h"
+ #include "storage/proc.h"
+ #include "storage/subsystems.h"
+ #include "storage/sync.h"
+@@ -1081,6 +1082,7 @@ WriteTruncateXlogRec(int64 pageno, TransactionId oldestXact, Oid oldestXactDb)
+ 	XLogRegisterData(&xlrec, sizeof(xl_clog_truncate));
+ 	recptr = XLogInsert(RM_CLOG_ID, CLOG_TRUNCATE);
+ 	XLogFlush(recptr);
++	SyncRepWaitBeforeWrite(recptr);
+ }
+ 
+ /*
+diff --git a/src/backend/access/transam/crashmargin.c b/src/backend/access/transam/crashmargin.c
+new file mode 100644
+index 0000000..5b2e8a8
+--- /dev/null
++++ b/src/backend/access/transam/crashmargin.c
+@@ -0,0 +1,502 @@
++/*-------------------------------------------------------------------------
++ *
++ * crashmargin.c
++ *	  Keeps recovery away from what a disk may have lost.
++ *
++ * Recovery starts at the last checkpoint, because everything before it was
++ * synced.  Some disks confirm a sync while the data is still in their volatile
++ * cache.  A power failure then takes back writes from before the checkpoint,
++ * and nobody notices: the pages and the WAL are intact, just older.
++ *
++ * So this server remembers a few older checkpoints too, and keeps their WAL.
++ * If the operating system was started again since pg_control was written,
++ * recovery begins at the newest checkpoint that had been complete for
++ * crash_recovery_margin at that time.  All pages that changed since then have a
++ * full image in that WAL, so it does not matter which version the disk kept.
++ * When only the server crashed the kernel still has every write, and recovery
++ * begins at the last checkpoint, as in PostgreSQL.
++ *
++ * The list is stored in pg_control, behind the data of PostgreSQL but in the
++ * same disk sector.  The tools and the server of an unmodified PostgreSQL write
++ * zeroes there, which tells this server that somebody else was at work.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * IDENTIFICATION
++ *	  src/backend/access/transam/crashmargin.c
++ *
++ *-------------------------------------------------------------------------
++ */
++#include "postgres.h"
++
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
++
++#include "access/crashmargin.h"
++#include "access/xlog.h"
++#include "access/xlog_internal.h"
++#include "access/xlogrecovery.h"
++#include "miscadmin.h"
++#include "replication/syncrep.h"
++#include "storage/fd.h"
++#include "storage/latch.h"
++#include "storage/lwlock.h"
++#include "storage/shmem.h"
++#include "storage/spin.h"
++#include "storage/subsystems.h"
++#include "utils/fmgrprotos.h"
++#include "utils/memutils.h"
++#include "utils/uuid.h"
++#include "utils/wait_event.h"
++
++typedef struct CrashMarginShared
++{
++	/* All protected by ControlFileLock */
++	bool		active;
++	bool		machine_restarted;	/* and recovery has not ended yet */
++	ControlFileExtra extra;
++
++	/*
++	 * For checkpoints behind the start: when they were complete.  For the
++	 * others: when the start moved up to them or past them.  Milliseconds of a
++	 * clock that nobody sets.
++	 */
++	int64		since[CONTROL_EXTRA_CHECKPOINTS];
++} CrashMarginShared;
++
++int			crash_recovery_margin = 60;
++bool		DiskMayHaveLostWrites = false;
++bool		DataDirectoryIsCopy = false;
++
++static CrashMarginShared *Shared = NULL;
++
++/* Only valid in the startup process: what the last server wrote, and this run */
++static ControlFileExtra Loaded;
++static uint8 BootId[UUID_LEN];
++
++static void CrashMarginShmemRequest(void *arg);
++
++const ShmemCallbacks CrashMarginShmemCallbacks = {
++	.request_fn = CrashMarginShmemRequest,
++};
++
++static void
++CrashMarginShmemRequest(void *arg)
++{
++	ShmemRequestStruct(.name = "Crash Margin",
++					   .size = sizeof(CrashMarginShared),
++					   .ptr = (void **) &Shared,
++		);
++}
++
++int64
++CrashMarginClock(void)
++{
++#ifdef WIN32
++	return (int64) GetTickCount64();
++#else
++	struct timespec now;
++
++	clock_gettime(CLOCK_MONOTONIC, &now);
++	return (int64) now.tv_sec * 1000 + now.tv_nsec / 1000000;
++#endif
++}
++
++/*
++ * Get the id of this run of the operating system.  Returns false if there is
++ * none, then every crash counts as a power failure.
++ */
++static bool
++read_boot_id(void)
++{
++	char		buf[37] = {0};
++	int			fd = OpenTransientFile("/proc/sys/kernel/random/boot_id", O_RDONLY);
++	bool		ok;
++
++	if (fd < 0)
++		return false;
++	ok = read(fd, buf, 36) == 36;
++	CloseTransientFile(fd);
++	if (ok)
++		memcpy(BootId, DatumGetUUIDP(DirectFunctionCall1(uuid_in, CStringGetDatum(buf)))->data, UUID_LEN);
++	return ok;
++}
++
++/*
++ * A number that a copy of pg_control does not have: its place in the file
++ * system, and when it was created if the operating system tells that.
++ */
++static uint64
++control_file_id(void)
++{
++	struct stat st;
++
++#ifdef STATX_BTIME
++	struct statx stx;
++
++	if (statx(AT_FDCWD, XLOG_CONTROL_FILE, 0, STATX_INO | STATX_BTIME, &stx) == 0)
++		return stx.stx_ino ^ (stx.stx_btime.tv_sec * UINT64CONST(1000000000) + stx.stx_btime.tv_nsec);
++#endif
++	if (stat(XLOG_CONTROL_FILE, &st) != 0)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not stat file \"%s\": %m", XLOG_CONTROL_FILE)));
++	return st.st_ino;
++}
++
++static pg_crc32c
++extra_crc(const ControlFileExtra *extra)
++{
++	pg_crc32c	crc;
++
++	INIT_CRC32C(crc);
++	COMP_CRC32C(crc, (const char *) extra + offsetof(ControlFileExtra, map_id),
++				sizeof(ControlFileExtra) - offsetof(ControlFileExtra, map_id));
++	FIN_CRC32C(crc);
++	return crc;
++}
++
++static void
++read_extra(ControlFileExtra *extra)
++{
++	int			fd = OpenTransientFile(XLOG_CONTROL_FILE, O_RDONLY | PG_BINARY);
++
++	if (fd < 0)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not open file \"%s\": %m", XLOG_CONTROL_FILE)));
++	if (pg_pread(fd, extra, sizeof(*extra), sizeof(ControlFileData)) != sizeof(*extra) ||
++		extra->magic != CONTROL_EXTRA_MAGIC || extra->crc != extra_crc(extra))
++		memset(extra, 0, sizeof(*extra));
++	CloseTransientFile(fd);
++}
++
++/*
++ * Load what the last server wrote.  This comes first at server start.
++ */
++ControlFileExtra *
++CrashMarginLoad(const ControlFileData *control)
++{
++	bool		have_boot_id = read_boot_id();
++	struct stat st;
++	bool		backup = stat(BACKUP_LABEL_FILE, &st) == 0;
++
++	read_extra(&Loaded);
++	if (backup)
++		Loaded.file_id = 0;
++	DataDirectoryIsCopy = Loaded.file_id != control_file_id();
++	DiskMayHaveLostWrites = !backup &&
++		(!have_boot_id || memcmp(BootId, Loaded.boot_id, UUID_LEN) != 0);
++	if (!DiskMayHaveLostWrites)
++		memcpy(Loaded.boot_id, BootId, UUID_LEN);
++
++	/*
++	 * A base backup begins at its own checkpoint.  After a promotion the list
++	 * begins anew too, recovery does not go back across the end of a timeline.
++	 */
++	if (backup || Loaded.tli != control->checkPointCopy.ThisTimeLineID)
++	{
++		Loaded.ncheckpoints = Loaded.start = 0;
++		Loaded.known = control->checkPoint;
++	}
++	return &Loaded;
++}
++
++/*
++ * After a power failure: let recovery begin at a checkpoint that should be on
++ * disk, or if it is not, at one that is this much older in the list.  Returns
++ * false if there is no other checkpoint to go to.
++ */
++bool
++CrashMarginGoBack(ControlFileData *control, int older)
++{
++	int			target = Loaded.start - older;
++
++	if (crash_recovery_margin == 0 || target < 0 || target >= Loaded.ncheckpoints - 1)
++		return false;
++	control->checkPoint = Loaded.checkpoint[target];
++	control->checkPointCopy.redo = Loaded.redo[target];
++	return true;
++}
++
++/*
++ * A record that was in WAL before the server stopped, usually the last
++ * checkpoint.
++ */
++XLogRecPtr
++CrashMarginKnownRecord(void)
++{
++	return crash_recovery_margin == 0 ? InvalidXLogRecPtr : Loaded.known;
++}
++
++/*
++ * Recovery knows where it begins.  From now on every update of pg_control
++ * writes the list.
++ */
++void
++CrashMarginBegin(const ControlFileData *control)
++{
++	if (Loaded.ncheckpoints == 0)
++	{
++		Loaded.tli = control->checkPointCopy.ThisTimeLineID;
++		Loaded.redo[0] = control->checkPointCopy.redo;
++		Loaded.checkpoint[0] = control->checkPoint;
++		Loaded.ncheckpoints = 1;
++	}
++	/* If recovery goes back, it comes past all newer checkpoints again. */
++	for (int i = 0; i < Loaded.ncheckpoints - 1; i++)
++	{
++		if (Loaded.checkpoint[i] == control->checkPoint)
++		{
++			Loaded.start = i;
++			Loaded.ncheckpoints = i + 1;
++		}
++	}
++
++	LWLockAcquire(ControlFileLock, LW_EXCLUSIVE);
++	Shared->extra = Loaded;
++	Shared->machine_restarted = DiskMayHaveLostWrites;
++	/* We do not know how long ago anything happened, so assume just now. */
++	for (int i = 0; i < CONTROL_EXTRA_CHECKPOINTS; i++)
++		Shared->since[i] = CrashMarginClock();
++	Shared->active = true;
++	LWLockRelease(ControlFileLock);
++}
++
++/*
++ * The integrity map got a new id.  The caller holds ControlFileLock and writes
++ * pg_control.
++ */
++void
++CrashMarginSetMapId(uint64 map_id)
++{
++	Shared->extra.map_id = map_id;
++}
++
++/*
++ * All WAL is replayed, or a standby has reached a consistent state.  Until the
++ * machine stops again, recovery needs no more than the last checkpoint.  The
++ * caller holds ControlFileLock.
++ */
++void
++CrashMarginEnd(void)
++{
++	memcpy(Shared->extra.boot_id, BootId, UUID_LEN);
++	Shared->extra.file_id = control_file_id();
++	Shared->machine_restarted = false;
++}
++
++/*
++ * Write our part of pg_control to its place behind the data of PostgreSQL.
++ */
++void
++CrashMarginSave(char *place)
++{
++	if (!Shared->active)
++		return;
++	Shared->extra.magic = CONTROL_EXTRA_MAGIC;
++	Shared->extra.crc = extra_crc(&Shared->extra);
++	memcpy(place, &Shared->extra, sizeof(ControlFileExtra));
++}
++
++static void
++forget_checkpoints(int first, int count)
++{
++	ControlFileExtra *extra = &Shared->extra;
++	int			behind = extra->ncheckpoints - first - count;
++
++	memmove(&extra->redo[first], &extra->redo[first + count], behind * sizeof(extra->redo[0]));
++	memmove(&extra->checkpoint[first], &extra->checkpoint[first + count], behind * sizeof(extra->checkpoint[0]));
++	memmove(&Shared->since[first], &Shared->since[first + count], behind * sizeof(Shared->since[0]));
++	extra->ncheckpoints -= count;
++	if (extra->start >= first)
++		extra->start -= count;
++}
++
++/*
++ * Move the start up to the newest checkpoint that has been complete for long
++ * enough, and forget the checkpoints before the start as soon as no version of
++ * pg_control that needs them can come back.  Returns true if there is something
++ * new to write.  The caller holds ControlFileLock.
++ */
++bool
++CrashMarginAdvance(void)
++{
++	ControlFileExtra *extra = &Shared->extra;
++	int64		now = CrashMarginClock();
++	int64		old = now - (int64) crash_recovery_margin * 1000;
++	int			start = extra->start;
++	int			unused = 0;
++
++	for (int i = start + 1; i < extra->ncheckpoints && Shared->since[i] <= old; i++)
++		extra->start = i;
++	for (int i = start + 1; i <= extra->start; i++)
++		Shared->since[i] = now;
++	for (int i = 1; i <= extra->start && Shared->since[i] <= old; i++)
++		unused = i;
++
++	if (extra->start == start && unused == 0)
++		return false;
++	forget_checkpoints(0, unused);
++	return true;
++}
++
++/*
++ * How long the start will stay where it is, in seconds.  0 means for as long as
++ * no checkpoint is made.
++ */
++int
++CrashMarginTimeout(void)
++{
++	int64		wait = 0;
++
++	LWLockAcquire(ControlFileLock, LW_SHARED);
++	if (Shared->active && Shared->extra.start + 1 < Shared->extra.ncheckpoints)
++	{
++		wait = Shared->since[Shared->extra.start + 1] + (int64) crash_recovery_margin * 1000 - CrashMarginClock();
++		wait = Max(wait, 0) / 1000 + 1;
++	}
++	LWLockRelease(ControlFileLock);
++	return (int) wait;
++}
++
++/*
++ * Remember a checkpoint or restartpoint whose pages are all synced.  The caller
++ * holds ControlFileLock and is about to write pg_control.
++ */
++void
++CrashMarginAddCheckPoint(const CheckPoint *checkPoint, XLogRecPtr location, bool end_of_recovery)
++{
++	ControlFileExtra *extra = &Shared->extra;
++	int64		now = CrashMarginClock();
++
++	if (!Shared->active)
++		return;
++
++	/*
++	 * Usually a synchronous standby has this checkpoint in its WAL, or data was
++	 * written without waiting for the standby.  Either way it must not be
++	 * missing after a power failure.  The checkpoint at the end of recovery
++	 * cannot wait for a standby.  If the machine was restarted before, the last
++	 * record that was replayed counts instead: it was read from the disk
++	 * itself, or came from the standby.
++	 */
++	if (!end_of_recovery)
++		extra->known = checkPoint->ThisTimeLineID == extra->tli ? Max(extra->known, location) : location;
++	else if (Shared->machine_restarted &&
++			 SyncRepStandbyNames != NULL && SyncRepStandbyNames[0] != '\0')
++	{
++		SpinLockAcquire(&XLogRecoveryCtl->info_lck);
++		extra->known = XLogRecoveryCtl->lastReplayedReadRecPtr;
++		SpinLockRelease(&XLogRecoveryCtl->info_lck);
++	}
++	else
++		extra->known = location;
++
++	/* Without full page images there is nothing to restore old pages from. */
++	if (!checkPoint->fullPageWrites || checkPoint->ThisTimeLineID != extra->tli)
++	{
++		extra->tli = checkPoint->ThisTimeLineID;
++		extra->ncheckpoints = extra->start = 0;
++	}
++
++	/*
++	 * If the list is full, leave out the checkpoint that makes the smallest
++	 * gap, but not the start and not the oldest one.
++	 */
++	if (extra->ncheckpoints == CONTROL_EXTRA_CHECKPOINTS)
++	{
++		int			victim = -1;
++		int64		smallest = PG_INT64_MAX;
++
++		for (int i = 1; i < CONTROL_EXTRA_CHECKPOINTS; i++)
++		{
++			int64		next = i + 1 < CONTROL_EXTRA_CHECKPOINTS ? Shared->since[i + 1] : now;
++
++			if (i != extra->start && next - Shared->since[i - 1] < smallest)
++			{
++				smallest = next - Shared->since[i - 1];
++				victim = i;
++			}
++		}
++		forget_checkpoints(victim, 1);
++	}
++
++	extra->redo[extra->ncheckpoints] = checkPoint->redo;
++	extra->checkpoint[extra->ncheckpoints] = location;
++	Shared->since[extra->ncheckpoints] = now;
++	extra->ncheckpoints++;
++	CrashMarginAdvance();
++}
++
++/*
++ * WAL is needed from here on.
++ */
++XLogRecPtr
++CrashMarginOldestRedo(void)
++{
++	XLogRecPtr	redo = InvalidXLogRecPtr;
++
++	LWLockAcquire(ControlFileLock, LW_SHARED);
++	if (Shared->active)
++		redo = Shared->extra.redo[0];
++	LWLockRelease(ControlFileLock);
++	return redo;
++}
++
++/*
++ * Wait until no recovery can replay the record before lsn any more.  There must
++ * have been a checkpoint after it.
++ */
++void
++CrashMarginWait(XLogRecPtr lsn)
++{
++	while (CrashMarginOldestRedo() < lsn)
++	{
++		CHECK_FOR_INTERRUPTS();
++		SettleCheckPoints();
++		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 100,
++						 WAIT_EVENT_CHECKPOINT_DONE);
++		ResetLatch(MyLatch);
++	}
++}
++
++/*
++ * Does this small file have the content that was written?  A disk that loses
++ * writes can leave it empty, or full of zeroes.  The checksum is at crc_offset
++ * and covers what is behind it, or it is at the end if crc_offset is -1.
++ */
++bool
++FileIsIntact(const char *path, int crc_offset)
++{
++	int			fd = OpenTransientFile(path, O_RDONLY | PG_BINARY);
++	struct stat st;
++	pg_crc32c	stored;
++	pg_crc32c	crc;
++	bool		intact = false;
++
++	if (fd < 0)
++		return false;
++	if (fstat(fd, &st) == 0 && st.st_size >= 2 * sizeof(crc) && st.st_size <= MaxAllocSize)
++	{
++		size_t		len = st.st_size;
++		char	   *data = palloc(len);
++		size_t		at = crc_offset < 0 ? len - sizeof(crc) : crc_offset;
++
++		if (read(fd, data, len) == len && at + sizeof(crc) <= len)
++		{
++			memcpy(&stored, data + at, sizeof(crc));
++			INIT_CRC32C(crc);
++			if (crc_offset < 0)
++				COMP_CRC32C(crc, data, at);
++			else
++				COMP_CRC32C(crc, data + at + sizeof(crc), len - at - sizeof(crc));
++			FIN_CRC32C(crc);
++			intact = EQ_CRC32C(crc, stored);
++		}
++		pfree(data);
++	}
++	CloseTransientFile(fd);
++	return intact;
++}
+diff --git a/src/backend/access/transam/meson.build b/src/backend/access/transam/meson.build
+index 06aadc7..a46edd8 100644
+--- a/src/backend/access/transam/meson.build
++++ b/src/backend/access/transam/meson.build
+@@ -3,6 +3,7 @@
+ backend_sources += files(
+   'clog.c',
+   'commit_ts.c',
++  'crashmargin.c',
+   'generic_xlog.c',
+   'multixact.c',
+   'parallel.c',
+diff --git a/src/backend/access/transam/multixact.c b/src/backend/access/transam/multixact.c
+index 3d54aaa..51da5a0 100644
+--- a/src/backend/access/transam/multixact.c
++++ b/src/backend/access/transam/multixact.c
+@@ -80,6 +80,7 @@
+ #include "pg_trace.h"
+ #include "pgstat.h"
+ #include "postmaster/autovacuum.h"
++#include "replication/syncrep.h"
+ #include "storage/pmsignal.h"
+ #include "storage/proc.h"
+ #include "storage/procarray.h"
+@@ -2893,6 +2894,7 @@ WriteMTruncateXlogRec(Oid oldestMultiDB,
+ 	XLogRegisterData(&xlrec, SizeOfMultiXactTruncate);
+ 	recptr = XLogInsert(RM_MULTIXACT_ID, XLOG_MULTIXACT_TRUNCATE_ID);
+ 	XLogFlush(recptr);
++	SyncRepWaitBeforeWrite(recptr);
+ }
+ 
+ /*
+diff --git a/src/backend/access/transam/slru.c b/src/backend/access/transam/slru.c
+index 885fd06..a3e9a22 100644
+--- a/src/backend/access/transam/slru.c
++++ b/src/backend/access/transam/slru.c
+@@ -68,6 +68,7 @@
+ #include "access/xlogutils.h"
+ #include "miscadmin.h"
+ #include "pgstat.h"
++#include "replication/syncrep.h"
+ #include "storage/fd.h"
+ #include "storage/shmem.h"
+ #include "storage/shmem_internal.h"
+@@ -930,6 +931,8 @@ SlruPhysicalWritePage(SlruDesc *ctl, int64 pageno, int slotno, SlruWriteAll fdat
+ 	off_t		offset = rpageno * BLCKSZ;
+ 	char		path[MAXPGPATH];
+ 	int			fd = -1;
++	const char *page = shared->page_buffer[slotno];
++	PGAlignedBlock copy;
+ 
+ 	/* update the stats counter of written pages */
+ 	pgstat_count_slru_blocks_written(shared->slru_stats_idx);
+@@ -973,6 +976,18 @@ SlruPhysicalWritePage(SlruDesc *ctl, int64 pageno, int slotno, SlruWriteAll fdat
+ 			XLogFlush(max_lsn);
+ 			END_CRIT_SECTION();
+ 		}
++
++		/*
++		 * The page can say of a transaction that it committed as soon as its
++		 * WAL is flushed here.  Such transactions may be added while we wait
++		 * for the synchronous standbys, so write the page as it is now.
++		 */
++		if (!RecoveryInProgress())
++		{
++			memcpy(copy.data, page, BLCKSZ);
++			page = copy.data;
++			SyncRepWaitBeforeWrite(GetFlushRecPtr(NULL));
++		}
+ 	}
+ 
+ 	/*
+@@ -1039,7 +1054,7 @@ SlruPhysicalWritePage(SlruDesc *ctl, int64 pageno, int slotno, SlruWriteAll fdat
+ 
+ 	errno = 0;
+ 	pgstat_report_wait_start(WAIT_EVENT_SLRU_WRITE);
+-	if (pg_pwrite(fd, shared->page_buffer[slotno], BLCKSZ, offset) != BLCKSZ)
++	if (pg_pwrite(fd, page, BLCKSZ, offset) != BLCKSZ)
+ 	{
+ 		pgstat_report_wait_end();
+ 		/* if write didn't set errno, assume problem is no disk space */
+diff --git a/src/backend/access/transam/twophase.c b/src/backend/access/transam/twophase.c
+index bc085dd..5821342 100644
+--- a/src/backend/access/transam/twophase.c
++++ b/src/backend/access/transam/twophase.c
+@@ -77,6 +77,7 @@
+ #include <unistd.h>
+ 
+ #include "access/commit_ts.h"
++#include "access/crashmargin.h"
+ #include "access/htup_details.h"
+ #include "access/subtrans.h"
+ #include "access/transam.h"
+@@ -1913,6 +1914,53 @@ CheckPointTwoPhase(XLogRecPtr redo_horizon)
+ 							   serialized_xacts)));
+ }
+ 
++/*
++ * Prepared transactions of which the disk has lost the content of the file.  WAL
++ * has to bring them back.  The damaged file stays until then, so that no later
++ * start can overlook them.  Only the startup process uses this list.
++ */
++static List *LostFiles = NIL;
++
++/*
++ * WAL has the PREPARE or the end of this transaction, so its damaged file is not
++ * needed any more.
++ */
++static void
++ForgetLostTwoPhaseFile(FullTransactionId fxid)
++{
++	foreach_ptr(FullTransactionId, lost, LostFiles)
++	{
++		if (FullTransactionIdEquals(*lost, fxid))
++		{
++			RemoveTwoPhaseFile(fxid, true);
++			LostFiles = foreach_delete_current(LostFiles, lost);
++			pfree(lost);
++		}
++	}
++}
++
++/*
++ * Recovery has read all WAL in which a lost prepared transaction could be.
++ */
++void
++CheckLostTwoPhaseFiles(void)
++{
++	while (LostFiles != NIL)
++	{
++		FullTransactionId fxid = *(FullTransactionId *) linitial(LostFiles);
++		char		path[MAXPGPATH];
++
++		TwoPhaseFilePath(path, fxid);
++		ereport(ignore_missing_wal ? WARNING : FATAL,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("prepared transaction %u is lost", XidFromFullTransactionId(fxid)),
++				 errdetail("File \"%s\" is damaged, and the transaction is not in the WAL.", path),
++				 ignore_missing_wal ? 0 :
++				 errhint("To go on without it, start the server with \"ignore_missing_wal\" on.")));
++		ForgetLostTwoPhaseFile(fxid);
++	}
++}
++
+ /*
+  * restoreTwoPhaseData
+  *
+@@ -1948,9 +1996,30 @@ restoreTwoPhaseData(void)
+ 			strspn(clde->d_name, "0123456789ABCDEF") == 16)
+ 		{
+ 			FullTransactionId fxid;
++			TransactionId xid;
++			char		path[MAXPGPATH];
+ 			char	   *buf;
+ 
+ 			fxid = FullTransactionIdFromU64(strtou64(clde->d_name, NULL, 16));
++			xid = XidFromFullTransactionId(fxid);
++
++			/* If the file is from a later checkpoint, the PREPARE is in WAL. */
++			TwoPhaseFilePath(path, fxid);
++			if (InRecovery && DiskMayHaveLostWrites && crash_recovery_margin > 0 &&
++				!FileIsIntact(path, -1) &&
++				(FullTransactionIdFollowsOrEquals(fxid, TransamVariables->nextXid) ||
++				 (!TransactionIdDidCommit(xid) && !TransactionIdDidAbort(xid))))
++			{
++				MemoryContext old_context = MemoryContextSwitchTo(TopMemoryContext);
++				FullTransactionId *lost = palloc_object(FullTransactionId);
++
++				ereport(LOG,
++						(errmsg("the disk has lost the content of file \"%s\", looking for it in WAL", path)));
++				*lost = fxid;
++				LostFiles = lappend(LostFiles, lost);
++				MemoryContextSwitchTo(old_context);
++				continue;
++			}
+ 
+ 			buf = ProcessTwoPhaseBuffer(fxid, InvalidXLogRecPtr,
+ 										true, false, false);
+@@ -2234,14 +2303,16 @@ ProcessTwoPhaseBuffer(FullTransactionId fxid,
+ 	if (!fromdisk)
+ 		Assert(XLogRecPtrIsValid(prepare_start_lsn));
+ 
+-	/* Already processed? */
+-	if (TransactionIdDidCommit(XidFromFullTransactionId(fxid)) ||
+-		TransactionIdDidAbort(XidFromFullTransactionId(fxid)))
++	/*
++	 * Reject XID if too new.  This comes first, because pg_xact need not have a
++	 * page for it.
++	 */
++	if (FullTransactionIdFollowsOrEquals(fxid, nextXid))
+ 	{
+ 		if (fromdisk)
+ 		{
+ 			ereport(WARNING,
+-					(errmsg("removing stale two-phase state file for transaction %u of epoch %u",
++					(errmsg("removing future two-phase state file for transaction %u of epoch %u",
+ 							XidFromFullTransactionId(fxid),
+ 							EpochFromFullTransactionId(fxid))));
+ 			RemoveTwoPhaseFile(fxid, true);
+@@ -2249,7 +2320,7 @@ ProcessTwoPhaseBuffer(FullTransactionId fxid,
+ 		else
+ 		{
+ 			ereport(WARNING,
+-					(errmsg("removing stale two-phase state from memory for transaction %u of epoch %u",
++					(errmsg("removing future two-phase state from memory for transaction %u of epoch %u",
+ 							XidFromFullTransactionId(fxid),
+ 							EpochFromFullTransactionId(fxid))));
+ 			PrepareRedoRemoveFull(fxid, true);
+@@ -2257,13 +2328,14 @@ ProcessTwoPhaseBuffer(FullTransactionId fxid,
+ 		return NULL;
+ 	}
+ 
+-	/* Reject XID if too new */
+-	if (FullTransactionIdFollowsOrEquals(fxid, nextXid))
++	/* Already processed? */
++	if (TransactionIdDidCommit(XidFromFullTransactionId(fxid)) ||
++		TransactionIdDidAbort(XidFromFullTransactionId(fxid)))
+ 	{
+ 		if (fromdisk)
+ 		{
+ 			ereport(WARNING,
+-					(errmsg("removing future two-phase state file for transaction %u of epoch %u",
++					(errmsg("removing stale two-phase state file for transaction %u of epoch %u",
+ 							XidFromFullTransactionId(fxid),
+ 							EpochFromFullTransactionId(fxid))));
+ 			RemoveTwoPhaseFile(fxid, true);
+@@ -2271,7 +2343,7 @@ ProcessTwoPhaseBuffer(FullTransactionId fxid,
+ 		else
+ 		{
+ 			ereport(WARNING,
+-					(errmsg("removing future two-phase state from memory for transaction %u of epoch %u",
++					(errmsg("removing stale two-phase state from memory for transaction %u of epoch %u",
+ 							XidFromFullTransactionId(fxid),
+ 							EpochFromFullTransactionId(fxid))));
+ 			PrepareRedoRemoveFull(fxid, true);
+@@ -2599,6 +2671,7 @@ PrepareRedoAdd(FullTransactionId fxid, char *buf,
+ 		char		path[MAXPGPATH];
+ 
+ 		Assert(InRecovery);
++		ForgetLostTwoPhaseFile(fxid);
+ 		TwoPhaseFilePath(path, fxid);
+ 
+ 		if (access(path, F_OK) == 0)
+@@ -2673,6 +2746,8 @@ PrepareRedoRemoveFull(FullTransactionId fxid, bool giveWarning)
+ 	Assert(LWLockHeldByMeInMode(TwoPhaseStateLock, LW_EXCLUSIVE));
+ 	Assert(RecoveryInProgress());
+ 
++	ForgetLostTwoPhaseFile(fxid);
++
+ 	for (i = 0; i < TwoPhaseState->numPrepXacts; i++)
+ 	{
+ 		gxact = TwoPhaseState->prepXacts[i];
+diff --git a/src/backend/access/transam/xlog.c b/src/backend/access/transam/xlog.c
+index bc8e1a5..dc59ed7 100644
+--- a/src/backend/access/transam/xlog.c
++++ b/src/backend/access/transam/xlog.c
+@@ -48,6 +48,7 @@
+ 
+ #include "access/clog.h"
+ #include "access/commit_ts.h"
++#include "access/crashmargin.h"
+ #include "access/heaptoast.h"
+ #include "access/multixact.h"
+ #include "access/rewriteheap.h"
+@@ -82,6 +83,7 @@
+ #include "replication/slot.h"
+ #include "replication/slotsync.h"
+ #include "replication/snapbuild.h"
++#include "replication/syncrep.h"
+ #include "replication/walreceiver.h"
+ #include "replication/walsender.h"
+ #include "storage/bufmgr.h"
+@@ -5544,6 +5546,7 @@ StartupXLOG(void)
+ 	CheckPoint	checkPoint;
+ 	bool		wasShutdown;
+ 	bool		didCrash;
++	ControlFileExtra *extra;
+ 	bool		haveTblspcMap;
+ 	bool		haveBackupLabel;
+ 	XLogRecPtr	EndOfLog;
+@@ -5674,10 +5677,7 @@ StartupXLOG(void)
+ 	}
+ 	else
+ 		didCrash = false;
+-
+-	IntegrityMapStartup(ControlFile->checkPointCopy.redo,
+-						ControlFile->data_checksum_version,
+-						!didCrash || ControlFile->checkPointCopy.fullPageWrites);
++	extra = CrashMarginLoad(ControlFile);
+ 
+ 	/*
+ 	 * Prepare for WAL recovery if needed.
+@@ -5689,6 +5689,11 @@ StartupXLOG(void)
+ 	 */
+ 	InitWalRecovery(ControlFile, &wasShutdown,
+ 					&haveBackupLabel, &haveTblspcMap);
++
++	/* The disk may have come back with an old pg_control that hid the crash. */
++	didCrash |= serverCrashed;
++	IntegrityMapStartup(&extra->map_id, !didCrash || ControlFile->checkPointCopy.fullPageWrites);
++	CrashMarginBegin(ControlFile);
+ 	checkPoint = ControlFile->checkPointCopy;
+ 
+ 	/* initialize shared memory variables from the checkpoint record */
+@@ -6264,6 +6269,7 @@ StartupXLOG(void)
+ 	 * backends to write WAL.
+ 	 */
+ 	XLogReportParameters();
++	LogReplicationOrigins();
+ 
+ 	/* If this is archive recovery, perform post-recovery cleanup actions. */
+ 	if (ArchiveRecoveryRequested)
+@@ -6306,6 +6312,7 @@ StartupXLOG(void)
+ 	 */
+ 	LWLockAcquire(ControlFileLock, LW_EXCLUSIVE);
+ 	ControlFile->state = DB_IN_PRODUCTION;
++	CrashMarginEnd();
+ 
+ 	SpinLockAcquire(&XLogCtl->info_lck);
+ 	XLogCtl->SharedRecoveryState = RECOVERY_STATE_DONE;
+@@ -7354,6 +7361,17 @@ CreateCheckPoint(int flags)
+ 	}
+ 	pfree(vxids);
+ 
++	/*
++	 * Some files that CheckPointGuts() replaces hold state that is not in data
++	 * pages.  A disk can lose them, so they must be in WAL before, and on the
++	 * synchronous standbys.
++	 */
++	if (!shutdown)
++		LogReplicationOrigins();
++	recptr = GetXLogInsertEndRecPtr();
++	XLogFlush(recptr);
++	SyncRepWaitBeforeWrite(recptr);
++
+ 	CheckPointGuts(checkPoint.redo, flags);
+ 
+ 	vxids = GetVirtualXIDsDelayingChkpt(&nvxids, DELAY_CHKPT_COMPLETE);
+@@ -7394,6 +7412,8 @@ CreateCheckPoint(int flags)
+ 						XLOG_CHECKPOINT_ONLINE);
+ 
+ 	XLogFlush(recptr);
++	/* pg_control must not know a checkpoint that the standby has never seen */
++	SyncRepWaitBeforeWrite(recptr);
+ 
+ 	/*
+ 	 * We mustn't write any new WAL after a shutdown checkpoint, or it will be
+@@ -7443,6 +7463,7 @@ CreateCheckPoint(int flags)
+ 	 */
+ 	ControlFile->unloggedLSN = pg_atomic_read_membarrier_u64(&XLogCtl->unloggedLSN);
+ 
++	CrashMarginAddCheckPoint(&checkPoint, ProcLastRecPtr, (flags & CHECKPOINT_END_OF_RECOVERY) != 0);
+ 	UpdateControlFile();
+ 	LWLockRelease(ControlFileLock);
+ 
+@@ -7709,9 +7730,19 @@ CheckPointGuts(XLogRecPtr checkPointRedo, int flags)
+ 
+ 	/* We deliberately delay 2PC checkpointing as long as possible */
+ 	CheckPointTwoPhase(checkPointRedo);
++}
+ 
+-	IntegrityMapCheckPoint(ControlFile->checkPointCopy.redo, checkPointRedo,
+-						   ControlFile->data_checksum_version);
++/*
++ * Tell pg_control that recovery can start at a newer checkpoint, now that some
++ * time has passed since it was complete.
++ */
++void
++SettleCheckPoints(void)
++{
++	LWLockAcquire(ControlFileLock, LW_EXCLUSIVE);
++	if (CrashMarginAdvance())
++		UpdateControlFile();
++	LWLockRelease(ControlFileLock);
+ }
+ 
+ /*
+@@ -7922,6 +7953,7 @@ CreateRestartPoint(int flags)
+ 			if (flags & CHECKPOINT_IS_SHUTDOWN)
+ 				ControlFile->state = DB_SHUTDOWNED_IN_RECOVERY;
+ 		}
++		CrashMarginAddCheckPoint(&lastCheckPoint, lastCheckPointRecPtr, false);
+ 		UpdateControlFile();
+ 	}
+ 	LWLockRelease(ControlFileLock);
+@@ -8192,6 +8224,17 @@ KeepLogSeg(XLogRecPtr recptr, XLogSegNo *logSegNo)
+ 		}
+ 	}
+ 
++	/* recovery after a power failure may start at an older checkpoint */
++	keep = CrashMarginOldestRedo();
++	if (XLogRecPtrIsValid(keep))
++	{
++		XLogSegNo	margin_segno;
++
++		XLByteToSeg(keep, margin_segno, wal_segment_size);
++		if (margin_segno < segno)
++			segno = margin_segno;
++	}
++
+ 	/* don't delete WAL segments newer than the calculated segment */
+ 	if (segno < *logSegNo)
+ 		*logSegNo = segno;
+@@ -8773,6 +8816,15 @@ xlog_redo(XLogReaderState *record)
+ 			if (XLogCtl->lastFpwDisableRecPtr < record->ReadRecPtr)
+ 				XLogCtl->lastFpwDisableRecPtr = record->ReadRecPtr;
+ 			SpinLockRelease(&XLogCtl->info_lck);
++
++			/* After a crash, pages can be newer than their entries in the map. */
++			if (!reachedConsistency)
++			{
++				LWLockAcquire(ControlFileLock, LW_EXCLUSIVE);
++				CrashMarginSetMapId(IntegrityMapRenew());
++				UpdateControlFile();
++				LWLockRelease(ControlFileLock);
++			}
+ 		}
+ 
+ 		/* Keep track of full_page_writes */
+diff --git a/src/backend/access/transam/xlogrecovery.c b/src/backend/access/transam/xlogrecovery.c
+index 3ef4208..012b90f 100644
+--- a/src/backend/access/transam/xlogrecovery.c
++++ b/src/backend/access/transam/xlogrecovery.c
+@@ -30,8 +30,10 @@
+ #include <sys/time.h>
+ #include <unistd.h>
+ 
++#include "access/crashmargin.h"
+ #include "access/timeline.h"
+ #include "access/transam.h"
++#include "access/twophase.h"
+ #include "access/xact.h"
+ #include "access/xlog_internal.h"
+ #include "access/xlogarchive.h"
+@@ -49,8 +51,10 @@
+ #include "pgstat.h"
+ #include "postmaster/bgwriter.h"
+ #include "postmaster/startup.h"
++#include "replication/origin.h"
+ #include "replication/slot.h"
+ #include "replication/slotsync.h"
++#include "replication/syncrep.h"
+ #include "replication/walreceiver.h"
+ #include "storage/fd.h"
+ #include "storage/ipc.h"
+@@ -127,6 +131,17 @@ TimeLineID	recoveryTargetTLI = 0;
+ static List *expectedTLEs;
+ static TimeLineID curFileTLI;
+ 
++/*
++ * After a power failure the disk may have lost the end of the WAL, or all of
++ * pg_control since the last proper shutdown.
++ *
++ * lastKnownRecord: what pg_control showed as the last checkpoint
++ */
++missing_wal_hook_type missing_wal_hook = NULL;
++bool		ignore_missing_wal = false;
++static XLogRecPtr lastKnownRecord = InvalidXLogRecPtr;
++bool		serverCrashed = false;
++
+ /*
+  * When ArchiveRecoveryRequested is set, archive recovery was requested,
+  * ie. signal files were present.  When InArchiveRecovery is set, we are
+@@ -301,6 +316,7 @@ static bool backupEndRequired = false;
+  * which then sets it to true upon receiving the signal.
+  */
+ bool		reachedConsistency = false;
++bool		recoveryOutOfWal = false;
+ 
+ /* Buffers dedicated to consistency checks of size BLCKSZ */
+ static char *replay_image_masked = NULL;
+@@ -381,6 +397,9 @@ static XLogPageReadResult WaitForWALToBecomeAvailable(XLogRecPtr RecPtr,
+ static int	emode_for_corrupt_record(int emode, XLogRecPtr RecPtr);
+ static XLogRecord *ReadCheckpointRecord(XLogPrefetcher *xlogprefetcher,
+ 										XLogRecPtr RecPtr, TimeLineID replayTLI);
++static bool HaveSegmentOf(XLogRecPtr lsn, TimeLineID tli);
++static bool OneStandbyIsNotEnough(void);
++static bool HaveCheckPoint(XLogPrefetcher *xlogprefetcher, const ControlFileData *control);
+ static bool rescanLatestTimeLine(TimeLineID replayTLI, XLogRecPtr replayLSN);
+ static int	XLogFileRead(XLogSegNo segno, TimeLineID tli,
+ 						 XLogSource source, bool notfoundOk);
+@@ -686,6 +705,26 @@ InitWalRecovery(ControlFileData *ControlFile, bool *wasShutdown_ptr,
+ 								   TABLESPACE_MAP, TABLESPACE_MAP_OLD)));
+ 		}
+ 
++		/*
++		 * The disk may have lost every update of pg_control since the server
++		 * was started.  Then pg_control shows the shutdown before that, but
++		 * the shutdown checkpoint is not the last WAL record.  With a signal
++		 * file, look only at the WAL that is here.  Somebody who names a
++		 * recovery target has put newer WAL behind an old copy on purpose.
++		 */
++		if (DiskMayHaveLostWrites && ControlFile->state == DB_SHUTDOWNED &&
++			!(ArchiveRecoveryRequested && recoveryTarget != RECOVERY_TARGET_UNSET) &&
++			HaveSegmentOf(ControlFile->checkPoint, ControlFile->checkPointCopy.ThisTimeLineID) &&
++			ReadCheckpointRecord(xlogprefetcher, ControlFile->checkPoint,
++								 ControlFile->checkPointCopy.ThisTimeLineID) != NULL &&
++			ReadRecord(xlogprefetcher, DEBUG1, ArchiveRecoveryRequested,
++					   ControlFile->checkPointCopy.ThisTimeLineID) != NULL)
++		{
++			ereport(LOG,
++					(errmsg("pg_control is older than the WAL, it still shows the shutdown before the last start")));
++			ControlFile->state = DB_IN_PRODUCTION;
++		}
++
+ 		/*
+ 		 * It's possible that archive recovery was requested, but we don't
+ 		 * know how far we need to replay the WAL before we reach consistency.
+@@ -724,6 +763,49 @@ InitWalRecovery(ControlFileData *ControlFile, bool *wasShutdown_ptr,
+ 					errmsg("restarting backup recovery with redo LSN %X/%08X",
+ 						   LSN_FORMAT_ARGS(ControlFile->backupStartPoint)));
+ 
++		/*
++		 * A primary that was stopped while it recovered from a crash has not
++		 * recovered.
++		 */
++		serverCrashed = ControlFile->state != DB_SHUTDOWNED &&
++			(ControlFile->state != DB_SHUTDOWNED_IN_RECOVERY || !ArchiveRecoveryRequested);
++		if (DiskMayHaveLostWrites)
++			lastKnownRecord = CrashMarginKnownRecord();
++		if (DiskMayHaveLostWrites && serverCrashed)
++		{
++			bool		standby_mode = StandbyMode;
++			bool		went_back = CrashMarginGoBack(ControlFile, 0);
++			XLogRecPtr	checkpoint = ControlFile->checkPoint;
++			XLogRecPtr	redo = ControlFile->checkPointCopy.redo;
++			bool		found;
++
++			if (went_back)
++				ereport(LOG,
++						(errmsg("the machine was restarted, starting recovery at an older checkpoint"),
++						 errdetail("The disk may have lost pages that later checkpoints have written.")));
++
++			/* Only look at what is here, a standby would wait for the primary. */
++			StandbyMode = false;
++			for (int older = 1;
++				 !(found = HaveCheckPoint(xlogprefetcher, ControlFile)) && CrashMarginGoBack(ControlFile, older);
++				 older++)
++				ereport(LOG,
++						(errmsg("the disk has lost that checkpoint too, trying an older one")));
++			StandbyMode = standby_mode;
++			if (!found)
++			{
++				/* A standby gets the WAL from its primary, but no more than needed. */
++				ControlFile->checkPoint = checkpoint;
++				ControlFile->checkPointCopy.redo = redo;
++			}
++			if (!found && went_back)
++				ereport(WARNING,
++						(errcode(ERRCODE_DATA_CORRUPTED),
++						 errmsg("WAL from before the last checkpoint is missing"),
++						 errdetail("The disk may have lost pages that the last checkpoints have written, and older WAL would bring them back."),
++						 errhint("If nobody has that WAL, set \"crash_recovery_margin\" to 0 to start at the last checkpoint anyway.")));
++		}
++
+ 		/* Get the last valid checkpoint record. */
+ 		CheckPointLoc = ControlFile->checkPoint;
+ 		CheckPointTLI = ControlFile->checkPointCopy.ThisTimeLineID;
+@@ -1883,6 +1965,26 @@ PerformWalRecovery(void)
+ 		ereport(FATAL,
+ 				(errcode(ERRCODE_CONFIG_FILE_ERROR),
+ 				 errmsg("recovery ended before configured recovery target was reached")));
++
++	if (ArchiveRecoveryRequested)
++		return;
++
++	/*
++	 * If a record is missing that was in the WAL, the disk has lost writes
++	 * that it had confirmed.  Transactions may be lost too, and pages may have
++	 * changes from the missing WAL, so do not go on without telling anybody.
++	 */
++	if (XLogRecoveryCtl->lastReplayedEndRecPtr <= lastKnownRecord)
++		ereport(ignore_missing_wal ? WARNING : FATAL,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("the end of the WAL is missing"),
++				 errdetail("WAL ends at %X/%08X, but there was a record at %X/%08X. The disk has lost writes that it had confirmed.",
++						   LSN_FORMAT_ARGS(XLogRecoveryCtl->lastReplayedEndRecPtr),
++						   LSN_FORMAT_ARGS(lastKnownRecord)),
++				 ignore_missing_wal ? 0 :
++				 errhint("Get the WAL from a standby. To go on without the lost transactions, start the server with \"ignore_missing_wal\" on.")));
++	CheckLostTwoPhaseFiles();
++	CheckLostReplicationProgress();
+ }
+ 
+ /*
+@@ -2228,6 +2330,14 @@ CheckRecoveryConsistency(void)
+ 		 */
+ 		CheckTablespaceDirectory();
+ 
++		/* The same for small files whose content the disk has lost. */
++		CheckLostTwoPhaseFiles();
++		CheckLostReplicationProgress();
++
++		LWLockAcquire(ControlFileLock, LW_EXCLUSIVE);
++		CrashMarginEnd();
++		LWLockRelease(ControlFileLock);
++
+ 		reachedConsistency = true;
+ 		SendPostmasterSignal(PMSIGNAL_RECOVERY_CONSISTENT);
+ 		ereport(LOG,
+@@ -3214,6 +3324,29 @@ ReadRecord(XLogPrefetcher *xlogprefetcher, int emode,
+ 			/* No valid record available from this source */
+ 			lastSourceFailed = true;
+ 
++			/*
++			 * After a power failure the disk may have lost the end of the
++			 * WAL.  If somebody else had it, go on reading.
++			 */
++			if (DiskMayHaveLostWrites && missing_wal_hook != NULL &&
++				!ArchiveRecoveryRequested && !fetching_ckpt)
++			{
++				MissingWalResult result;
++
++				result = missing_wal_hook(xlogreader->ReadRecPtr, xlogreader->EndRecPtr,
++										  replayTLI, serverCrashed);
++				if (result == MISSING_WAL_NONE && OneStandbyIsNotEnough())
++					ereport(serverCrashed ? WARNING : LOG,
++							(errmsg("another standby may have transactions that this server has lost"),
++							 errdetail("With this \"synchronous_standby_names\" other standbys can confirm a commit too, and only one was asked for missing WAL.")));
++				if (result == MISSING_WAL_FETCHED)
++				{
++					lastSourceFailed = false;
++					abortedRecPtr = missingContrecPtr = InvalidXLogRecPtr;
++					continue;
++				}
++			}
++
+ 			/*
+ 			 * If archive recovery was requested, but we were still doing
+ 			 * crash recovery, switch to archive recovery and retry using the
+@@ -3229,14 +3362,20 @@ ReadRecord(XLogPrefetcher *xlogprefetcher, int emode,
+ 			if (!InArchiveRecovery && ArchiveRecoveryRequested &&
+ 				!fetching_ckpt)
+ 			{
++				/*
++				 * Pages can have changes up to the last checkpoint, even if
++				 * the disk has lost WAL from before that.
++				 */
++				XLogRecPtr	needed = Max(xlogreader->EndRecPtr, lastKnownRecord + 1);
++
+ 				ereport(DEBUG1,
+ 						(errmsg_internal("reached end of WAL in pg_wal, entering archive recovery")));
+ 				InArchiveRecovery = true;
+ 				if (StandbyModeRequested)
+ 					EnableStandbyMode();
+ 
+-				SwitchIntoArchiveRecovery(xlogreader->EndRecPtr, replayTLI);
+-				minRecoveryPoint = xlogreader->EndRecPtr;
++				SwitchIntoArchiveRecovery(needed, replayTLI);
++				minRecoveryPoint = needed;
+ 				minRecoveryPointTLI = replayTLI;
+ 
+ 				CheckRecoveryConsistency();
+@@ -3707,6 +3846,13 @@ WaitForWALToBecomeAvailable(XLogRecPtr RecPtr, bool randAccess,
+ 						}
+ 					}
+ 
++					/*
++					 * A primary that lost power may be waiting to ask us for
++					 * WAL, while we need it to run before we can answer.
++					 */
++					if (!LocalHotStandbyActive && IsUnderPostmaster)
++						SendPostmasterSignal(PMSIGNAL_RECOVERY_OUT_OF_WAL);
++
+ 					/*
+ 					 * XLOG_FROM_STREAM is the last state in our state
+ 					 * machine, so we've exhausted all the options for
+@@ -4070,6 +4216,50 @@ emode_for_corrupt_record(int emode, XLogRecPtr RecPtr)
+ }
+ 
+ 
++static bool
++HaveSegmentOf(XLogRecPtr lsn, TimeLineID tli)
++{
++	char		path[MAXPGPATH];
++	XLogSegNo	segno;
++	struct stat st;
++
++	XLByteToSeg(lsn, segno, wal_segment_size);
++	XLogFilePath(path, tli, segno, wal_segment_size);
++	return stat(path, &st) == 0;
++}
++
++/*
++ * Could a commit be confirmed without the standby that was asked for missing
++ * WAL?  Several standbys can also share one name, but only the owner knows that.
++ */
++static bool
++OneStandbyIsNotEnough(void)
++{
++	const char *name;
++
++	if (SyncRepConfig == NULL)
++		return false;
++	name = SyncRepConfig->member_names;
++	for (int i = 0; i < SyncRepConfig->nmembers; i++, name += strlen(name) + 1)
++		if (strcmp(name, "*") == 0)
++			return true;
++	return SyncRepConfig->num_sync < SyncRepConfig->nmembers;
++}
++
++/*
++ * Is the WAL there that recovery from the checkpoint in pg_control begins with?
++ */
++static bool
++HaveCheckPoint(XLogPrefetcher *xlogprefetcher, const ControlFileData *control)
++{
++	TimeLineID	tli = control->checkPointCopy.ThisTimeLineID;
++
++	if (ReadCheckpointRecord(xlogprefetcher, control->checkPoint, tli) == NULL)
++		return false;
++	XLogPrefetcherBeginRead(xlogprefetcher, control->checkPointCopy.redo);
++	return ReadRecord(xlogprefetcher, LOG, true, tli) != NULL;
++}
++
+ /*
+  * Subroutine to try to fetch and validate a prior checkpoint record.
+  */
+diff --git a/src/backend/catalog/storage.c b/src/backend/catalog/storage.c
+index ac1fdf7..4b7bf03 100644
+--- a/src/backend/catalog/storage.c
++++ b/src/backend/catalog/storage.c
+@@ -28,6 +28,7 @@
+ #include "catalog/storage_xlog.h"
+ #include "miscadmin.h"
+ #include "pgstat.h"
++#include "replication/syncrep.h"
+ #include "storage/bulk_write.h"
+ #include "storage/freespace.h"
+ #include "storage/integrity.h"
+@@ -413,6 +414,7 @@ RelationTruncate(Relation rel, BlockNumber nblocks)
+ 		 * also never replay the truncation.
+ 		 */
+ 		XLogFlush(lsn);
++		SyncRepWaitBeforeWrite(lsn);
+ 	}
+ 
+ 	/*
+diff --git a/src/backend/commands/dbcommands.c b/src/backend/commands/dbcommands.c
+index e85df17..561b00c 100644
+--- a/src/backend/commands/dbcommands.c
++++ b/src/backend/commands/dbcommands.c
+@@ -23,12 +23,14 @@
+ #include <unistd.h>
+ #include <sys/stat.h>
+ 
++#include "access/crashmargin.h"
+ #include "access/genam.h"
+ #include "access/heapam.h"
+ #include "access/htup_details.h"
+ #include "access/multixact.h"
+ #include "access/tableam.h"
+ #include "access/xact.h"
++#include "access/xlog.h"
+ #include "access/xloginsert.h"
+ #include "access/xlogrecovery.h"
+ #include "access/xlogutils.h"
+@@ -54,6 +56,7 @@
+ #include "pgstat.h"
+ #include "postmaster/bgwriter.h"
+ #include "replication/slot.h"
++#include "replication/syncrep.h"
+ #include "storage/copydir.h"
+ #include "storage/fd.h"
+ #include "storage/integrity.h"
+@@ -1055,6 +1058,18 @@ createdb(ParseState *pstate, const CreatedbStmt *stmt)
+ 					 errhint("Valid strategies are \"wal_log\" and \"file_copy\".")));
+ 	}
+ 
++	/*
++	 * Replay of "file_copy" copies the template again, which may be different
++	 * by then.  Normally the checkpoint after the copy prevents that, but after
++	 * a power failure recovery can start at an older one.
++	 */
++	if (dbstrategy == CREATEDB_FILE_COPY && crash_recovery_margin > 0 && fullPageWrites)
++	{
++		ereport(NOTICE,
++				(errmsg("using strategy \"wal_log\", because \"file_copy\" is not safe with \"crash_recovery_margin\"")));
++		dbstrategy = CREATEDB_WAL_LOG;
++	}
++
+ 	/* If encoding or locales are defaulted, use source's setting */
+ 	if (encoding < 0)
+ 		encoding = src_encoding;
+@@ -1852,6 +1867,7 @@ dropdb(const char *dbname, bool missing_ok, bool force)
+ 	datform->datconnlimit = DATCONNLIMIT_INVALID_DB;
+ 	systable_inplace_update_finish(inplace_state, tup);
+ 	XLogFlush(XactLastRecEnd);
++	SyncRepWaitBeforeWrite(XactLastRecEnd);
+ 
+ 	/*
+ 	 * Also delete the tuple - transactionally. If this transaction commits,
+@@ -2038,6 +2054,7 @@ movedb(const char *dbname, const char *tblspcname)
+ 	DIR		   *dstdir;
+ 	struct dirent *xlde;
+ 	movedb_failure_params fparms;
++	XLogRecPtr	copied = InvalidXLogRecPtr;
+ 
+ 	/*
+ 	 * Look up the target database's OID, and get exclusive lock on it. We
+@@ -2233,8 +2250,8 @@ movedb(const char *dbname, const char *tblspcname)
+ 			XLogRegisterData(&xlrec,
+ 							 sizeof(xl_dbase_create_file_copy_rec));
+ 
+-			(void) XLogInsert(RM_DBASE_ID,
+-							  XLOG_DBASE_CREATE_FILE_COPY | XLR_SPECIAL_REL_UPDATE);
++			copied = XLogInsert(RM_DBASE_ID,
++								XLOG_DBASE_CREATE_FILE_COPY | XLR_SPECIAL_REL_UPDATE);
+ 		}
+ 
+ 		/*
+@@ -2275,6 +2292,12 @@ movedb(const char *dbname, const char *tblspcname)
+ 		 */
+ 		RequestCheckpoint(CHECKPOINT_FAST | CHECKPOINT_FORCE | CHECKPOINT_WAIT);
+ 
++		/*
++		 * It must count after a power failure too, before the old directory
++		 * goes away.  Nothing is lost if somebody cancels this.
++		 */
++		CrashMarginWait(copied);
++
+ 		/*
+ 		 * Force synchronous commit, thus minimizing the window between
+ 		 * copying the database files and committal of the transaction. If we
+diff --git a/src/backend/postmaster/checkpointer.c b/src/backend/postmaster/checkpointer.c
+index 087120d..98dab44 100644
+--- a/src/backend/postmaster/checkpointer.c
++++ b/src/backend/postmaster/checkpointer.c
+@@ -39,6 +39,7 @@
+ #include <sys/time.h>
+ #include <time.h>
+ 
++#include "access/crashmargin.h"
+ #include "access/xlog.h"
+ #include "access/xlog_internal.h"
+ #include "access/xlogrecovery.h"
+@@ -375,6 +376,7 @@ CheckpointerMain(const void *startup_data, size_t startup_data_len)
+ 		pg_time_t	now;
+ 		int			elapsed_secs;
+ 		int			cur_timeout;
++		int			margin_timeout;
+ 		bool		chkpt_or_rstpt_requested = false;
+ 		bool		chkpt_or_rstpt_timed = false;
+ 
+@@ -604,6 +606,10 @@ CheckpointerMain(const void *startup_data, size_t startup_data_len)
+ 				continue;		/* no sleep for us ... */
+ 			cur_timeout = Min(cur_timeout, XLogArchiveTimeout - elapsed_secs);
+ 		}
++		SettleCheckPoints();
++		margin_timeout = CrashMarginTimeout();
++		if (margin_timeout > 0)
++			cur_timeout = Min(cur_timeout, margin_timeout);
+ 
+ 		(void) WaitLatch(MyLatch,
+ 						 WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH,
+diff --git a/src/backend/postmaster/postmaster.c b/src/backend/postmaster/postmaster.c
+index 9e90c59..42e2beb 100644
+--- a/src/backend/postmaster/postmaster.c
++++ b/src/backend/postmaster/postmaster.c
+@@ -3755,6 +3755,7 @@ process_pm_pmsignal(void)
+ 		FatalError = false;
+ 		AbortStartTime = 0;
+ 		reachedConsistency = false;
++		recoveryOutOfWal = false;
+ 
+ 		/*
+ 		 * Start the archiver if we're responsible for (re-)archiving received
+@@ -3786,6 +3787,9 @@ process_pm_pmsignal(void)
+ 		reachedConsistency = true;
+ 	}
+ 
++	if (CheckPostmasterSignal(PMSIGNAL_RECOVERY_OUT_OF_WAL))
++		recoveryOutOfWal = true;
++
+ 	if (CheckPostmasterSignal(PMSIGNAL_BEGIN_HOT_STANDBY) &&
+ 		(pmState == PM_RECOVERY && Shutdown == NoShutdown))
+ 	{
+@@ -3863,6 +3867,7 @@ process_pm_pmsignal(void)
+ 	{
+ 		/* Startup Process wants us to start the walreceiver process. */
+ 		WalReceiverRequested = true;
++		recoveryOutOfWal = false;
+ 	}
+ 
+ 	if (CheckPostmasterSignal(PMSIGNAL_XLOG_IS_SHUTDOWN))
+diff --git a/src/backend/replication/logical/origin.c b/src/backend/replication/logical/origin.c
+index c9dfb09..ac3074d 100644
+--- a/src/backend/replication/logical/origin.c
++++ b/src/backend/replication/logical/origin.c
+@@ -70,11 +70,14 @@
+ #include <unistd.h>
+ #include <sys/stat.h>
+ 
++#include "access/crashmargin.h"
+ #include "access/genam.h"
+ #include "access/htup_details.h"
+ #include "access/table.h"
+ #include "access/xact.h"
+ #include "access/xloginsert.h"
++#include "access/xlogrecovery.h"
++#include "access/xlogutils.h"
+ #include "catalog/catalog.h"
+ #include "catalog/indexing.h"
+ #include "catalog/pg_subscription.h"
+@@ -84,6 +87,7 @@
+ #include "pgstat.h"
+ #include "replication/origin.h"
+ #include "replication/slot.h"
++#include "replication/syncrep.h"
+ #include "storage/condition_variable.h"
+ #include "storage/fd.h"
+ #include "storage/ipc.h"
+@@ -160,6 +164,8 @@ typedef struct ReplicationStateCtl
+ {
+ 	/* Tranche to use for per-origin LWLocks */
+ 	int			tranche_id;
++	/* The disk has lost the file with the progress, and WAL has to give it */
++	bool		lost;
+ 	/* Array of length max_active_replication_origins */
+ 	ReplicationState states[FLEXIBLE_ARRAY_MEMBER];
+ } ReplicationStateCtl;
+@@ -594,6 +600,108 @@ ReplicationOriginShmemAttach(void *arg)
+ 	replication_states = replication_states_ctl->states;
+ }
+ 
++/*
++ * Write the progress of every replication origin to WAL.  This comes before the
++ * next checkpoint replaces the file with it, and at the start of the server,
++ * because a shutdown checkpoint cannot do it.  Recovery from any checkpoint
++ * then finds all of it in WAL, also when the disk has lost the file.
++ *
++ * The last record is for DoNotReplicateId, whose progress nobody tracks.  It
++ * says that this was all.  Other servers do not write it, and ignore it.
++ */
++void
++LogReplicationOrigins(void)
++{
++	xl_replorigin_set xlrec = {0};
++
++	if (max_active_replication_origins == 0)
++		return;
++
++	LWLockAcquire(ReplicationOriginLock, LW_SHARED);
++	for (int i = 0; i < max_active_replication_origins; i++)
++	{
++		ReplicationState *state = &replication_states[i];
++
++		/* keep the lock, so that WAL has all changes in the right order */
++		LWLockAcquire(&state->lock, LW_SHARED);
++		if (state->roident != InvalidReplOriginId)
++		{
++			xlrec.remote_lsn = state->remote_lsn;
++			xlrec.node_id = state->roident;
++
++			XLogBeginInsert();
++			XLogRegisterData(&xlrec, sizeof(xlrec));
++			XLogInsert(RM_REPLORIGIN_ID, XLOG_REPLORIGIN_SET);
++		}
++		LWLockRelease(&state->lock);
++	}
++
++	xlrec.remote_lsn = InvalidXLogRecPtr;
++	xlrec.node_id = DoNotReplicateId;
++	XLogBeginInsert();
++	XLogRegisterData(&xlrec, sizeof(xlrec));
++	XLogInsert(RM_REPLORIGIN_ID, XLOG_REPLORIGIN_SET);
++	LWLockRelease(ReplicationOriginLock);
++}
++
++/*
++ * The file with the progress is damaged and not needed any more.  It goes away
++ * now, because the server can stop before the next checkpoint writes a new one,
++ * and then nothing tells the next start that the disk has lost writes.
++ */
++static void
++forget_lost_progress(void)
++{
++	/* In this order, the checkpointer writes the file again after that. */
++	durable_unlink(PG_REPLORIGIN_CHECKPOINT_FILENAME, LOG);
++	replication_states_ctl->lost = false;
++}
++
++/*
++ * Recovery has read all WAL in which the progress could be, if the disk has lost
++ * the file with it.
++ */
++void
++CheckLostReplicationProgress(void)
++{
++	if (max_active_replication_origins == 0 || !replication_states_ctl->lost)
++		return;
++	ereport(ignore_missing_wal ? WARNING : FATAL,
++			(errcode(ERRCODE_DATA_CORRUPTED),
++			 errmsg("the progress of replication origins is lost"),
++			 errdetail("File \"%s\" is damaged, and the WAL does not have all of it.",
++					   PG_REPLORIGIN_CHECKPOINT_FILENAME),
++			 ignore_missing_wal ? 0 :
++			 errhint("To go on without it, start the server with \"ignore_missing_wal\" on.")));
++	forget_lost_progress();
++}
++
++/*
++ * Do these small files have the same content?
++ */
++static bool
++same_content(const char *path1, const char *path2)
++{
++	int			fd1 = OpenTransientFile(path1, O_RDONLY | PG_BINARY);
++	int			fd2 = OpenTransientFile(path2, O_RDONLY | PG_BINARY);
++	bool		same = fd1 >= 0 && fd2 >= 0;
++	char		data1[1024];
++	char		data2[1024];
++	int			len = 1;
++
++	while (same && len > 0)
++	{
++		len = read(fd1, data1, sizeof(data1));
++		same = len >= 0 && read(fd2, data2, sizeof(data2)) == len &&
++			memcmp(data1, data2, len) == 0;
++	}
++	if (fd1 >= 0)
++		CloseTransientFile(fd1);
++	if (fd2 >= 0)
++		CloseTransientFile(fd2);
++	return same;
++}
++
+ /* ---------------------------------------------------------------------------
+  * Perform a checkpoint of each replication origin's progress with respect to
+  * the replayed remote_lsn. Make sure that all transactions we refer to in the
+@@ -619,10 +727,15 @@ CheckPointReplicationOrigin(void)
+ 	int			i;
+ 	uint32		magic = REPLICATION_STATE_MAGIC;
+ 	pg_crc32c	crc;
++	XLogRecPtr	last_commit = InvalidXLogRecPtr;
+ 
+ 	if (max_active_replication_origins == 0)
+ 		return;
+ 
++	/* A damaged file must not get replaced by one that lacks something. */
++	if (replication_states_ctl->lost)
++		return;
++
+ 	INIT_CRC32C(crc);
+ 
+ 	/* make sure no old temp file is remaining */
+@@ -685,6 +798,7 @@ CheckPointReplicationOrigin(void)
+ 
+ 		/* make sure we only write out a commit that's persistent */
+ 		XLogFlush(local_lsn);
++		last_commit = Max(last_commit, local_lsn);
+ 
+ 		errno = 0;
+ 		if ((write(tmpfd, &disk_state, sizeof(disk_state))) !=
+@@ -724,6 +838,15 @@ CheckPointReplicationOrigin(void)
+ 				 errmsg("could not close file \"%s\": %m",
+ 						tmppath)));
+ 
++	/* what never changes cannot be lost either */
++	if (same_content(tmppath, path))
++	{
++		unlink(tmppath);
++		return;
++	}
++
++	SyncRepWaitBeforeWrite(last_commit);
++
+ 	/* fsync, rename to permanent file, fsync file and directory */
+ 	durable_rename(tmppath, path, PANIC);
+ }
+@@ -776,6 +899,15 @@ StartupReplicationOrigin(void)
+ 				 errmsg("could not open file \"%s\": %m",
+ 						path)));
+ 
++	if (InRecovery && DiskMayHaveLostWrites && crash_recovery_margin > 0 && !FileIsIntact(path, -1))
++	{
++		ereport(LOG,
++				(errmsg("the disk has lost the content of file \"%s\", looking for it in WAL", path)));
++		replication_states_ctl->lost = true;
++		CloseTransientFile(fd);
++		return;
++	}
++
+ 	/* verify magic, that is written even if nothing was active */
+ 	readBytes = read(fd, &magic, sizeof(magic));
+ 	if (readBytes != sizeof(magic))
+@@ -875,6 +1007,11 @@ replorigin_redo(XLogReaderState *record)
+ 				xl_replorigin_set *xlrec =
+ 					(xl_replorigin_set *) XLogRecGetData(record);
+ 
++				/* That was the progress of every origin. */
++				if (xlrec->node_id == DoNotReplicateId && max_active_replication_origins > 0 &&
++					replication_states_ctl->lost)
++					forget_lost_progress();
++
+ 				replorigin_advance(xlrec->node_id,
+ 								   xlrec->remote_lsn, record->EndRecPtr,
+ 								   xlrec->force /* backward */ ,
+diff --git a/src/backend/replication/slot.c b/src/backend/replication/slot.c
+index c58a33f..ec46e2f 100644
+--- a/src/backend/replication/slot.c
++++ b/src/backend/replication/slot.c
+@@ -39,6 +39,7 @@
+ #include <unistd.h>
+ #include <sys/stat.h>
+ 
++#include "access/crashmargin.h"
+ #include "access/transam.h"
+ #include "access/xlog_internal.h"
+ #include "access/xlogrecovery.h"
+@@ -2523,6 +2524,65 @@ CreateSlotOnDisk(ReplicationSlot *slot)
+ 	END_CRIT_SECTION();
+ }
+ 
++/*
++ * Keep older versions of the state file, because a disk that loses writes can
++ * leave the next one empty after a power failure.  "state.1" becomes "state.2"
++ * when it is older than crash_recovery_margin, so "state.2" is on the disk.
++ */
++static void
++KeepSlotVersions(ReplicationSlot *slot, const char *dir)
++{
++	char		path[MAXPGPATH];
++	char		version1[MAXPGPATH];
++	char		version2[MAXPGPATH];
++	int64		now = CrashMarginClock();
++
++	if (crash_recovery_margin == 0)
++		return;
++
++	sprintf(path, "%s/state", dir);
++	sprintf(version1, "%s/state.1", dir);
++	sprintf(version2, "%s/state.2", dir);
++
++	if (now - slot->version_since >= (int64) crash_recovery_margin * 1000)
++		(void) rename(version1, version2);
++	if (link(path, version1) == 0)
++		slot->version_since = now;
++	else if (errno != EEXIST && errno != ENOENT)
++		ereport(LOG,
++				(errcode_for_file_access(),
++				 errmsg("could not link file \"%s\" to \"%s\": %m", path, version1)));
++}
++
++/*
++ * After a power failure: if the state file is damaged, put the newest version in
++ * its place that is not.  Returns true if there was one.
++ */
++static bool
++RestoreSlotVersion(const char *dir)
++{
++	const int	crc_offset = offsetof(ReplicationSlotOnDisk, checksum);
++	char		path[MAXPGPATH];
++	char		version[MAXPGPATH];
++
++	sprintf(path, "%s/state", dir);
++	if (!DiskMayHaveLostWrites || crash_recovery_margin == 0 || FileIsIntact(path, crc_offset))
++		return false;
++
++	for (int i = 1; i <= 2; i++)
++	{
++		sprintf(version, "%s/state.%d", dir, i);
++		if (FileIsIntact(version, crc_offset))
++		{
++			ereport(LOG,
++					(errmsg("the disk has lost the content of file \"%s\", using an older version", path)));
++			durable_rename(version, path, PANIC);
++			return true;
++		}
++	}
++	return false;
++}
++
+ /*
+  * Shared functionality between saving and creating a replication slot.
+  */
+@@ -2645,6 +2705,8 @@ SaveSlotToPath(ReplicationSlot *slot, const char *dir, int elevel)
+ 		return;
+ 	}
+ 
++	KeepSlotVersions(slot, dir);
++
+ 	/* rename to permanent file, fsync file and directory */
+ 	if (rename(tmppath, path) != 0)
+ 	{
+@@ -2698,6 +2760,7 @@ RestoreSlotFromDisk(const char *name)
+ 	char		path[MAXPGPATH + sizeof(PG_REPLSLOT_DIR) + 10];
+ 	int			fd;
+ 	bool		restored = false;
++	bool		older_version;
+ 	int			readBytes;
+ 	pg_crc32c	checksum;
+ 	TimestampTz now = 0;
+@@ -2712,6 +2775,8 @@ RestoreSlotFromDisk(const char *name)
+ 				(errcode_for_file_access(),
+ 				 errmsg("could not remove file \"%s\": %m", path)));
+ 
++	older_version = RestoreSlotVersion(slotdir);
++
+ 	sprintf(path, "%s/state", slotdir);
+ 
+ 	elog(DEBUG1, "restoring replication slot from \"%s\"", path);
+@@ -2923,6 +2988,15 @@ RestoreSlotFromDisk(const char *name)
+ 			now = GetCurrentTimestamp();
+ 
+ 		ReplicationSlotSetInactiveSince(slot, now, false);
++		slot->version_since = CrashMarginClock();
++
++		/* Rows and WAL that the older version needs may have been removed. */
++		if (older_version && SlotIsLogical(slot))
++		{
++			slot->data.invalidated = RS_INVAL_HORIZON;
++			slot->dirty = true;
++			SaveSlotToPath(slot, slotdir, PANIC);
++		}
+ 
+ 		restored = true;
+ 		break;
+diff --git a/src/backend/replication/syncrep.c b/src/backend/replication/syncrep.c
+index e0e3057..5346fd4 100644
+--- a/src/backend/replication/syncrep.c
++++ b/src/backend/replication/syncrep.c
+@@ -74,7 +74,9 @@
+ 
+ #include <unistd.h>
+ 
++#include "access/crashmargin.h"
+ #include "access/xact.h"
++#include "access/xlog.h"
+ #include "common/int.h"
+ #include "miscadmin.h"
+ #include "pgstat.h"
+@@ -85,8 +87,15 @@
+ #include "tcop/tcopprot.h"
+ #include "utils/guc_hooks.h"
+ #include "utils/ps_status.h"
++#include "utils/timestamp.h"
+ #include "utils/wait_event.h"
+ 
++/*
++ * Data waits no longer than this for standbys that do not confirm anything.  A
++ * standby tries to connect every 5 s by default (wal_retrieve_retry_interval).
++ */
++#define SYNC_REP_WRITE_STALL_MS	10000
++
+ /* User-settable parameters for sync rep */
+ char	   *SyncRepStandbyNames;
+ 
+@@ -372,6 +381,91 @@ SyncRepWaitForLSN(XLogRecPtr lsn, bool commit)
+ 		set_ps_display_remove_suffix();
+ }
+ 
++/*
++ * Are there enough synchronous standbys only if logical subscribers count?  They
++ * do not keep WAL that they could give back.
++ */
++static bool
++SyncRepCountsOnSubscribers(void)
++{
++	int			physical = 0;
++	int			logical = 0;
++
++	if (SyncRepConfig == NULL)
++		return false;
++	for (int i = 0; i < max_wal_senders; i++)
++	{
++		WalSnd	   *walsnd = &WalSndCtl->walsnds[i];
++
++		SpinLockAcquire(&walsnd->mutex);
++		if (walsnd->pid != 0 && walsnd->sync_standby_priority != 0 &&
++			(walsnd->state == WALSNDSTATE_STREAMING || walsnd->state == WALSNDSTATE_STOPPING) &&
++			XLogRecPtrIsValid(walsnd->flush))
++		{
++			if (walsnd->kind == REPLICATION_KIND_PHYSICAL)
++				physical++;
++			else
++				logical++;
++		}
++		SpinLockRelease(&walsnd->mutex);
++	}
++	return physical < SyncRepConfig->num_sync && physical + logical >= SyncRepConfig->num_sync;
++}
++
++/*
++ * The rule "WAL before data", for the synchronous standbys too: call this after
++ * XLogFlush() and before data files get the changes up to lsn.
++ *
++ * If the disk of this server had only claimed to have the newest WAL, recovery
++ * gets it back from a standby.  A page with changes that no standby has heard of
++ * would then come from a future that never happened, and nothing could undo them.
++ *
++ * This is not for confirming anything to a user, so it does not wait at any
++ * price.  Once the standbys have confirmed nothing for SYNC_REP_WRITE_STALL_MS,
++ * because they are slow, gone or not yet back after a restart of this server,
++ * data is written as in PostgreSQL until they confirm something again.  No commit
++ * is confirmed in that time.
++ */
++void
++SyncRepWaitBeforeWrite(XLogRecPtr lsn)
++{
++	static XLogRecPtr confirmed = InvalidXLogRecPtr;
++	TimestampTz progress = 0;
++
++	/* The process that a standby needs for confirming must not wait for it. */
++	if (lsn <= confirmed || crash_recovery_margin == 0 || !SyncStandbysDefined() ||
++		(am_walsender && !am_db_walsender) || !IsUnderPostmaster || RecoveryInProgress())
++		return;
++
++	for (;;)
++	{
++		XLogRecPtr	before = confirmed;
++
++		LWLockAcquire(SyncRepLock, LW_SHARED);
++		confirmed = WalSndCtl->lsn[SYNC_REP_WAIT_FLUSH];
++		LWLockRelease(SyncRepLock);
++
++		if (lsn <= confirmed || SyncRepCountsOnSubscribers() ||
++			confirmed == pg_atomic_read_u64(&WalSndCtl->written_alone_after))
++			break;
++
++		if (progress == 0 || confirmed != before)
++			progress = GetCurrentTimestamp();
++		else if (TimestampDifferenceExceeds(progress, GetCurrentTimestamp(), SYNC_REP_WRITE_STALL_MS))
++		{
++			if (pg_atomic_exchange_u64(&WalSndCtl->written_alone_after, confirmed) != confirmed)
++				ereport(LOG,
++						(errmsg("writing changes up to %X/%08X without the synchronous standbys",
++								LSN_FORMAT_ARGS(lsn)),
++						 errdetail("They have not confirmed any WAL after %X/%08X for %d s.",
++								   LSN_FORMAT_ARGS(confirmed), SYNC_REP_WRITE_STALL_MS / 1000)));
++			break;
++		}
++		ConditionVariableTimedSleep(&WalSndCtl->sync_flush_cv, 100, WAIT_EVENT_SYNC_REP);
++	}
++	ConditionVariableCancelSleep();
++}
++
+ /*
+  * Insert MyProc into the specified SyncRepQueue, maintaining sorted invariant.
+  *
+@@ -489,6 +583,7 @@ SyncRepReleaseWaiters(void)
+ 	XLogRecPtr	applyPtr;
+ 	bool		got_recptr;
+ 	bool		am_sync;
++	bool		flushed = false;
+ 	int			numwrite = 0;
+ 	int			numflush = 0;
+ 	int			numapply = 0;
+@@ -567,6 +662,7 @@ SyncRepReleaseWaiters(void)
+ 	{
+ 		walsndctl->lsn[SYNC_REP_WAIT_FLUSH] = flushPtr;
+ 		numflush = SyncRepWakeQueue(false, SYNC_REP_WAIT_FLUSH);
++		flushed = true;
+ 	}
+ 	if (walsndctl->lsn[SYNC_REP_WAIT_APPLY] < applyPtr)
+ 	{
+@@ -576,6 +672,9 @@ SyncRepReleaseWaiters(void)
+ 
+ 	LWLockRelease(SyncRepLock);
+ 
++	if (flushed)
++		ConditionVariableBroadcast(&WalSndCtl->sync_flush_cv);
++
+ 	elog(DEBUG3, "released %d procs up to write %X/%08X, %d procs up to flush %X/%08X, %d procs up to apply %X/%08X",
+ 		 numwrite, LSN_FORMAT_ARGS(writePtr),
+ 		 numflush, LSN_FORMAT_ARGS(flushPtr),
+diff --git a/src/backend/replication/walsender.c b/src/backend/replication/walsender.c
+index 8b878ec..406e2b9 100644
+--- a/src/backend/replication/walsender.c
++++ b/src/backend/replication/walsender.c
+@@ -4047,6 +4047,8 @@ WalSndShmemInit(void *arg)
+ 
+ 	ConditionVariableInit(&WalSndCtl->wal_flush_cv);
+ 	ConditionVariableInit(&WalSndCtl->wal_replay_cv);
++	ConditionVariableInit(&WalSndCtl->sync_flush_cv);
++	pg_atomic_init_u64(&WalSndCtl->written_alone_after, PG_UINT64_MAX);
+ 	ConditionVariableInit(&WalSndCtl->wal_confirm_rcv_cv);
+ }
+ 
+diff --git a/src/backend/storage/buffer/bufmgr.c b/src/backend/storage/buffer/bufmgr.c
+index 4110102..7891e31 100644
+--- a/src/backend/storage/buffer/bufmgr.c
++++ b/src/backend/storage/buffer/bufmgr.c
+@@ -52,6 +52,7 @@
+ #include "pg_trace.h"
+ #include "pgstat.h"
+ #include "postmaster/bgwriter.h"
++#include "replication/syncrep.h"
+ #include "storage/aio.h"
+ #include "storage/buf_internals.h"
+ #include "storage/bufmgr.h"
+@@ -4661,7 +4662,10 @@ FlushBuffer(BufferDesc *buf, SMgrRelation reln, IOObject io_object,
+ 	 * skip the flush if the buffer isn't permanent.
+ 	 */
+ 	if (pg_atomic_read_u64(&buf->state) & BM_PERMANENT)
++	{
+ 		XLogFlush(recptr);
++		SyncRepWaitBeforeWrite(recptr);
++	}
+ 
+ 	/*
+ 	 * Now it's safe to write the buffer to disk. Note that no one else should
+diff --git a/src/backend/storage/smgr/integrity.c b/src/backend/storage/smgr/integrity.c
+index a7acdc8..2a58804 100644
+--- a/src/backend/storage/smgr/integrity.c
++++ b/src/backend/storage/smgr/integrity.c
+@@ -23,9 +23,9 @@
+  * pages were synced together with their entries.  This needs full_page_writes;
+  * without it the map starts from scratch after a crash.
+  *
+- * pg_integrity/state ties the map to the control file.  When the two do not
+- * match, for example because an unmodified PostgreSQL ran on this directory in
+- * between, the map gets a new id, which makes every old entry "not known".
++ * The id of the map is kept in pg_control, in a place that an unmodified
++ * PostgreSQL overwrites with zeroes.  If one ran on this directory in between,
++ * the map gets a new id, which makes every old entry "not known".
+  *
+  * Free space maps are not covered, they are hints.  Reads of unlogged and
+  * temporary relations do not consult the map, a crash resets them anyway.
+@@ -47,7 +47,6 @@
+ #include "access/xlogrecovery.h"
+ #include "access/xlogutils.h"
+ #include "miscadmin.h"
+-#include "port/pg_crc32c.h"
+ #include "storage/bufmgr.h"
+ #include "storage/copydir.h"
+ #include "storage/integrity.h"
+@@ -55,25 +54,10 @@
+ #include "storage/subsystems.h"
+ #include "utils/wait_event.h"
+ 
+-#define STATE_FILE		INTEGRITY_DIR "/state"
+-#define STATE_MAGIC		0x494D4150
+-#define STATE_VERSION	1
+-
+-typedef struct IntegrityState
+-{
+-	uint32		magic;
+-	uint32		version;
+-	uint64		system_identifier;
+-	uint64		map_id;			/* part of the check in every entry */
+-	XLogRecPtr	redo[2];		/* the control file must have one of these */
+-	uint32		checksum_version;
+-	pg_crc32c	crc;
+-} IntegrityState;
+-
+ typedef struct IntegrityShared
+ {
+ 	bool		active;
+-	IntegrityState state;
++	uint64		map_id;			/* part of the check in every entry */
+ } IntegrityShared;
+ 
+ bool		integrity_map = true;
+@@ -107,7 +91,7 @@ make_entry(uint32 fingerprint, RelFileLocator rlocator, ForkNumber forknum, Bloc
+ 	uint64		h;
+ 
+ 	/* The database is left out, so that the map can be copied along with it. */
+-	h = hash_combine64(Shared->state.map_id, ((uint64) forknum << 32) | rlocator.relNumber);
++	h = hash_combine64(Shared->map_id, ((uint64) forknum << 32) | rlocator.relNumber);
+ 	h = hash_combine64(h, ((uint64) fingerprint << 32) | blocknum);
+ 	return ((uint64) fingerprint << 32) | (uint32) murmurhash64(h);
+ }
+@@ -420,130 +404,53 @@ IntegrityMapCopyDatabase(Oid src_db, Oid src_spc, Oid dst_db, Oid dst_spc)
+ 	copydir(src, dst, false);
+ }
+ 
+-static pg_crc32c
+-state_crc(const IntegrityState *state)
+-{
+-	pg_crc32c	crc;
+-
+-	INIT_CRC32C(crc);
+-	COMP_CRC32C(crc, state, offsetof(IntegrityState, crc));
+-	FIN_CRC32C(crc);
+-	return crc;
+-}
+-
+ /*
+- * The state fits in one disk sector, so like pg_control it is overwritten in
+- * place.  A torn write fails the CRC, and then the map starts from scratch.
++ * Give the map a new id, so that nothing it knows counts any more.  The caller
++ * writes the id to pg_control.
+  */
+-static void
+-write_state(void)
++uint64
++IntegrityMapRenew(void)
+ {
+-	IntegrityState *state = &Shared->state;
+-	int			fd;
+-
+-	state->crc = state_crc(state);
++	uint64		map_id;
+ 
+-	fd = OpenTransientFile(STATE_FILE, O_RDWR | O_CREAT | PG_BINARY);
+-	if (fd < 0)
+-		ereport(ERROR,
+-				(errcode_for_file_access(),
+-				 errmsg("could not open file \"%s\": %m", STATE_FILE)));
+-	errno = 0;
+-	if (write(fd, state, sizeof(*state)) != sizeof(*state))
+-	{
+-		if (errno == 0)
+-			errno = ENOSPC;
+-		ereport(ERROR,
+-				(errcode_for_file_access(),
+-				 errmsg("could not write file \"%s\": %m", STATE_FILE)));
+-	}
+-	if (pg_fsync(fd) != 0)
+-		ereport(data_sync_elevel(ERROR),
+-				(errcode_for_file_access(),
+-				 errmsg("could not fsync file \"%s\": %m", STATE_FILE)));
+-	if (CloseTransientFile(fd) != 0)
++	if (!integrity_map)
++		return 0;
++	if (!pg_strong_random(&map_id, sizeof(map_id)))
+ 		ereport(ERROR,
+-				(errcode_for_file_access(),
+-				 errmsg("could not close file \"%s\": %m", STATE_FILE)));
+-}
+-
+-static bool
+-read_state(IntegrityState *state)
+-{
+-	int			fd = OpenTransientFile(STATE_FILE, O_RDONLY | PG_BINARY);
+-	bool		ok;
+-
+-	if (fd < 0)
+-		return false;
+-	ok = read(fd, state, sizeof(*state)) == sizeof(*state) &&
+-		state->magic == STATE_MAGIC &&
+-		state->version == STATE_VERSION &&
+-		state->crc == state_crc(state);
+-	CloseTransientFile(fd);
+-	return ok;
++				(errcode(ERRCODE_INTERNAL_ERROR),
++				 errmsg("could not generate the id of the integrity map")));
++	if (IsPostmasterEnvironment)
++		ereport(LOG,
++				(errmsg("starting a new integrity map"),
++				 errdetail("Pages are covered from the next time they are written.")));
++	Shared->map_id = map_id;
++	return map_id;
+ }
+ 
+ /*
+  * Decide at server start whether the map still belongs to the data files.
+- * redo and checksum_version come from the control file.  The caller does not
+- * trust the map after a crash without full page writes.
++ *
++ * Its id is kept in pg_control.  There an unmodified PostgreSQL wipes it out,
++ * and with it everything the map knows, if it runs on this directory.  A new id
++ * reaches the disk before the first page is written.  The caller does not trust
++ * the map after a crash without full page writes.
+  */
+ void
+-IntegrityMapStartup(XLogRecPtr redo, uint32 checksum_version, bool trusted)
++IntegrityMapStartup(uint64 *map_id, bool trusted)
+ {
+-	IntegrityState *state = &Shared->state;
+-	struct stat st;
+-
+ 	if (!integrity_map)
+ 	{
+-		/* Pages will change behind the back of the map, so give up its id. */
+-		if (stat(STATE_FILE, &st) == 0)
+-			durable_unlink(STATE_FILE, ERROR);
++		*map_id = 0;			/* pages will change behind the back of the map */
+ 		return;
+ 	}
+ 
+-	if (!trusted || !read_state(state) ||
+-		state->system_identifier != GetSystemIdentifier() ||
+-		state->checksum_version != checksum_version ||
+-		(state->redo[0] != redo && state->redo[1] != redo))
+-	{
+-		memset(state, 0, sizeof(*state));
+-		state->magic = STATE_MAGIC;
+-		state->version = STATE_VERSION;
+-		state->system_identifier = GetSystemIdentifier();
+-		state->checksum_version = checksum_version;
+-		state->redo[0] = state->redo[1] = redo;
+-		if (!pg_strong_random(&state->map_id, sizeof(state->map_id)))
+-			ereport(ERROR,
+-					(errcode(ERRCODE_INTERNAL_ERROR),
+-					 errmsg("could not generate the id of the integrity map")));
++	if (MakePGDirectory(INTEGRITY_DIR) < 0 && errno != EEXIST)
++		ereport(ERROR,
++				(errcode_for_file_access(),
++				 errmsg("could not create directory \"%s\": %m", INTEGRITY_DIR)));
+ 
+-		if (MakePGDirectory(INTEGRITY_DIR) < 0 && errno != EEXIST)
+-			ereport(ERROR,
+-					(errcode_for_file_access(),
+-					 errmsg("could not create directory \"%s\": %m", INTEGRITY_DIR)));
+-		write_state();
+-		fsync_fname(INTEGRITY_DIR, true);
+-		if (IsPostmasterEnvironment)
+-			ereport(LOG,
+-					(errmsg("starting a new integrity map"),
+-					 errdetail("Pages are covered from the next time they are written.")));
+-	}
++	if (*map_id == 0 || !trusted)
++		*map_id = IntegrityMapRenew();
++	Shared->map_id = *map_id;
+ 	Shared->active = true;
+ }
+-
+-/*
+- * Called after all pages of a checkpoint were synced and before the control
+- * file is updated.  Until that happens the old redo point stays valid.
+- */
+-void
+-IntegrityMapCheckPoint(XLogRecPtr old_redo, XLogRecPtr new_redo, uint32 checksum_version)
+-{
+-	if (!map_covers(MAIN_FORKNUM))
+-		return;
+-
+-	Shared->state.redo[0] = old_redo;
+-	Shared->state.redo[1] = new_redo;
+-	Shared->state.checksum_version = checksum_version;
+-	write_state();
+-}
+diff --git a/src/backend/tcop/backend_startup.c b/src/backend/tcop/backend_startup.c
+index 8f4bcf9..646ea8b 100644
+--- a/src/backend/tcop/backend_startup.c
++++ b/src/backend/tcop/backend_startup.c
+@@ -327,19 +327,22 @@ BackendInitialize(ClientSocket *client_sock, CAC_state cac)
+ 					ereport(FATAL,
+ 							(errcode(ERRCODE_CANNOT_CONNECT_NOW),
+ 							 errmsg("the database system is not accepting connections"),
+-							 errdetail("Hot standby mode is disabled.")));
++							 errdetail("Hot standby mode is disabled."),
++							 errhint_internal(HINT_DO_NOT_WAIT)));
+ 				else if (reachedConsistency)
+ 					ereport(FATAL,
+ 							(errcode(ERRCODE_CANNOT_CONNECT_NOW),
+ 							 errmsg("the database system is not yet accepting connections"),
+ 							 errdetail("Recovery snapshot is not yet ready for hot standby."),
++							 recoveryOutOfWal ? errhint_internal(HINT_DO_NOT_WAIT) :
+ 							 errhint("To enable hot standby, close write transactions with more than %d subtransactions on the primary server.",
+ 									 PGPROC_MAX_CACHED_SUBXIDS)));
+ 				else
+ 					ereport(FATAL,
+ 							(errcode(ERRCODE_CANNOT_CONNECT_NOW),
+ 							 errmsg("the database system is not yet accepting connections"),
+-							 errdetail("Consistent recovery state has not been yet reached.")));
++							 errdetail("Consistent recovery state has not been yet reached."),
++							 recoveryOutOfWal ? errhint_internal(HINT_DO_NOT_WAIT) : 0));
+ 				break;
+ 			case CAC_SHUTDOWN:
+ 				ereport(FATAL,
+diff --git a/src/backend/utils/cache/relmapper.c b/src/backend/utils/cache/relmapper.c
+index 3aaf466..75b601c 100644
+--- a/src/backend/utils/cache/relmapper.c
++++ b/src/backend/utils/cache/relmapper.c
+@@ -50,6 +50,7 @@
+ #include "catalog/storage.h"
+ #include "miscadmin.h"
+ #include "pgstat.h"
++#include "replication/syncrep.h"
+ #include "storage/fd.h"
+ #include "storage/lwlock.h"
+ #include "utils/inval.h"
+@@ -977,6 +978,7 @@ write_relmap_file(RelMapFile *newmap, bool write_wal, bool send_sinval,
+ 
+ 		/* As always, WAL must hit the disk before the data update does */
+ 		XLogFlush(lsn);
++		SyncRepWaitBeforeWrite(lsn);
+ 	}
+ 
+ 	/*
+diff --git a/src/backend/utils/misc/guc_parameters.dat b/src/backend/utils/misc/guc_parameters.dat
+index b7e567b..3bf3856 100644
+--- a/src/backend/utils/misc/guc_parameters.dat
++++ b/src/backend/utils/misc/guc_parameters.dat
+@@ -568,6 +568,16 @@
+   max => 'DBL_MAX',
+ },
+ 
++{ name => 'crash_recovery_margin', type => 'int', context => 'PGC_SIGHUP', group => 'WAL_CHECKPOINTS',
++  short_desc => 'After a power failure, does not rely on what the disk confirmed this recently.',
++  long_desc => 'Recovery then starts at a checkpoint that was complete this long before the failure. Its WAL is kept until then. 0 always starts at the last checkpoint.',
++  flags => 'GUC_UNIT_S',
++  variable => 'crash_recovery_margin',
++  boot_val => '60',
++  min => '0',
++  max => '86400',
++},
++
+ { name => 'createrole_self_grant', type => 'string', context => 'PGC_USERSET', group => 'CLIENT_CONN_STATEMENT',
+   short_desc => 'Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.',
+   long_desc => 'An empty string disables automatic self grants.',
+@@ -1338,6 +1348,14 @@
+   boot_val => 'false',
+ },
+ 
++{ name => 'ignore_missing_wal', type => 'bool', context => 'PGC_POSTMASTER', group => 'DEVELOPER_OPTIONS',
++  short_desc => 'Starts the server although the disk has lost the end of the WAL.',
++  long_desc => 'The server normally refuses to start when WAL ends too early, and waits for a synchronous standby that may have more. Setting "ignore_missing_wal" to true makes it start with what is there. Transactions that were confirmed after that are gone.',
++  flags => 'GUC_NOT_IN_SAMPLE',
++  variable => 'ignore_missing_wal',
++  boot_val => 'false',
++},
++
+ { name => 'ignore_system_indexes', type => 'bool', context => 'PGC_BACKEND', group => 'DEVELOPER_OPTIONS',
+   short_desc => 'Disables reading from system indexes.',
+   long_desc => 'It does not prevent updating the indexes, so it is safe to use.  The worst consequence is slowness.',
+diff --git a/src/backend/utils/misc/guc_tables.c b/src/backend/utils/misc/guc_tables.c
+index 5f1690d..9d98da4 100644
+--- a/src/backend/utils/misc/guc_tables.c
++++ b/src/backend/utils/misc/guc_tables.c
+@@ -30,6 +30,7 @@
+ #endif
+ 
+ #include "access/commit_ts.h"
++#include "access/crashmargin.h"
+ #include "access/gin.h"
+ #include "access/htup_details.h"
+ #include "access/slru.h"
+diff --git a/src/backend/utils/misc/postgresql.conf.sample b/src/backend/utils/misc/postgresql.conf.sample
+index 6c9f15a..096dad7 100644
+--- a/src/backend/utils/misc/postgresql.conf.sample
++++ b/src/backend/utils/misc/postgresql.conf.sample
+@@ -281,6 +281,8 @@
+ #checkpoint_completion_target = 0.9     # checkpoint target duration, 0.0 - 1.0
+ #checkpoint_flush_after = 0             # measured in pages, 0 disables
+ #checkpoint_warning = 30s               # 0 disables
++#crash_recovery_margin = 60s            # after a power failure, do not rely on what
++                                        # the disk confirmed this recently; 0 disables
+ #max_wal_size = 1GB
+ #min_wal_size = 80MB
+ 
+diff --git a/src/common/controldata_utils.c b/src/common/controldata_utils.c
+index 4ab116a..c520aa6 100644
+--- a/src/common/controldata_utils.c
++++ b/src/common/controldata_utils.c
+@@ -35,6 +35,7 @@
+ #include "port/pg_crc32c.h"
+ 
+ #ifndef FRONTEND
++#include "access/crashmargin.h"
+ #include "pgstat.h"
+ #include "storage/fd.h"
+ #include "utils/wait_event.h"
+@@ -215,6 +216,7 @@ update_controlfile(const char *DataDir,
+ 	snprintf(ControlFilePath, sizeof(ControlFilePath), "%s/%s", DataDir, XLOG_CONTROL_FILE);
+ 
+ #ifndef FRONTEND
++	CrashMarginSave(buffer + sizeof(ControlFileData));
+ 
+ 	/*
+ 	 * All errors issue a PANIC, so no need to use OpenTransientFile() and to
+diff --git a/src/include/access/crashmargin.h b/src/include/access/crashmargin.h
+new file mode 100644
+index 0000000..0053d38
+--- /dev/null
++++ b/src/include/access/crashmargin.h
+@@ -0,0 +1,92 @@
++/*-------------------------------------------------------------------------
++ *
++ * crashmargin.h
++ *	  Keeps recovery away from what a disk may have lost.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * src/include/access/crashmargin.h
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef CRASHMARGIN_H
++#define CRASHMARGIN_H
++
++#include "access/xlogdefs.h"
++#include "catalog/pg_control.h"
++#include "port/pg_crc32c.h"
++
++#define CONTROL_EXTRA_MAGIC			0x494E4731
++#define CONTROL_EXTRA_CHECKPOINTS	8
++
++/*
++ * What this server keeps in pg_control behind the data of PostgreSQL.  Both
++ * fit in one disk sector, so they are always written together.
++ */
++typedef struct ControlFileExtra
++{
++	uint32		magic;
++	pg_crc32c	crc;			/* of everything below */
++	uint64		map_id;			/* of the integrity map, 0 if there is none */
++
++	/*
++	 * The run of the operating system in which the last recovery ended.  As
++	 * long as recovery has not ended, a new start has to ask the same questions
++	 * again.
++	 */
++	uint8		boot_id[16];
++
++	/*
++	 * Recent checkpoints, oldest first, all on one timeline.  After a power
++	 * failure recovery begins at number "start".  Older ones are listed only
++	 * because their WAL is still needed: the disk could also come back with a
++	 * version of this file that started there.
++	 */
++	TimeLineID	tli;
++	uint16		ncheckpoints;
++	uint16		start;
++	XLogRecPtr	redo[CONTROL_EXTRA_CHECKPOINTS];
++	XLogRecPtr	checkpoint[CONTROL_EXTRA_CHECKPOINTS];
++
++	/* If WAL ends before this record, a part of it is missing. */
++	XLogRecPtr	known;
++
++	/* Tells pg_control from a copy of it, until recovery of the copy ended. */
++	uint64		file_id;
++} ControlFileExtra;
++
++StaticAssertDecl(sizeof(ControlFileData) + sizeof(ControlFileExtra) <= PG_CONTROL_MAX_SAFE_SIZE,
++				 "pg_control is too large for atomic disk writes");
++
++extern PGDLLIMPORT int crash_recovery_margin;
++
++/*
++ * The machine was started since the last recovery of this server ended.  Set at
++ * server start.
++ */
++extern PGDLLIMPORT bool DiskMayHaveLostWrites;
++
++/*
++ * This is a base backup or another copy of a server.  Nobody but the owner knows
++ * whether it should get what that server and its standbys did later.  Set at
++ * server start.
++ */
++extern PGDLLIMPORT bool DataDirectoryIsCopy;
++
++extern ControlFileExtra *CrashMarginLoad(const ControlFileData *control);
++extern bool CrashMarginGoBack(ControlFileData *control, int older);
++extern XLogRecPtr CrashMarginKnownRecord(void);
++extern void CrashMarginBegin(const ControlFileData *control);
++extern void CrashMarginSetMapId(uint64 map_id);
++extern void CrashMarginEnd(void);
++extern void CrashMarginSave(char *place);
++extern void CrashMarginAddCheckPoint(const CheckPoint *checkPoint, XLogRecPtr location,
++									 bool end_of_recovery);
++extern bool CrashMarginAdvance(void);
++extern int	CrashMarginTimeout(void);
++extern XLogRecPtr CrashMarginOldestRedo(void);
++extern void CrashMarginWait(XLogRecPtr lsn);
++extern int64 CrashMarginClock(void);
++extern bool FileIsIntact(const char *path, int crc_offset);
++
++#endif							/* CRASHMARGIN_H */
+diff --git a/src/include/access/twophase.h b/src/include/access/twophase.h
+index 1d2ff42..f236789 100644
+--- a/src/include/access/twophase.h
++++ b/src/include/access/twophase.h
+@@ -63,6 +63,7 @@ extern void PrepareRedoAdd(FullTransactionId fxid, char *buf,
+ 						   ReplOriginId origin_id);
+ extern void PrepareRedoRemove(TransactionId xid, bool giveWarning);
+ extern void restoreTwoPhaseData(void);
++extern void CheckLostTwoPhaseFiles(void);
+ extern bool LookupGXact(const char *gid, XLogRecPtr prepare_end_lsn,
+ 						TimestampTz origin_prepare_timestamp);
+ 
+diff --git a/src/include/access/xlog.h b/src/include/access/xlog.h
+index bd55d48..81f32fe 100644
+--- a/src/include/access/xlog.h
++++ b/src/include/access/xlog.h
+@@ -270,6 +270,7 @@ extern void StartupXLOG(void);
+ extern void ShutdownXLOG(int code, Datum arg);
+ extern bool CreateCheckPoint(int flags);
+ extern bool CreateRestartPoint(int flags);
++extern void SettleCheckPoints(void);
+ extern WALAvailability GetWALAvailability(XLogRecPtr targetLSN);
+ extern void XLogPutNextOid(Oid nextOid);
+ extern XLogRecPtr XLogRestorePoint(const char *rpName);
+diff --git a/src/include/access/xlogrecovery.h b/src/include/access/xlogrecovery.h
+index 261d116..bbb0469 100644
+--- a/src/include/access/xlogrecovery.h
++++ b/src/include/access/xlogrecovery.h
+@@ -131,6 +131,30 @@ typedef struct XLogRecoveryCtlData
+ 
+ extern PGDLLIMPORT XLogRecoveryCtlData *XLogRecoveryCtl;
+ 
++/*
++ * Called when crash recovery has read all WAL that is left after a power
++ * failure.  Puts more into pg_wal if somebody else has it.  lastrec and endptr
++ * are the start and the end of the last record.
++ */
++typedef enum MissingWalResult
++{
++	MISSING_WAL_NO_ANSWER,		/* there may be more, nobody told us */
++	MISSING_WAL_NONE,			/* there is no more */
++	MISSING_WAL_FETCHED,		/* there is more in pg_wal now */
++} MissingWalResult;
++
++typedef MissingWalResult (*missing_wal_hook_type) (XLogRecPtr lastrec, XLogRecPtr endptr,
++												   TimeLineID tli, bool crashed);
++extern PGDLLIMPORT missing_wal_hook_type missing_wal_hook;
++extern PGDLLIMPORT bool ignore_missing_wal;
++
++/*
++ * A standby that cannot accept connections, however long somebody waits, says
++ * so with this hint.  It is not translated, so that a primary finds it in the
++ * error message.
++ */
++#define HINT_DO_NOT_WAIT "The primary server should not wait for this one."
++
+ /* User-settable GUC parameters */
+ extern PGDLLIMPORT bool recoveryTargetInclusive;
+ extern PGDLLIMPORT int recoveryTargetAction;
+@@ -156,6 +180,15 @@ extern PGDLLIMPORT TimeLineID recoveryTargetTLI;
+ /* Have we already reached a consistent database state? */
+ extern PGDLLIMPORT bool reachedConsistency;
+ 
++/*
++ * Has the startup process found no more WAL anywhere, and is not receiving any?
++ * Set in the postmaster and inherited by its children.
++ */
++extern PGDLLIMPORT bool recoveryOutOfWal;
++
++/* There was no proper shutdown, as far as we know.  Set at server start. */
++extern PGDLLIMPORT bool serverCrashed;
++
+ /* Are we currently in standby mode? */
+ extern PGDLLIMPORT bool StandbyMode;
+ 
+diff --git a/src/include/replication/origin.h b/src/include/replication/origin.h
+index a69faf6..cdf55c8 100644
+--- a/src/include/replication/origin.h
++++ b/src/include/replication/origin.h
+@@ -76,8 +76,10 @@ extern XLogRecPtr replorigin_session_get_progress(bool flush);
+ extern void replorigin_xact_clear(bool clear_origin);
+ 
+ /* Checkpoint/Startup integration */
++extern void LogReplicationOrigins(void);
+ extern void CheckPointReplicationOrigin(void);
+ extern void StartupReplicationOrigin(void);
++extern void CheckLostReplicationProgress(void);
+ 
+ /* WAL logging */
+ extern void replorigin_redo(XLogReaderState *record);
+diff --git a/src/include/replication/slot.h b/src/include/replication/slot.h
+index 9b29444..7ba1c5c 100644
+--- a/src/include/replication/slot.h
++++ b/src/include/replication/slot.h
+@@ -282,6 +282,9 @@ typedef struct ReplicationSlot
+ 	 * slotsync_skip_reason provides no practical benefit.
+ 	 */
+ 	SlotSyncSkipReason slotsync_skip_reason;
++
++	/* When the current version 1 of the state file was made, see slot.c */
++	int64		version_since;
+ } ReplicationSlot;
+ 
+ #define SlotIsPhysical(slot) ((slot)->data.database == InvalidOid)
+diff --git a/src/include/replication/syncrep.h b/src/include/replication/syncrep.h
+index b42b586..2a011c1 100644
+--- a/src/include/replication/syncrep.h
++++ b/src/include/replication/syncrep.h
+@@ -79,6 +79,9 @@ extern PGDLLIMPORT char *SyncRepStandbyNames;
+ /* called by user backend */
+ extern void SyncRepWaitForLSN(XLogRecPtr lsn, bool commit);
+ 
++/* called by everybody who changes data files */
++extern void SyncRepWaitBeforeWrite(XLogRecPtr lsn);
++
+ /* called at backend exit */
+ extern void SyncRepCleanupAtProcExit(void);
+ 
+diff --git a/src/include/replication/walsender_private.h b/src/include/replication/walsender_private.h
+index b0c80de..82105d7 100644
+--- a/src/include/replication/walsender_private.h
++++ b/src/include/replication/walsender_private.h
+@@ -16,6 +16,7 @@
+ #include "lib/ilist.h"
+ #include "nodes/nodes.h"
+ #include "nodes/replnodes.h"
++#include "port/atomics.h"
+ #include "replication/syncrep.h"
+ #include "storage/condition_variable.h"
+ #include "storage/shmem.h"
+@@ -106,6 +107,15 @@ typedef struct
+ 	ConditionVariable wal_flush_cv;
+ 	ConditionVariable wal_replay_cv;
+ 
++	/* Signaled when lsn[SYNC_REP_WAIT_FLUSH] advances */
++	ConditionVariable sync_flush_cv;
++
++	/*
++	 * The value of lsn[SYNC_REP_WAIT_FLUSH] at which data files stopped waiting
++	 * for the synchronous standbys, see SyncRepWaitBeforeWrite().
++	 */
++	pg_atomic_uint64 written_alone_after;
++
+ 	/*
+ 	 * Used by physical walsenders holding slots specified in
+ 	 * synchronized_standby_slots to wake up logical walsenders holding
+diff --git a/src/include/storage/integrity.h b/src/include/storage/integrity.h
+index a7b2211..062f90a 100644
+--- a/src/include/storage/integrity.h
++++ b/src/include/storage/integrity.h
+@@ -44,9 +44,8 @@ PageGetFingerprint(const PageData *page)
+ 	return fingerprint != 0 ? fingerprint : 1;
+ }
+ 
+-extern void IntegrityMapStartup(XLogRecPtr redo, uint32 checksum_version, bool trusted);
+-extern void IntegrityMapCheckPoint(XLogRecPtr old_redo, XLogRecPtr new_redo,
+-								   uint32 checksum_version);
++extern void IntegrityMapStartup(uint64 *map_id, bool trusted);
++extern uint64 IntegrityMapRenew(void);
+ 
+ extern void IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum,
+ 							  BlockNumber segno, File *file, BlockNumber blocknum,
+diff --git a/src/include/storage/pmsignal.h b/src/include/storage/pmsignal.h
+index bcce401..791efcd 100644
+--- a/src/include/storage/pmsignal.h
++++ b/src/include/storage/pmsignal.h
+@@ -34,6 +34,7 @@ typedef enum
+ {
+ 	PMSIGNAL_RECOVERY_STARTED,	/* recovery has started */
+ 	PMSIGNAL_RECOVERY_CONSISTENT,	/* recovery has reached consistent state */
++	PMSIGNAL_RECOVERY_OUT_OF_WAL,	/* standby finds no more WAL anywhere */
+ 	PMSIGNAL_BEGIN_HOT_STANDBY, /* begin Hot Standby */
+ 	PMSIGNAL_ROTATE_LOGFILE,	/* send SIGUSR1 to syslogger to rotate logfile */
+ 	PMSIGNAL_START_AUTOVAC_LAUNCHER,	/* start an autovacuum launcher */
+diff --git a/src/include/storage/subsystemlist.h b/src/include/storage/subsystemlist.h
+index 0d7842b..8cccafa 100644
+--- a/src/include/storage/subsystemlist.h
++++ b/src/include/storage/subsystemlist.h
+@@ -33,6 +33,7 @@ PG_SHMEM_SUBSYSTEM(DSMRegistryShmemCallbacks)
+ /* xlog, clog, and buffers */
+ PG_SHMEM_SUBSYSTEM(VarsupShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(XLOGShmemCallbacks)
++PG_SHMEM_SUBSYSTEM(CrashMarginShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(XLogPrefetchShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(XLogRecoveryShmemCallbacks)
+ PG_SHMEM_SUBSYSTEM(CLOGShmemCallbacks)

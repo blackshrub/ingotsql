@@ -2,6 +2,8 @@
 # Runs PostgreSQL's own tests for recovery, replication, backup and upgrade on a build directory that was configured with
 # --enable-tap-tests, as nobody and without network. PERL5LIB has to contain IPC::Run.
 # Usage: PERL5LIB=... tap.sh BUILDDIR SHORT_TMPDIR [directories with tests]
+# PG_TEST_INITDB_EXTRA_OPTS="-c crash_recovery_margin=0" tests our build without the margin. JOBS=12 runs more tests of
+# one directory at the same time.
 set -u
 build=$1
 tmp=$2
@@ -18,9 +20,9 @@ sandbox() {
   systemd-run --quiet --pipe --wait --collect -p User=nobody -p Group=nogroup -p PrivateNetwork=yes \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p ReadWritePaths="$build $tmp" \
     -p CPUQuota=1400% -p CPUWeight=20 -p IOWeight=20 -p MemoryMax=20G -p RuntimeMaxSec=1500 -p WorkingDirectory="$build" \
-    -E TMPDIR="$tmp" -E LC_ALL=C -E HOME="$tmp" -E PERL5LIB="$PERL5LIB" "$@"
+    -E TMPDIR="$tmp" -E LC_ALL=C -E HOME="$tmp" -E PERL5LIB="$PERL5LIB" -E PG_TEST_INITDB_EXTRA_OPTS="${PG_TEST_INITDB_EXTRA_OPTS:-}" -E JOBS="${JOBS:-4}" "$@"
 }
 { sandbox make -s temp-install && sandbox make -s -j8 -C contrib install DESTDIR="$build/tmp_install" &&
   sandbox make -s -C src/test/modules install DESTDIR="$build/tmp_install"; } > "$tmp/install.log" 2>&1 || { tail -5 "$tmp/install.log"; exit 1; }
-printf '%s\n' "$@" | sandbox xargs -P 8 -I{} sh -c 'n=$(echo {} | tr / _); make -s -k -C {} check NO_TEMP_INSTALL=1 PROVE_FLAGS="-j4 --timer" > "$TMPDIR/$n.log" 2>&1
-    echo "{}: exit $?, $(grep -E "^(Files=|Result:|# All )" "$TMPDIR/$n.log" | tr "\n" " ")"; grep -E "Failed|Dubious|not ok" "$TMPDIR/$n.log" | head -5'
+printf '%s\n' "$@" | sandbox xargs -P 8 -I{} sh -c 'n=$(echo {} | tr / _); make -s -k -C {} check NO_TEMP_INSTALL=1 PROVE_FLAGS="-j$JOBS --timer" > "$TMPDIR/$n.log" 2>&1
+    echo "{}: exit $?, $(grep -E "^(Files=|Result:|# All )" "$TMPDIR/$n.log" | tr "\n" " ")"; grep -E "Failed test |not ok" "$TMPDIR/$n.log" | head -50'

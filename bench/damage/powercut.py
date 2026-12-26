@@ -16,6 +16,9 @@ keep every transaction then, and the question becomes whether it says so.
 With --standby the machine also runs a synchronous standby, on a disk that tells the truth. After the cut both servers
 start again from what their disks held at that moment. Two more questions follow: has the standby every confirmed
 transaction, and does it have the same content as the primary after some more work?
+
+One of the four clients prepares its transactions first and one records positions of another server, so files that hold
+such state are at stake too. The checks commit all prepared transactions and compare the position with the data.
 """
 import argparse, bisect, json, mmap, os, random, re, shutil, socket, struct, subprocess, sys, threading, time
 from collections import Counter
@@ -26,13 +29,17 @@ HERE = Path(__file__).resolve().parent
 SIZE = 400 << 20
 ALARM = "not the version|page verification failed|invalid page|zeroing out|starting a new integrity map|PANIC|FATAL.*(corrupt|invalid|could not)"
 OPTIONS = ("-k /tmp -c listen_addresses= -c shared_buffers=2MB -c max_wal_size=8MB -c min_wal_size=4MB -c checkpoint_timeout=30s "
-           "-c checkpoint_completion_target=0.3 -c bgwriter_delay=20ms -c autovacuum_naptime=1s -c max_connections=20 ")
+           "-c checkpoint_completion_target=0.3 -c bgwriter_delay=20ms -c autovacuum_naptime=1s -c max_connections=20 "
+           "-c max_prepared_transactions=20 ")
+PREPARED = 13  # so many transactions of client 3 can be prepared and not yet committed, see ledger.c
+REMEDIES = {"wal_from_standby": "got it from the standby", "lost_files": "the disk has lost the content of file", "pages_from_standby": "with the copy of the standby"}
 SETUP = """
 CREATE EXTENSION pg_prewarm; CREATE EXTENSION amcheck;
 CREATE TABLE account (id int PRIMARY KEY, balance bigint NOT NULL DEFAULT 0, pad text DEFAULT repeat('p', 60));
-INSERT INTO account SELECT generate_series(1, 10000);
+INSERT INTO account SELECT generate_series(1, 10064);
 CREATE TABLE journal (client int, n int, a int, b int, amount bigint, PRIMARY KEY (client, n));
 CREATE INDEX ON journal (a);
+SELECT pg_replication_origin_create('o');
 """
 CHURN = """
 DROP TABLE IF EXISTS c; CREATE TABLE c (id int, pad text);
@@ -48,6 +55,9 @@ INSERT INTO c SELECT g, repeat('z', 100) FROM generate_series(1, 500) g;
 DROP DATABASE IF EXISTS d; CREATE DATABASE d STRATEGY file_copy;
 """
 CHECK = """
+SET synchronous_commit = local;
+SELECT format('COMMIT PREPARED %L', gid) FROM pg_prepared_xacts ORDER BY gid::int \\gexec
+SELECT 'R origin_off ' || coalesce(pg_replication_origin_progress('o', false) - pg_lsn '0/0', 0) - (SELECT coalesce(max(n), 0) FROM journal WHERE client = 2);
 SELECT 'R client ' || client || ' ' || max(n) || ' ' || count(*) FROM journal GROUP BY client;
 SELECT 'R balance ' || sum(balance) FROM account;
 SELECT 'R accounts_off ' || count(*) FROM account x LEFT JOIN (SELECT id, sum(v) AS v FROM
@@ -75,8 +85,8 @@ class Disk:
     """Speaks the NBD protocol. Keeps (offset, data) for a write, None for a flush and (client, n) of a confirmed transaction.
     The writes of the standby and the confirmed transactions remember how long the first list was at that moment."""
 
-    def __init__(self, images, path):
-        self.now = {}
+    def __init__(self, images, path, lag=0):
+        self.now, self.lag = {}, lag
         for name, image in images.items():
             with open(image, "rb") as f:
                 self.now[name] = mmap.mmap(f.fileno(), SIZE, access=mmap.ACCESS_COPY)
@@ -112,6 +122,8 @@ class Disk:
                 elif kind == 3 and name == b"disk":
                     with self.lock:
                         self.log.append(None)
+                elif kind == 3:
+                    time.sleep(self.lag)
                 elif kind == 2:
                     return
                 s.sendall(answer)
@@ -146,6 +158,44 @@ def machine(a, mode, drives, cpus):
          "-kernel", a.kernel, "-initrd", f"{a.data}/initrd", "-append", f"console=ttyS0 quiet loglevel=1 panic=-1 random.trust_cpu=on mitigations=off nokaslr mode={mode}",
          *[x for d in drives for x in ("-drive", f"{d},format=raw,if=virtio")]],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={"LD_LIBRARY_PATH": libs, "PATH": "/usr/bin:/bin"})
+
+
+def edit_control(control, at, new, old=None):
+    """Changes what our build keeps in pg_control, behind the 312 bytes of PostgreSQL. With old, only if that is there now."""
+    with open(control, "r+b") as f:
+        f.seek(312)
+        ours = bytearray(f.read(184))
+        if ours[:4] != bytes.fromhex("31474e49") or old not in (None, ours[at:at + len(new)]):
+            return
+        ours[at:at + len(new)], crc = new, 0xFFFFFFFF
+        for byte in ours[8:]:
+            crc ^= byte
+            for _ in range(8):
+                crc = crc >> 1 ^ 0x82F63B78 * (crc & 1)
+        ours[4:8] = struct.pack("<I", crc ^ 0xFFFFFFFF)
+        f.seek(312)
+        f.write(ours)
+
+
+def another_boot(control):
+    """The base is made on the machine that later looks at the disks. pg_control knows in which boot it was written, and a cut
+    would look like a crash of the server alone. So this makes it the boot of some other machine."""
+    edit_control(control, 16, bytes(16))
+
+
+def file_id(path):
+    """How our build recognizes a file: its inode and its birth time in nanoseconds."""
+    inode, born = subprocess.run(["stat", "-c", "%i %.9W", path], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}).stdout.split()
+    return struct.pack("<Q", int(inode) ^ int(born.replace(".", "")))
+
+
+def same_file(disk, control, env):
+    """On a real machine the files are the same ones after a cut. Here they are copies, and our build sees that: it knows
+    pg_control by its inode and birth time. If those are right on the disk, this makes them right for the copy."""
+    said = subprocess.run(["debugfs", "-R", "stat /pg/global/pg_control", disk], capture_output=True, text=True, env=env).stdout
+    seconds, rest = (int(x, 16) for x in re.search("crtime: 0x([0-9a-f]+):([0-9a-f]+)", said).groups())
+    was = int(re.search(r"Inode: (\d+)", said)[1]) ^ ((seconds | (rest & 3) << 32) * 10**9 + (rest >> 2))
+    edit_control(control, 176, file_id(control), struct.pack("<Q", was))
 
 
 def prepare(a):
@@ -184,17 +234,19 @@ def prepare(a):
         if subprocess.run(psql + ["-c", "SELECT 1"], capture_output=True, env=env).returncode == 0:
             break
         time.sleep(0.05)
-    subprocess.run(psql, input=SETUP, text=True, check=True, capture_output=True, env=env)
+    subprocess.run(psql, input=SETUP + ("SELECT pg_create_physical_replication_slot('standby');" if a.standby else ""), text=True, check=True, capture_output=True, env=env)
     if a.sql:
         subprocess.run(psql, input=a.sql, text=True, check=True, capture_output=True, env=env)
     server.send_signal(2)
     server.wait(60)
+    another_boot(cluster / "global/pg_control")
     if a.standby:
         shutil.copytree(cluster, data / "standby/pg")
         (data / "standby/pg").chmod(0o700)
+        shutil.rmtree(data / "standby/pg/pg_replslot/standby")
         (data / "standby/pg/standby.signal").touch()
         with open(data / "standby/pg/postgresql.conf", "a") as f:
-            f.write("primary_conninfo = 'host=/tmp port=5432 user=postgres'\n")
+            f.write("primary_conninfo = 'host=/tmp port=5432 user=postgres'\nprimary_slot_name = 'standby'\n")
         with open(cluster / "postgresql.conf", "a") as f:
             f.write("synchronous_standby_names = '*'\n" + (f"{a.peer} = 'host=/tmp port=5433 user=postgres dbname=postgres'\n" if a.peer else ""))
         call("mke2fs", "-q", "-t", "ext4", "-d", data / "standby", data / "base-standby", f"{SIZE >> 20}M", env=env)
@@ -204,7 +256,7 @@ def prepare(a):
 def look(a, images):
     """Starts a machine that goes through the disks one by one, and returns its answers for each."""
     vm = machine(a, "check", [f"file={x},cache=unsafe" for x in images], "1")
-    timer = threading.Timer(30 + 40 * len(images), vm.kill)
+    timer = threading.Timer(120 + 60 * len(images), vm.kill)
     timer.start()
     parts = [[]]
     for x in vm.stdout:
@@ -230,6 +282,18 @@ def answers(lines):
     return r
 
 
+def page_versions(data):
+    """Every page of every table and index in the data directory: (file, page, LSN of its last change)."""
+    found = []
+    for path in [*data.glob("base/*/*"), *data.glob("global/*")]:
+        if re.fullmatch(r"\d+(_vm)?(\.\d+)?", path.name):
+            raw = path.read_bytes()
+            for at in range(0, len(raw) - 8191, 8192):
+                high, low = struct.unpack_from("<II", raw, at)
+                found.append((re.sub(r"(_vm)?(\.\d+)?$", "", str(path.relative_to(data))), at // 8192, high << 32 | low))
+    return found
+
+
 def open_here(a, image, standby=None):
     """Does without a machine what a machine does after the power is back: file system, server, questions."""
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", **dict(kv.split("=", 1) for kv in [a.env] if kv)}
@@ -240,6 +304,7 @@ def open_here(a, image, standby=None):
         place[disk].mkdir()
         code = subprocess.run(["e2fsck", "-fy", disk], capture_output=True, env=env).returncode
         subprocess.run(["debugfs", "-R", f"rdump /pg {place[disk]}", disk], capture_output=True, env=env)
+        same_file(disk, place[disk] / "pg/global/pg_control", env)
         disk.unlink()
         return code
 
@@ -266,10 +331,21 @@ def open_here(a, image, standby=None):
         time.sleep(0.02)
     if servers[image].poll() is None and "ready to accept connections" in said(image):
         lines += ["R at_mounted 0", f"R at_ready {int((time.time() - began) * 1000)}"]
+        if standby:
+            # Recovery has written all its pages by now and ended with a checkpoint. Its place in pg_control is the end of the WAL.
+            end = struct.unpack_from("<Q", (place[image] / "pg/global/pg_control").read_bytes(), 40)[0]
+            versions = page_versions(place[image] / "pg")
         out = ask(image, "-f", f"{a.data}/root/check.sql")
         lines += out.stdout.splitlines() + ["E " + re.sub("^.*?(ERROR|FATAL|error)", r"\1", x) for x in out.stderr.splitlines() if re.search("ERROR|FATAL|error", x)]
         lines += ["E no answer within 30 seconds"] if out.returncode == 124 else []
         if standby:
+            # A page that is newer than the WAL has changes that nobody can explain. A new file is written before its transaction
+            # commits, and stays behind when that is lost. Nobody reads it, and nobody uses an index that is not valid. Every file
+            # of another database counts as used, because only a connection to that database could tell.
+            used = ask(image, "-c", "SELECT pg_relation_filepath(c.oid) FROM pg_class c LEFT JOIN pg_index i ON i.indexrelid = c.oid WHERE i.indisvalid IS NOT FALSE").stdout.split()
+            others = tuple(ask(image, "-c", "SELECT 'base/' || oid || '/' FROM pg_database WHERE datname <> current_database()").stdout.split())
+            ahead = [x[0] in used or x[0].startswith(others) for x in versions if x[2] > end]
+            lines += [f"R ahead {sum(ahead)}", f"R ahead_unused {len(ahead) - sum(ahead)}"]
             until = time.time() + 20
             while (has := ask(standby, "-c", "SELECT 'S ' || client || ' ' || max(n) FROM journal GROUP BY client")).returncode and time.time() < until:
                 time.sleep(0.1)
@@ -280,6 +356,7 @@ def open_here(a, image, standby=None):
                 time.sleep(0.2)
             here, there = (ask(x, "-c", CONTENT).stdout.strip() for x in (image, standby))
             lines += [f"R follows {int(follows)}", f"R same {int(bool(here) and here == there)}"]
+        lines += [f"R {name} {said(image).count(text)}" for name, text in REMEDIES.items()]
         lines += ["A " + x for x in said(image).splitlines() if re.search(ALARM, x)] + ["R done"]
     else:
         lines += ["R no start"] + said(image).splitlines()[-5:]
@@ -291,7 +368,7 @@ def open_here(a, image, standby=None):
             except subprocess.TimeoutExpired:
                 server.kill()
                 server.wait()
-    if a.keep and (r := answers(lines)) and judge(r, a.expect.get(image, {})) not in ("right", "right, with an alarm"):
+    if a.keep and (r := answers(lines)) and (judge(r, a.expect.get(image, {})) not in ("right", "right, with an alarm") or r.get("standby_after", "same") != "same"):
         for disk, name in ((image, "primary"), (standby, "standby")):
             if disk:
                 shutil.copy(place[disk] / "log", Path(a.work) / f"{image.parent.name}-{image.name}-{name}.log")
@@ -305,9 +382,9 @@ def judge(r, confirmed):
     r["lost"] = sum(max(0, n - r["clients"].get(c, (0, 0))[0]) for c, n in confirmed.items()) if r["finished"] else None
     r["holes"] = sum(top - count for top, count in r["clients"].values())
     if "follows" in r:
-        r["lost_on_standby"] = sum(max(0, n - r["standby"].get(c, 0)) for c, n in confirmed.items())
+        r["lost_on_standby"] = sum(max(0, n - PREPARED * (c == 3) - r["standby"].get(c, 0)) for c, n in confirmed.items())
         r["standby_after"] = "same" if r["follows"] and r["same"] else "different" if r["follows"] else "stopped"
-    wrong = r["finished"] and not r["errors"] and bool(r["lost"] or r["holes"] or r.get("balance") or r.get("accounts_off"))
+    wrong = r["finished"] and not r["errors"] and bool(r["lost"] or r["holes"] or r.get("balance") or r.get("accounts_off") or r.get("origin_off"))
     return ("silently wrong" if wrong and not r["alarms"] else "wrong, but reported" if wrong else "right, with an alarm" if r["alarms"] and r["finished"] and not r["errors"]
             else "right" if r["finished"] and not r["errors"] else "error")
 
@@ -315,7 +392,7 @@ def judge(r, confirmed):
 def worker(a, w):
     rnd, home = random.Random(a.seed * 1000 + w), Path(a.data) / f"w{w}"
     home.mkdir()
-    disk = Disk({b"disk": Path(a.data) / "base", **({b"standby": Path(a.data) / "base-standby"} if a.standby else {})}, home / "nbd")
+    disk = Disk({b"disk": Path(a.data) / "base", **({b"standby": Path(a.data) / "base-standby"} if a.standby else {})}, home / "nbd", a.standby_lag / 1000)
     begun = time.time()
     vm = machine(a, "record", [f"file=nbd:unix:{home}/nbd:exportname={x},cache=writeback" for x in ("disk", "ack", "standby")[:3 if a.standby else 2]], "2")
     timer = threading.Timer(100, vm.kill)
@@ -332,6 +409,7 @@ def worker(a, w):
         time.sleep(0.05)
     timer.cancel()
     vm.kill()
+    alone = vm.stdout.read().count(b"without the synchronous standbys")
     vm.wait()
     log, flushes = disk.log, [i for i, x in enumerate(disk.log) if x is None]
     if not disk.confirmed:
@@ -388,7 +466,7 @@ def worker(a, w):
             r["outcome"] = judge(r, cut["confirmed"])
             result.append(r)
     shutil.rmtree(home)
-    return {"boot_seconds": round(boot, 1), "events": len(log), "flushes": len(flushes), "confirmed": len(disk.confirmed), "cuts": result}
+    return {"boot_seconds": round(boot, 1), "events": len(log), "flushes": len(flushes), "confirmed": len(disk.confirmed), "written_without_standby": alone, "cuts": result}
 
 
 def main():
@@ -409,6 +487,7 @@ def main():
     ap.add_argument("--mounted", type=int, default=2, help="cuts of each machine that a new virtual machine checks")
     ap.add_argument("--lie", type=int, default=0)
     ap.add_argument("--standby", action="store_true", help="run a synchronous standby in the same machine, on a second disk")
+    ap.add_argument("--standby-lag", type=float, default=0, help="milliseconds that every flush of the standby's disk takes")
     ap.add_argument("--peer", default="", help="setting of the primary that takes the address of the standby")
     ap.add_argument("--sql", default="", help="more SQL for the new cluster")
     ap.add_argument("--keep", action="store_true", help="keep the server logs of cuts that went wrong")
@@ -423,7 +502,9 @@ def main():
     cuts = [c for r in runs for c in r.get("cuts", [])]
     out = {"engine": a.name, "recovery_ms_median": sorted(c["recovery_ms"] for c in cuts)[len(cuts) // 2] if cuts else None, "kernel": ".".join(os.uname().release.split(".")[:2]), "lie": a.lie, "seed": a.seed, "outcomes": Counter(c["outcome"] for c in cuts), "cuts": len(cuts),
            "confirmed_at_the_cuts": sum(sum(c["confirmed"].values()) for c in cuts), "lost": sum(c["lost"] or 0 for c in cuts), "holes": sum(c["holes"] for c in cuts),
-           **({"lost_on_standby": sum(c.get("lost_on_standby", 0) for c in cuts), "standby_after": Counter(c.get("standby_after", "not asked") for c in cuts)} if a.standby else {}),
+           **({"lost_on_standby": sum(c.get("lost_on_standby", 0) for c in cuts), "standby_after": Counter(c.get("standby_after", "not asked") for c in cuts),
+              "cuts_with_pages_ahead": sum(c.get("ahead", 0) > 0 for c in cuts), "pages_ahead": sum(c.get("ahead", 0) for c in cuts),
+              "pages_ahead_in_unused_files": sum(c.get("ahead_unused", 0) for c in cuts), **{name: sum(c.get(name, 0) for c in cuts) for name in REMEDIES}} if a.standby else {}),
            "alarms": sum(len(c["alarms"]) for c in cuts), "checked_by": Counter(c["checked_by"] for c in cuts), "seconds": {"prepare": round(ready, 1), "all": round(time.time() - t, 1)}, "machines": runs}
     brief = lambda c: {k: v for k, v in c.items() if v not in ([], {}, None) and not k.startswith("at_")}
     text = json.dumps({**out, "machines": [{**r, "cuts": "CUTS"} for r in runs]}, indent=1)

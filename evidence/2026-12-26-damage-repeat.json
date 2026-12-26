@@ -10,12 +10,12 @@
   {
    "engine": "postgresql-19.0",
    "timing_s": {
-    "loaded": 16.1,
-    "ready_to_damage": 25.3,
-    "alone": 29.8,
-    "standby_copy": 32.3,
-    "with_standby": 34.7,
-    "alone_again": 39.1
+    "loaded": 36.7,
+    "ready_to_damage": 53.1,
+    "alone": 55.6,
+    "standby_copy": 58.2,
+    "with_standby": 60.8,
+    "alone_again": 63.5
    },
    "version": "PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
    "data_checksums": "on",
@@ -436,17 +436,17 @@
     }
    },
    "pg_checksums_bad_pages": 300,
-   "seconds": 39.7
+   "seconds": 63.8
   },
   {
    "engine": "ours",
    "timing_s": {
-    "loaded": 17.0,
-    "ready_to_damage": 29.6,
-    "alone": 32.0,
-    "standby_copy": 35.5,
-    "with_standby": 44.1,
-    "alone_again": 47.3
+    "loaded": 47.6,
+    "ready_to_damage": 54.4,
+    "alone": 57.1,
+    "standby_copy": 60.1,
+    "with_standby": 69.6,
+    "alone_again": 73.1
    },
    "version": "PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
    "data_checksums": "on",
@@ -867,7 +867,7 @@
     }
    },
    "pg_checksums_bad_pages": 0,
-   "seconds": 47.6
+   "seconds": 73.4
   }
  ]
 }

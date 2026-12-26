@@ -93,10 +93,16 @@ def slay(server):
                 pass
         time.sleep(0.01)
     server.proc.wait(10)
+    # A server killed between creating this file and writing it does not start again. PostgreSQL leaves that to its owner.
+    lock = server.data / "postmaster.pid"
+    if lock.exists() and not lock.stat().st_size:
+        lock.unlink()
 
 
 def map_id(server):
-    return struct.unpack("<IIQQQQII", (server.data / "pg_integrity/state").read_bytes()[:48])[3]
+    """The map's id is in pg_control, behind the 312 bytes of PostgreSQL. A server without our patches writes zeroes there."""
+    magic, _, number = struct.unpack("<IIQ", (server.data / "global/pg_control").read_bytes()[312:328])
+    return number if magic == 0x494E4731 else None
 
 
 def alarms(e):
