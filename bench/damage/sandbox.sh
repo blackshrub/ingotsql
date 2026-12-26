@@ -8,7 +8,7 @@ work=$2
 shift 2
 mkdir -p "$work"
 chown nobody:nogroup "$work"
-exec systemd-run --quiet --pipe --wait --collect --unit="db-damage-$$" \
+exec systemd-run --quiet --pipe --wait --collect --unit="ingotsql-test-$$" \
   -p User=nobody -p Group=nogroup -p PrivateNetwork=yes -p NoNewPrivileges=yes \
   -p ProtectSystem=strict -p ProtectHome=yes -p InaccessiblePaths=/srv -p ReadWritePaths="$work" \
   -p CPUQuota="${CPUS:-8}00%" -p CPUWeight=20 -p IOWeight=20 -p MemoryMax="${MEMORY:-12}G" -p TemporaryFileSystem=/mnt:size=16G,mode=1777 -p TasksMax=2000 \

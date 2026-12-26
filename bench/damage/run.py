@@ -344,7 +344,7 @@ def main():
 
     engines = [x.split("=", 1) for x in a.engine]
     cpu = next((l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo") if l.startswith("model name")), "unknown")
-    report = {"test": "damage", "date": time.strftime("%Y-%m-%d"), "cpu": cpu, "kernel": platform.release(),
+    report = {"test": "damage", "date": time.strftime("%Y-%m-%d"), "cpu": cpu, "kernel": ".".join(platform.release().split(".")[:2]),
               "rows_per_table": a.rows, "pages_per_kind": a.pages, "seed": a.seed, "results": []}
     order = [n for n, _ in engines]
     with ThreadPoolExecutor(len(engines)) as pool:
