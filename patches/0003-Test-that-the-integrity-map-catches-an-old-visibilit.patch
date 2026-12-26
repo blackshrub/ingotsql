@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:03:01 +0000
+Subject: [PATCH 3/3] Test that the integrity map catches an old visibility map
+
+The test puts an old copy of the visibility map back.  The integrity map notices that, so the original checks run with
+integrity_map = off.
+---
+ contrib/pg_visibility/t/002_corrupt_vm.pl | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/contrib/pg_visibility/t/002_corrupt_vm.pl b/contrib/pg_visibility/t/002_corrupt_vm.pl
+index 9a7a4b4..d9c1ef6 100644
+--- a/contrib/pg_visibility/t/002_corrupt_vm.pl
++++ b/contrib/pg_visibility/t/002_corrupt_vm.pl
+@@ -89,7 +89,20 @@ $node->stop;
+ move("${vm_file}_temp", "$vm_file");
+ $node->start;
+ 
+-my $result = $node->safe_psql(
++# The integrity map notices that this is not the version that was last written.
++my $logstart = -s $node->logfile;
++my $result = $node->safe_psql("postgres",
++	"SELECT count(*) FROM pg_check_visible('corruption_test')");
++is($result, 0, 'an old visibility map is not used');
++ok( $node->log_contains(
++		"block 0 is not the version that was last written", $logstart),
++	'an old visibility map is reported');
++
++# Without the integrity map it goes unnoticed until somebody checks.
++$node->append_conf('postgresql.conf', 'integrity_map = off');
++$node->restart;
++
++$result = $node->safe_psql(
+ 	"postgres",
+ 	"SELECT DISTINCT t_ctid
+ 		FROM pg_check_visible('corruption_test')

@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: blackshrub <12421725+blackshrub@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 11:52:50 +0000
-Subject: [PATCH] Detect lost and misplaced writes, and repair damaged pages
- from a standby
+Subject: [PATCH 1/3] Detect lost and misplaced writes, and repair damaged
+ pages from a standby
 
 The integrity map keeps a fingerprint of the last written version of every page
 outside the relation files. A read that returns an old, foreign or empty page now

@@ -1,0 +1,45 @@
+PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, 2026-12-26, built with --enable-cassert and
+--enable-injection-points, run by bench/tap.sh. Each line: directory, then exit code and number of checks for our build and for
+unmodified PostgreSQL 19.0. In our build contrib/pg_visibility has two more checks: the test puts an old visibility map back,
+the integrity map notices that, and the original checks run with integrity_map = off.
+
+directory                                           ours   PostgreSQL 19.0
+contrib/amcheck                                   0, 298            0, 298
+contrib/bloom                                      0, 31             0, 31
+contrib/pg_prewarm                                 0, 11             0, 11
+contrib/pg_visibility                               0, 7              0, 5
+src/bin/initdb                                     0, 57             0, 57
+src/bin/pg_amcheck                                0, 235            0, 235
+src/bin/pg_basebackup                             0, 346            0, 346
+src/bin/pg_checksums                               0, 76             0, 76
+src/bin/pg_combinebackup                          0, 136            0, 136
+src/bin/pg_controldata                             0, 18             0, 18
+src/bin/pg_ctl                                     0, 54             0, 54
+src/bin/pg_dump                                 0, 13491          0, 13491
+src/bin/pg_resetwal                                0, 94             0, 94
+src/bin/pg_rewind                                 0, 125            0, 125
+src/bin/pg_upgrade                                0, 166            0, 166
+src/bin/pg_verifybackup                           0, 318            0, 318
+src/bin/pg_waldump                                0, 217            0, 217
+src/bin/pg_walsummary                              0, 30             0, 30
+src/bin/scripts                                   0, 375            0, 375
+src/test/authentication                           0, 325            0, 325
+src/test/modules/brin                               0, 6              0, 6
+src/test/modules/commit_ts                         0, 26             0, 26
+src/test/modules/gin                              0, SQL            0, SQL
+src/test/modules/index                            0, SQL            0, SQL
+src/test/modules/injection_points                 0, SQL            0, SQL
+src/test/modules/nbtree                           0, SQL            0, SQL
+src/test/modules/test_aio                         0, 597            0, 597
+src/test/modules/test_autovacuum                    0, 5              0, 5
+src/test/modules/test_custom_rmgrs                  0, 2              0, 2
+src/test/modules/test_extensions                   0, 11             0, 11
+src/test/modules/test_misc                        0, 199            0, 199
+src/test/modules/test_pg_dump                    0, 1044           0, 1044
+src/test/modules/test_shmem                        0, 14             0, 14
+src/test/modules/test_slru                         0, 20             0, 20
+src/test/modules/test_wait_lsn                    0, SQL            0, SQL
+src/test/recovery                                 0, 797            0, 797
+src/test/subscription                             0, 619            0, 619
+
+directories 37, failed 0, checks 19750 and 19748. SQL: compared output files, not counted.

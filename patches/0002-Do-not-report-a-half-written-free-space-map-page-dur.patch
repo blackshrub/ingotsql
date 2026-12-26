@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 13:03:01 +0000
+Subject: [PATCH 2/3] Do not report a half-written free space map page during
+ recovery
+
+A change to a table is replayed together with its free space map, possibly before the record that holds the full copy of
+that map page.  After a power failure recovery can therefore read a map page that is half old and half new.  It was
+already zeroed and restored, but the log called it a damaged page, which it is not.
+---
+ src/backend/storage/buffer/bufmgr.c | 19 +++++++++++++++++--
+ src/include/storage/bufmgr.h        |  2 ++
+ 2 files changed, 19 insertions(+), 2 deletions(-)
+
+diff --git a/src/backend/storage/buffer/bufmgr.c b/src/backend/storage/buffer/bufmgr.c
+index 23db26a..4110102 100644
+--- a/src/backend/storage/buffer/bufmgr.c
++++ b/src/backend/storage/buffer/bufmgr.c
+@@ -2049,6 +2049,14 @@ AsyncReadBuffers(ReadBuffersOperation *operation, int *nblocks_progress)
+ 	if (ignore_checksum_failure)
+ 		flags |= READ_BUFFERS_IGNORE_CHECKSUM_FAILURES;
+ 
++	/*
++	 * Replaying a change to a table also updates its free space map, possibly
++	 * before the record with the full copy of that map page is reached.  So
++	 * recovery can meet a page that a power failure left half written.  It is
++	 * zeroed as always, but it is no damage and must not be reported as such.
++	 */
++	if (InRecovery && forknum == FSM_FORKNUM)
++		flags |= READ_BUFFERS_FSM_IN_RECOVERY;
+ 
+ 	/*
+ 	 * Look up which version of each page to expect.  This can be done before
+@@ -8681,7 +8689,7 @@ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+ 	 * as the completion might be run in any backend (or IO workers). We will
+ 	 * report checksum errors in buffer_readv_report().
+ 	 */
+-	piv_flags = PIV_LOG_LOG;
++	piv_flags = (flags & READ_BUFFERS_FSM_IN_RECOVERY) ? 0 : PIV_LOG_LOG;
+ 
+ 	/* the local zero_damaged_pages may differ from the definer's */
+ 	if (flags & READ_BUFFERS_IGNORE_CHECKSUM_FAILURES)
+@@ -8732,7 +8740,14 @@ buffer_readv_complete_one(PgAioTargetData *td, uint8 buf_off, Buffer buffer,
+ 			if (flags & READ_BUFFERS_ZERO_ON_ERROR)
+ 			{
+ 				memset(bufdata, 0, BLCKSZ);
+-				*zeroed_buffer = true;
++				if (flags & READ_BUFFERS_FSM_IN_RECOVERY)
++				{
++					elog(DEBUG1, "recovery emptied block %u of a free space map",
++						 tag.blockNum);
++					*failed_checksum = false;
++				}
++				else
++					*zeroed_buffer = true;
+ 			}
+ 			else
+ 			{
+diff --git a/src/include/storage/bufmgr.h b/src/include/storage/bufmgr.h
+index 3e114fa..f561510 100644
+--- a/src/include/storage/bufmgr.h
++++ b/src/include/storage/bufmgr.h
+@@ -126,6 +126,8 @@ typedef struct BufferManagerRelation
+ #define READ_BUFFERS_IGNORE_CHECKSUM_FAILURES (1 << 2)
+ /* IO will immediately be waited for */
+ #define READ_BUFFERS_SYNCHRONOUSLY (1 << 3)
++/* recovery reads a page of the free space map, which it may restore later */
++#define READ_BUFFERS_FSM_IN_RECOVERY (1 << 4)
+ 
+ 
+ struct ReadBuffersOperation

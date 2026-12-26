@@ -1,0 +1,69 @@
+#!/bin/busybox sh
+# First program of the virtual machine. The kernel command line says mode=record or mode=check.
+/bin/busybox --install -s /bin
+export PATH=/pg/bin:/bin PGHOST=/tmp PGUSER=postgres PGDATABASE=postgres
+mkdir -p /proc /sys /dev /tmp /data
+mount -t proc proc /proc && mount -t sysfs sys /sys && mount -t devtmpfs dev /dev
+exec < /dev/ttyS0 > /dev/ttyS0 2>&1
+now() { echo "R at_$1 $(cut -d. -f1 /proc/uptime)$(cut -c1-9 /proc/uptime | sed 's/.*\.\(..\).*/\1/')0"; }
+now boot
+mkdir -p /dev/shm && mount -t tmpfs shm /dev/shm && chmod 1777 /dev/shm /tmp
+. /settings
+insmod /virtio_blk.ko
+for i in 1 2 3 4 5 6 7 8 9; do [ -b /dev/vda ] || sleep 0.1; done
+# Let the kernel write back early, so that the disk holds many pages that nobody has flushed yet.
+echo 20 > /proc/sys/vm/dirty_writeback_centisecs
+echo 50 > /proc/sys/vm/dirty_expire_centisecs
+ulimit -s 65520
+
+# Mounts a disk and starts the server on it. Fails when that does not work.
+start() {
+  mount -t ext4 -o noatime $1 /data || { echo "R mount failed"; return 1; }
+  now mounted
+  /usr/bin/setpriv --reuid=65534 --regid=65534 --clear-groups postgres -D /data/pg $OPTIONS > /tmp/log 2>&1 &
+  server=$!
+  i=0
+  until grep -q "ready to accept connections" /tmp/log; do
+    i=$((i + 1))
+    if [ $i -gt 300 ] || ! kill -0 $server 2>/dev/null; then
+      echo "R no start"
+      tail -n 5 /tmp/log | sed 's/^/L /'
+      return 1
+    fi
+    sleep 0.1
+  done
+  now ready
+}
+
+case "$(cat /proc/cmdline)" in
+*mode=record*)
+  chmod 666 /dev/vdb
+  start /dev/vda || poweroff -f
+  echo "READY"
+  ledger 4 /dev/vdb 2>/dev/null &
+  while :; do psql -Xq -f /churn.sql > /dev/null 2>&1; done &
+  while :; do psql -Xqc "CHECKPOINT" -c "VACUUM account" -c "SELECT pg_sleep(0.2)" > /dev/null 2>&1; done &
+  wait
+  ;;
+*)
+  # Neither of these is part of the question, and both take time on an emulated processor.
+  OPTIONS="$OPTIONS -c autovacuum=off -c recovery_init_sync_method=syncfs"
+  for disk in /dev/vd?; do
+    echo "DISK"
+    now begin
+    if start $disk; then
+      psql -XAtq -f /check.sql 2>&1 | sed 's/^psql.*ERROR/E ERROR/'
+      grep -E "$ALARM" /tmp/log | sed 's/^/A /'
+      grep -cE 'redo starts' /tmp/log | sed 's/^/R redo /'
+      now checked
+      echo "R done"
+    fi
+    # Nothing on this disk is needed any more.
+    killall -9 postgres 2>/dev/null
+    while killall -0 postgres 2>/dev/null; do sleep 0.05; done
+    rm -rf /dev/shm/* /tmp/.s.PGSQL.*
+    umount /data 2>/dev/null
+  done
+  poweroff -f
+  ;;
+esac
