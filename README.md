@@ -55,9 +55,9 @@ transactions. Set `pg_selfheal.fetch_wal` to `on` to get them, or to `off` to ke
 
 ## Next
 
-1. Repair on the standby, a cheaper map, and automatic failover without loss.
-2. Speed of transactions, then of analytics.
-3. Scale: connections, CPU cores, then several servers.
+The goal is to beat PostgreSQL, CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and DuckDB, and to prove it with tests
+that anyone can repeat. Only PostgreSQL has been measured so far. [ROADMAP.md](ROADMAP.md) lists every measurement, what
+counts as a win, and the order of work.
 
 ## Licence
 
