@@ -10,8 +10,12 @@ there? Does every account agree with the journal? Is any healthy page called dam
 A part of the disks (--mounted) is checked by a new virtual machine that mounts them. For the others e2fsck replays the
 journal of the file system and debugfs copies the files out, which is much faster than an emulated processor.
 
-With --lie N the disk also forgets writes that it had confirmed as flushed, going back N flushes. No database can keep
-every transaction then. The question becomes whether it says so.
+With --lie N the disk also forgets writes that it had confirmed as flushed, going back N flushes. Alone no database can
+keep every transaction then, and the question becomes whether it says so.
+
+With --standby the machine also runs a synchronous standby, on a disk that tells the truth. After the cut both servers
+start again from what their disks held at that moment. Two more questions follow: has the standby every confirmed
+transaction, and does it have the same content as the primary after some more work?
 """
 import argparse, bisect, json, mmap, os, random, re, shutil, socket, struct, subprocess, sys, threading, time
 from collections import Counter
@@ -52,6 +56,8 @@ SELECT 'R index ' || count(*) FROM (SELECT bt_index_check(indexrelid, true) FROM
 SELECT 'R pages ' || sum(pg_prewarm(c.oid, 'buffer', f)) FROM pg_class c, unnest('{main,vm}'::text[]) f
  WHERE c.relkind IN ('r', 'i', 't', 'm', 'S') AND c.relpersistence = 'p' AND pg_relation_size(c.oid, f) > 0;
 """
+CONTENT = """SELECT (SELECT sum(hashtextextended(t::text, 0)) FROM account t), (SELECT sum(hashtextextended(t::text, 0)) FROM journal t)"""
+AFTER = """SET synchronous_commit = local; CREATE TABLE after_cut AS SELECT g, repeat('a', 500) AS pad FROM generate_series(1, 4000) g; CHECKPOINT"""
 
 
 def need(sock, n):
@@ -66,12 +72,15 @@ def need(sock, n):
 
 
 class Disk:
-    """Speaks the NBD protocol. Keeps (offset, data) for a write, None for a flush and (client, n) of a confirmed transaction."""
+    """Speaks the NBD protocol. Keeps (offset, data) for a write, None for a flush and (client, n) of a confirmed transaction.
+    The writes of the standby and the confirmed transactions remember how long the first list was at that moment."""
 
-    def __init__(self, image, path):
-        with open(image, "rb") as f:
-            self.now = mmap.mmap(f.fileno(), SIZE, access=mmap.ACCESS_COPY)
-        self.log, self.confirmed, self.lock = [], [], threading.Lock()
+    def __init__(self, images, path):
+        self.now = {}
+        for name, image in images.items():
+            with open(image, "rb") as f:
+                self.now[name] = mmap.mmap(f.fileno(), SIZE, access=mmap.ACCESS_COPY)
+        self.log, self.standby, self.confirmed, self.lock = [], [], [], threading.Lock()
         self.listener = socket.socket(socket.AF_UNIX)
         self.listener.bind(str(path))
         self.listener.listen(4)
@@ -88,13 +97,16 @@ class Disk:
                 _, _, kind, handle, offset, length = struct.unpack(">IHHQQI", need(s, 28))
                 answer = struct.pack(">IIQ", 0x67446698, 0, handle)
                 if kind == 0:
-                    answer += self.now[offset:offset + length] if name == b"disk" else bytes(length)
+                    answer += self.now[name][offset:offset + length] if name in self.now else bytes(length)
                 elif kind == 1:
                     data = need(s, length)
                     with self.lock:
+                        if name in self.now:
+                            self.now[name][offset:offset + length] = data
                         if name == b"disk":
-                            self.now[offset:offset + length] = data
                             self.log.append((offset, data))
+                        elif name == b"standby":
+                            self.standby.append((len(self.log), offset, data))
                         else:
                             self.confirmed.append((len(self.log), *struct.unpack("<II", data[:8])))
                 elif kind == 3 and name == b"disk":
@@ -115,7 +127,7 @@ class Disk:
             reply = lambda kind, body=b"": s.sendall(struct.pack(">QIII", 0x3E889045565A9, option, kind, len(body)) + body)
             if option in (6, 7):
                 name = data[4:4 + struct.unpack(">I", data[:4])[0]]
-                reply(3, struct.pack(">HQH", 0, SIZE if name == b"disk" else 1 << 20, 1 | 4))
+                reply(3, struct.pack(">HQH", 0, SIZE if name in self.now else 1 << 20, 1 | 4))
                 reply(1)
                 if option == 7:
                     return name
@@ -166,15 +178,26 @@ def prepare(a):
     cluster.parent.mkdir()
     more = {**env, **dict(kv.split("=", 1) for kv in [a.env] if kv)}
     call(engine / "initdb", "-D", cluster, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--no-locale", "--no-sync", *a.initdb.split(), env=more)
-    server = subprocess.Popen([engine / "postgres", "-D", cluster, "-c", "listen_addresses=", "-k", data, *a.options.split()], env=more, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    server = subprocess.Popen([engine / "postgres", "-D", cluster, "-c", "listen_addresses=", "-c", "max_connections=20", "-k", data, *a.options.split()], env=more, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     psql = [f"{a.client}/psql", "-Xq", "-h", str(data), "-U", "postgres", "-d", "postgres"]
     for _ in range(200):
         if subprocess.run(psql + ["-c", "SELECT 1"], capture_output=True, env=env).returncode == 0:
             break
         time.sleep(0.05)
     subprocess.run(psql, input=SETUP, text=True, check=True, capture_output=True, env=env)
+    if a.sql:
+        subprocess.run(psql, input=a.sql, text=True, check=True, capture_output=True, env=env)
     server.send_signal(2)
     server.wait(60)
+    if a.standby:
+        shutil.copytree(cluster, data / "standby/pg")
+        (data / "standby/pg").chmod(0o700)
+        (data / "standby/pg/standby.signal").touch()
+        with open(data / "standby/pg/postgresql.conf", "a") as f:
+            f.write("primary_conninfo = 'host=/tmp port=5432 user=postgres'\n")
+        with open(cluster / "postgresql.conf", "a") as f:
+            f.write("synchronous_standby_names = '*'\n" + (f"{a.peer} = 'host=/tmp port=5433 user=postgres dbname=postgres'\n" if a.peer else ""))
+        call("mke2fs", "-q", "-t", "ext4", "-d", data / "standby", data / "base-standby", f"{SIZE >> 20}M", env=env)
     call("mke2fs", "-q", "-t", "ext4", "-d", cluster.parent, data / "base", f"{SIZE >> 20}M", env=env)
 
 
@@ -193,7 +216,7 @@ def look(a, images):
 
 
 def answers(lines):
-    r = {"clients": {}, "alarms": [x[2:260] for x in lines if x.startswith("A ")], "errors": [x[2:260] for x in lines if x.startswith("E ") and not re.search("function (pg_prewarm|bt_index_check).*does not exist", x)]}
+    r = {"clients": {}, "standby": {int(x.split()[1]): int(x.split()[2]) for x in lines if x.startswith("S ")}, "alarms": [x[2:260] for x in lines if x.startswith("A ")], "errors": [x[2:260] for x in lines if x.startswith("E ") and not re.search("function (pg_prewarm|bt_index_check).*does not exist", x)]}
     for x in lines:
         f = x.split()
         if x.startswith("R client "):
@@ -207,47 +230,94 @@ def answers(lines):
     return r
 
 
-def open_here(a, image):
+def open_here(a, image, standby=None):
     """Does without a machine what a machine does after the power is back: file system, server, questions."""
-    place, engine = image.with_suffix(".files"), Path(a.engine)
-    place.mkdir()
     env = {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C", **dict(kv.split("=", 1) for kv in [a.env] if kv)}
-    lines = [f"R fsck {subprocess.run(['e2fsck', '-fy', image], capture_output=True, env=env).returncode}"]
-    subprocess.run(["debugfs", "-R", f"rdump /pg {place}", image], capture_output=True, env=env)
-    options = f"{OPTIONS}{a.options} -c autovacuum=off".replace("-k /tmp", f"-k {place}").split()
+    place = {image: image.with_suffix(".files"), standby: standby and standby.with_suffix(".files")}
+    servers = {}
+
+    def unpack(disk):
+        place[disk].mkdir()
+        code = subprocess.run(["e2fsck", "-fy", disk], capture_output=True, env=env).returncode
+        subprocess.run(["debugfs", "-R", f"rdump /pg {place[disk]}", disk], capture_output=True, env=env)
+        disk.unlink()
+        return code
+
+    def start(disk, *more):
+        options = f"{OPTIONS}{a.options} -c autovacuum=off".replace("-k /tmp", f"-k {place[disk]}").split()
+        with open(place[disk] / "log", "wb") as log:
+            servers[disk] = subprocess.Popen([Path(a.engine) / "postgres", "-D", place[disk] / "pg", *options, *more], env=env, stdout=log, stderr=log)
+
+    def ask(disk, *what, limit=30):
+        return subprocess.run(["timeout", str(limit), f"{a.client}/psql", "-XAtq", "-h", place[disk], "-p", "5432" if disk == image else "5433", "-U", "postgres", "-d", "postgres", *what],
+                              capture_output=True, text=True, errors="replace", env=env)
+
+    said = lambda disk: (place[disk] / "log").read_text(errors="replace")
+    if standby:
+        with ThreadPoolExecutor(2) as two:
+            codes = list(two.map(unpack, (image, standby)))
+        start(standby, "-p", "5433", "-c", f"primary_conninfo=host={place[image]} port=5432 user=postgres")
+    else:
+        codes = [unpack(image)]
+    lines = [f"R fsck {codes[0]}"]
     began = time.time()
-    with open(place / "log", "wb") as log:
-        server = subprocess.Popen([engine / "postgres", "-D", place / "pg", *options], env=env, stdout=log, stderr=log)
-    said = lambda: (place / "log").read_text(errors="replace")
-    while server.poll() is None and "ready to accept connections" not in said() and time.time() - began < 60:
+    start(image, *(["-c", f"{a.peer}=host={place[standby]} port=5433 user=postgres dbname=postgres"] if standby and a.peer else []))
+    while servers[image].poll() is None and "ready to accept connections" not in said(image) and time.time() - began < 60:
         time.sleep(0.02)
-    if server.poll() is None and "ready to accept connections" in said():
+    if servers[image].poll() is None and "ready to accept connections" in said(image):
         lines += ["R at_mounted 0", f"R at_ready {int((time.time() - began) * 1000)}"]
-        out = subprocess.run(["timeout", "30", f"{a.client}/psql", "-XAtq", "-h", place, "-U", "postgres", "-d", "postgres", "-f", f"{a.data}/root/check.sql"],
-                             capture_output=True, text=True, errors="replace", env=env)
+        out = ask(image, "-f", f"{a.data}/root/check.sql")
         lines += out.stdout.splitlines() + ["E " + re.sub("^.*?(ERROR|FATAL|error)", r"\1", x) for x in out.stderr.splitlines() if re.search("ERROR|FATAL|error", x)]
         lines += ["E no answer within 30 seconds"] if out.returncode == 124 else []
-        lines += ["A " + x for x in said().splitlines() if re.search(ALARM, x)] + ["R done"]
+        if standby:
+            until = time.time() + 20
+            while (has := ask(standby, "-c", "SELECT 'S ' || client || ' ' || max(n) FROM journal GROUP BY client")).returncode and time.time() < until:
+                time.sleep(0.1)
+            lines += has.stdout.splitlines()
+            ask(image, "-c", AFTER)
+            until = time.time() + 10
+            while (follows := ask(standby, "-c", "SELECT count(*) FROM after_cut").stdout.strip() == "4000") is False and time.time() < until:
+                time.sleep(0.2)
+            here, there = (ask(x, "-c", CONTENT).stdout.strip() for x in (image, standby))
+            lines += [f"R follows {int(follows)}", f"R same {int(bool(here) and here == there)}"]
+        lines += ["A " + x for x in said(image).splitlines() if re.search(ALARM, x)] + ["R done"]
     else:
-        lines += ["R no start"] + said().splitlines()[-5:]
-    if server.poll() is None:
-        server.send_signal(3)
-        try:
-            server.wait(10)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.wait()
-    shutil.rmtree(place, ignore_errors=True)
-    image.unlink()
+        lines += ["R no start"] + said(image).splitlines()[-5:]
+    for server in servers.values():
+        if server.poll() is None:
+            server.send_signal(3)
+            try:
+                server.wait(10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+    if a.keep and (r := answers(lines)) and judge(r, a.expect.get(image, {})) not in ("right", "right, with an alarm"):
+        for disk, name in ((image, "primary"), (standby, "standby")):
+            if disk:
+                shutil.copy(place[disk] / "log", Path(a.work) / f"{image.parent.name}-{image.name}-{name}.log")
+    for disk in servers:
+        shutil.rmtree(place[disk], ignore_errors=True)
     return answers(lines)
+
+
+def judge(r, confirmed):
+    """Adds to the answers what they mean, and returns the outcome in words."""
+    r["lost"] = sum(max(0, n - r["clients"].get(c, (0, 0))[0]) for c, n in confirmed.items()) if r["finished"] else None
+    r["holes"] = sum(top - count for top, count in r["clients"].values())
+    if "follows" in r:
+        r["lost_on_standby"] = sum(max(0, n - r["standby"].get(c, 0)) for c, n in confirmed.items())
+        r["standby_after"] = "same" if r["follows"] and r["same"] else "different" if r["follows"] else "stopped"
+    wrong = r["finished"] and not r["errors"] and bool(r["lost"] or r["holes"] or r.get("balance") or r.get("accounts_off"))
+    return ("silently wrong" if wrong and not r["alarms"] else "wrong, but reported" if wrong else "right, with an alarm" if r["alarms"] and r["finished"] and not r["errors"]
+            else "right" if r["finished"] and not r["errors"] else "error")
 
 
 def worker(a, w):
     rnd, home = random.Random(a.seed * 1000 + w), Path(a.data) / f"w{w}"
     home.mkdir()
-    disk = Disk(Path(a.data) / "base", home / "nbd")
+    disk = Disk({b"disk": Path(a.data) / "base", **({b"standby": Path(a.data) / "base-standby"} if a.standby else {})}, home / "nbd")
     begun = time.time()
-    vm = machine(a, "record", [f"file=nbd:unix:{home}/nbd:exportname={x},cache=writeback" for x in ("disk", "ack")], "2")
+    vm = machine(a, "record", [f"file=nbd:unix:{home}/nbd:exportname={x},cache=writeback" for x in ("disk", "ack", "standby")[:3 if a.standby else 2]], "2")
     timer = threading.Timer(100, vm.kill)
     timer.start()
     said = []
@@ -266,10 +336,11 @@ def worker(a, w):
     log, flushes = disk.log, [i for i, x in enumerate(disk.log) if x is None]
     if not disk.confirmed:
         return {"problem": "no transaction was confirmed"}
-    durable, done = home / "durable", 0
+    durable, done, peer, peer_done = home / "durable", 0, home / "peer", 0
     shutil.copy(Path(a.data) / "base", durable)
-    cuts = []
-    with open(durable, "r+b") as f:
+    shutil.copy(Path(a.data) / ("base-standby" if a.standby else "base"), peer)
+    cuts, every, a.expect, room = [], max(1, a.cuts // max(1, a.mounted)), {}, threading.Semaphore(6)
+    with open(durable, "r+b") as f, open(peer, "r+b") as f2, ThreadPoolExecutor(4) as pool:
         for at in sorted(rnd.randrange(first, len(log)) for _ in range(a.cuts)):
             real = bisect.bisect_right(flushes, at) - 1 - a.lie
             last = max(done, flushes[max(real, 0)])
@@ -295,24 +366,28 @@ def worker(a, w):
                 if position <= at:
                     confirmed[client] = n
             cut = {"at": at, "writes_not_flushed": len(loose), "lost_share": lose, "torn_at": grain or None, "confirmed": confirmed}
-            cuts.append((cut, image))
-        with ThreadPoolExecutor(4) as pool:
-            every = max(1, len(cuts) // max(1, a.mounted))
-            mounted = [x for x in cuts[::every]][:a.mounted]
-            rest = [x for x in cuts if x not in mounted]
-            machines = [pool.submit(look, a, [image for _, image in mounted])] if mounted else []
-            here = list(pool.map(lambda x: open_here(a, x[1]), rest))
-            found = machines[0].result() if mounted else []
-        shutil.rmtree(home)
+            a.expect[image], other, answer = confirmed, None, None
+            if a.standby:
+                while peer_done < len(disk.standby) and disk.standby[peer_done][0] <= at:
+                    f2.seek(disk.standby[peer_done][1])
+                    f2.write(disk.standby[peer_done][2])
+                    peer_done += 1
+                f2.flush()
+                other = home / f"cut{len(cuts)}s"
+                subprocess.run(["cp", "--sparse=always", peer, other], check=True)
+            if len(cuts) % every or len(cuts) // every >= a.mounted:
+                room.acquire()
+                answer = pool.submit(open_here, a, image, other)
+                answer.add_done_callback(lambda _: room.release())
+            cuts.append((cut, image, answer))
+        mounted = [image for _, image, answer in cuts if not answer]
+        found = dict(zip(mounted, look(a, mounted))) if mounted else {}
         result = []
-        for cut, r in [({**c, "checked_by": by}, r) for part, rs, by in ((mounted, found, "kernel"), (rest, here, "e2fsck")) for (c, _), r in zip(part, rs)]:
-            r = cut | r
-            r["lost"] = sum(max(0, n - r["clients"].get(c, (0, 0))[0]) for c, n in cut["confirmed"].items()) if r["finished"] else None
-            r["holes"] = sum(top - count for top, count in r["clients"].values())
-            wrong = r["finished"] and not r["errors"] and bool(r["lost"] or r["holes"] or r.get("balance") or r.get("accounts_off"))
-            r["outcome"] = ("silently wrong" if wrong and not r["alarms"] else "wrong, but reported" if wrong else "right, with an alarm" if r["alarms"] and r["finished"] and not r["errors"]
-                            else "right" if r["finished"] and not r["errors"] else "error")
+        for cut, image, answer in cuts:
+            r = cut | {"checked_by": "e2fsck" if answer else "kernel"} | (answer.result() if answer else found[image])
+            r["outcome"] = judge(r, cut["confirmed"])
             result.append(r)
+    shutil.rmtree(home)
     return {"boot_seconds": round(boot, 1), "events": len(log), "flushes": len(flushes), "confirmed": len(disk.confirmed), "cuts": result}
 
 
@@ -333,8 +408,13 @@ def main():
     ap.add_argument("--cuts", type=int, default=40, help="for each machine")
     ap.add_argument("--mounted", type=int, default=2, help="cuts of each machine that a new virtual machine checks")
     ap.add_argument("--lie", type=int, default=0)
+    ap.add_argument("--standby", action="store_true", help="run a synchronous standby in the same machine, on a second disk")
+    ap.add_argument("--peer", default="", help="setting of the primary that takes the address of the standby")
+    ap.add_argument("--sql", default="", help="more SQL for the new cluster")
+    ap.add_argument("--keep", action="store_true", help="keep the server logs of cuts that went wrong")
     ap.add_argument("--seed", type=int, default=20261226)
     a = ap.parse_args()
+    a.mounted = 0 if a.standby else a.mounted
     t = time.time()
     prepare(a)
     ready = time.time() - t
@@ -343,12 +423,13 @@ def main():
     cuts = [c for r in runs for c in r.get("cuts", [])]
     out = {"engine": a.name, "recovery_ms_median": sorted(c["recovery_ms"] for c in cuts)[len(cuts) // 2] if cuts else None, "kernel": ".".join(os.uname().release.split(".")[:2]), "lie": a.lie, "seed": a.seed, "outcomes": Counter(c["outcome"] for c in cuts), "cuts": len(cuts),
            "confirmed_at_the_cuts": sum(sum(c["confirmed"].values()) for c in cuts), "lost": sum(c["lost"] or 0 for c in cuts), "holes": sum(c["holes"] for c in cuts),
+           **({"lost_on_standby": sum(c.get("lost_on_standby", 0) for c in cuts), "standby_after": Counter(c.get("standby_after", "not asked") for c in cuts)} if a.standby else {}),
            "alarms": sum(len(c["alarms"]) for c in cuts), "checked_by": Counter(c["checked_by"] for c in cuts), "seconds": {"prepare": round(ready, 1), "all": round(time.time() - t, 1)}, "machines": runs}
-    brief = lambda c: {k: v for k, v in c.items() if v not in ([], None) and not k.startswith("at_")}
+    brief = lambda c: {k: v for k, v in c.items() if v not in ([], {}, None) and not k.startswith("at_")}
     text = json.dumps({**out, "machines": [{**r, "cuts": "CUTS"} for r in runs]}, indent=1)
     for r in runs:
         text = text.replace('"CUTS"', "[\n" + ",\n".join(json.dumps(brief(c)) for c in r.get("cuts", [])) + "]", 1)
-    (Path(a.work) / f"powercut-{a.name}{'-lie' if a.lie else ''}.json").write_text(text)
+    (Path(a.work) / f"powercut-{a.name}{'-lie' if a.lie else ''}{'-standby' if a.standby else ''}.json").write_text(text)
     print({k: v for k, v in out.items() if k != "machines"})
     for r in runs:
         print({k: v for k, v in r.items() if k != "cuts"})
