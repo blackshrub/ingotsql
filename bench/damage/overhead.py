@@ -9,6 +9,9 @@ memory until it stops, and that alone changes its speed by a few percent. With o
 Next to the speed it counts the CPU time each server uses for one transaction, which depends less on what else runs. Linux
 counts it for the control group of the server. Adding up the processes in /proc missed some that had just ended.
 
+Every engine writes the same number of transactions. With a fixed time the faster one changed more pages, and the scan that
+comes next had more to do in that engine. The first one to finish leaves the disk to the others, which helps the slower ones.
+
 With --earlier it compares older builds of ours with this one, all with the map. That shows what the patches since then have
 changed.
 
@@ -49,7 +52,8 @@ def main():
     ap.add_argument("--client", required=True)
     ap.add_argument("--scale", type=int, default=30)
     ap.add_argument("--rounds", type=int, default=20)
-    ap.add_argument("--seconds", type=int, default=2, help="how long pgbench reads, and then writes, in a round")
+    ap.add_argument("--seconds", type=int, default=2, help="how long pgbench reads in a round")
+    ap.add_argument("--writes", type=int, default=60000, help="how many write transactions follow, the same number for every engine")
     a = ap.parse_args()
     earlier = dict(e.split("=", 1) for e in a.earlier)
     builds = {**earlier, "map_on": a.ours} if earlier else {"postgresql": a.vanilla, "map_off": a.ours, "map_on": a.ours}
@@ -81,7 +85,7 @@ def main():
 
     def slice_of(s, kind, *args):
         before = cpu(s)
-        out = bench(s, "-n", "-c", "4", "-j", "2", "-M", "prepared", "-T", str(a.seconds), *args)
+        out = bench(s, "-n", "-c", "4", "-j", "2", "-M", "prepared", *args)
         used, done = cpu(s) - before, int(re.search(r"actually processed: (\d+)", out)[1])
         return {f"{kind}_us": 1e6 / float(re.search(r"tps = ([\d.]+)", out)[1]), f"{kind}_cpu_us": used / done * 1e6}
 
@@ -108,8 +112,8 @@ def main():
                         got[n].setdefault(k, []).append(v)
             for _ in range(a.rounds):
                 list(pool.map(prepare, builds))
-                everywhere(lambda s: slice_of(s, "read", "-S"))
-                everywhere(lambda s: slice_of(s, "write", "-N"))
+                everywhere(lambda s: slice_of(s, "read", "-S", "-T", str(a.seconds)))
+                everywhere(lambda s: slice_of(s, "write", "-N", "-t", str(a.writes // 4)))
                 everywhere(lambda s: {"scan_ms": ms(s, SCAN)})
                 everywhere(lambda s: {"load_and_index_700k_rows_ms": ms(s, LOAD)})
                 everywhere(lambda s: {"create_300_tables_ms": ms(s, MANY)})
@@ -118,7 +122,7 @@ def main():
     finally:
         for s in servers.values():
             s.stop()
-    out = {"scale": a.scale, "rounds": a.rounds, "raw": got, "cost_percent": {}}
+    out = {"scale": a.scale, "rounds": a.rounds, "writes": a.writes, "raw": got, "cost_percent": {}}
 
     def cost(k, base, other):
         ratio = [(o / b - 1) * 100 for b, o in zip(got[base][k], got[other][k])]

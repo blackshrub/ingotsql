@@ -20,7 +20,7 @@ if [ -n "${TRY:-}" ]; then
   memory=3 parts=1 cores=4
   pools="--rounds 1 --rows 10000 --connections 64,1000 --rows-warm-up 1 --rows-seconds 2"
   sizes="--rounds 1 --warehouses 2 --threads 16 --load-threads 8 --warm-up 5 --seconds 10 --rows 100000 --connections 16,1000 --rows-warm-up 1 --rows-seconds 3"
-  cost="--scale 2 --rounds 2 --seconds 1"
+  cost="--scale 2 --rounds 2 --seconds 1 --writes 4000"
 else
   memory=32 parts=100 cores=8
   pools="--rounds 3 --rows 1000000 --connections 256,10000 --rows-warm-up 5 --rows-seconds 10"
