@@ -24,7 +24,7 @@ Read on 2026-12-26 in their own documents. It decides how we have to test.
 
 - CockroachDB's documentation says that [one node](https://docs.cockroachlabs.com/docs/stable/cockroach-start-single-node)
   is not meant for performance tests. A win on one server proves little there, so T3 and T4 count. Its
-  [licence](https://github.com/cockroachdb/cockroach/blob/master/LICENSE) asks for everything that is needed to repeat a
+  [license](https://github.com/cockroachdb/cockroach/blob/master/LICENSE) asks for everything that is needed to repeat a
   published test, and we publish that anyway.
 - The highest isolation level of TiDB is
   [snapshot isolation](https://docs.pingcap.com/tidb/stable/transaction-isolation-levels/). YugabyteDB can
@@ -120,6 +120,17 @@ lost.
 7. **Many servers** (T3, T4). Tables spread over servers, with transactions across them.
 
 Security (S1 to S4) and compatibility (P1 to P3) are part of every step.
+
+## One edition
+
+Everything is in this repository, under Apache-2.0. We sell no edition with more in it. Features that other databases keep
+for paying customers go on the list of this one:
+
+1. Encryption on disk. Not built yet. S1 measures it.
+2. An audit log. Not built yet. S2 measures it.
+3. Limits for each user. Not built yet.
+
+Connections and files that a quantum computer cannot open are planned too. Not started.
 
 ## What nobody can win
 
