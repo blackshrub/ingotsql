@@ -82,11 +82,11 @@ to ask it. Over all cuts 11% of the confirmed transactions were gone. IngotSQL: 
 case the disk had forgotten the first start, the data looked like an old copy, and IngotSQL asked for a decision ([raw
 data](evidence/claims.md#a-disk-that-forgets-what-it-confirmed)).
 
-This was with four of our seven patches. All seven gave the same in 400 more cuts
-([first](evidence/2026-12-27-seven-patches-forgetful-disk-1.json),
-[second](evidence/2026-12-27-seven-patches-forgetful-disk-2.json),
-[third](evidence/2026-12-27-seven-patches-forgetful-disk-3.json),
-[fourth](evidence/2026-12-27-seven-patches-forgetful-disk-4.json) run).
+This was with four of our eight patches. With all eight, 400 more cuts came back right, all of them
+([first](evidence/2026-12-27-eight-patches-forgetful-disk-1.json),
+[second](evidence/2026-12-27-eight-patches-forgetful-disk-2.json),
+[third](evidence/2026-12-27-eight-patches-forgetful-disk-3.json),
+[fourth](evidence/2026-12-27-eight-patches-forgetful-disk-4.json) run).
 
 <p>
 <picture>
@@ -98,7 +98,8 @@ This was with four of our seven patches. All seven gave the same in 400 more cut
 </p>
 
 Here nobody had a standby, and IngotSQL answered all 600 with an error ([raw
-data](evidence/2026-12-27-damaged-files-eight-databases.json)). Three more databases gave no wrong answer. PostgreSQL has 196 here, not 300, because 104 of these blocks held nothing that an answer needs.
+data](evidence/2026-12-27-damaged-files-eight-databases.json)). Three more databases gave no wrong answer.
+104 of these blocks held nothing that PostgreSQL's answers need.
 
 More tests:
 
@@ -108,6 +109,8 @@ More tests:
 - In 22 staged failures of a standby with damaged pages IngotSQL did the right thing [every
   time](evidence/2026-12-27-seven-patches-damaged-standby.json), PostgreSQL [3
   times](evidence/2026-12-27-damaged-standby-postgresql.json).
+- Somebody who records a connection today cannot open it with a quantum computer later. PostgreSQL 19 has this switched off
+  ([three tests](evidence/claims.md#connections-that-somebody-records-today)). It needs OpenSSL 3.5.
 
 ## How it works
 
