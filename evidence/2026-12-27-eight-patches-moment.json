@@ -1,38 +1,78 @@
 {
- "as it is": {
-  "comparisons": 100,
-  "equal": 100,
-  "comparisons_with_waiting_clients": 0,
-  "seconds": 81.8,
+ "comparisons": 100,
+ "equal": 100,
+ "looked_for_waiting_clients": 9751,
+ "saw_waiting_clients": 0,
+ "saw_the_planted_wait": true,
+ "seconds": 53.3,
+ "clients": 32,
+ "transactions_committed": 125130,
+ "clients_with_an_error": 0,
+ "queries_cancelled_on_the_new_server": 0,
+ "wrong": [],
+ "passed": true,
+ "with_three_processors": {
+  "comparisons": 60,
+  "equal": 60,
+  "looked_for_waiting_clients": 6862,
+  "saw_waiting_clients": 0,
+  "saw_the_planted_wait": true,
+  "seconds": 62.5,
   "clients": 32,
-  "transactions_committed": 462152,
-  "clients_without_an_error": true,
+  "transactions_committed": 72515,
+  "clients_with_an_error": 0,
   "queries_cancelled_on_the_new_server": 0,
   "wrong": [],
   "passed": true
  },
- "planted fault: the list of running transactions is left out": {
-  "comparisons": 30,
-  "equal": 0,
-  "comparisons_with_waiting_clients": 0,
-  "seconds": 12.9,
-  "clients": 20,
-  "transactions_committed": 40759,
-  "clients_without_an_error": true,
-  "queries_cancelled_on_the_new_server": 0,
-  "wrong": "30 comparisons said DIFFERENT",
-  "passed": false
- },
- "planted fault: does not wait until the standby has everything": {
-  "comparisons": 30,
-  "equal": 5,
-  "comparisons_with_waiting_clients": 0,
-  "seconds": 13.4,
-  "clients": 20,
-  "transactions_committed": 35943,
-  "clients_without_an_error": true,
-  "queries_cancelled_on_the_new_server": 0,
-  "wrong": "25 comparisons said DIFFERENT",
-  "passed": false
+ "planted_faults": {
+  "the list of running transactions is left out": {
+   "comparisons": 30,
+   "equal": 0,
+   "looked_for_waiting_clients": 2956,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 18.3,
+   "clients": 32,
+   "transactions_committed": 34000,
+   "clients_with_an_error": 0,
+   "queries_cancelled_on_the_new_server": 0,
+   "wrong": [
+    "DIFFERENT: 4 tables with 61153 rows in 1 databases.\n  postgres, first server: 20000 rows, number 38d9bbbcbdea98964aa2d16ff167bae2 in public.account\n  postgres, "
+   ],
+   "passed": false
+  },
+  "the new server is not waited for": {
+   "comparisons": 30,
+   "equal": 0,
+   "looked_for_waiting_clients": 2698,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 17.8,
+   "clients": 32,
+   "transactions_committed": 32025,
+   "clients_with_an_error": 0,
+   "queries_cancelled_on_the_new_server": 0,
+   "wrong": [
+    "DIFFERENT: 4 tables with 49410 rows in 1 databases.\n  postgres, first server: 20000 rows, number df06fc7afafc2225f09da22a67992466 in public.account\n  postgres, "
+   ],
+   "passed": false
+  },
+  "no second session protects the snapshot from the numbers of a VACUUM": {
+   "comparisons": 4,
+   "equal": 3,
+   "looked_for_waiting_clients": 4609,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 62.3,
+   "clients": 32,
+   "transactions_committed": 39046,
+   "clients_with_an_error": 0,
+   "queries_cancelled_on_the_new_server": 0,
+   "wrong": [
+    "ingotsql-switch: waited 60 seconds for the new server to catch up\n"
+   ],
+   "passed": false
+  }
  }
 }

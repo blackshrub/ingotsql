@@ -267,17 +267,17 @@ PostgreSQL 19 no password login works with such a server unless the client switc
 both servers. Our build joins as a standby, both compute one number per table for the same moment, they change places, and
 PostgreSQL follows. Then the same way back. A ninth client writes without waiting for the disk. PostgreSQL keeps its settings
 outside the data directory, as on Debian and Ubuntu. This ran on the shared machine, so the pauses in the file say nothing
-about speed. For row 27 the clients use savepoints, rollbacks and transactions in two phases. Its file also has two faults that
-we planted in the tool, and the test noticed both.
+about speed. For row 27 the clients use savepoints, rollbacks and transactions in two phases. Its file also has three faults that
+we planted in the tool, and the test noticed all of them.
 
 | # | Claim | Result | Raw data |
 | --- | --- | --- | --- |
-| 22 | No confirmed transaction is lost or done twice on the way there and back | 0 of 787,087 lost, 0 twice, total balance right | [switch](2026-12-27-eight-patches-switch.json) |
-| 23 | Both servers have the same content, while people write | equal 4 of 4 times, and one changed row was found | the same file |
-| 24 | The tool refuses where going on would lose data | 5 of 5: another major version, a missing extension, an old server that still runs, one that was killed, one that went on alone | the same file |
+| 22 | No confirmed transaction is lost or done twice on the way there and back | 0 of 756,105 lost, 0 twice, total balance right | [switch](2026-12-27-eight-patches-switch.json) |
+| 23 | Both servers have the same content, while people write | equal 3 of 3 times, and one changed row was found | the same file |
+| 24 | The tool refuses where going on would lose data | 6 of 6: another major version, a missing extension, a role that sees less, an old server that still runs, one that was killed, one that went on alone | the same file |
 | 25 | `pg_upgrade` from PostgreSQL 15.20, 16.16, 17.12 and 18.7 keeps every table as it was | 4 of 4, one number per table | [upgrade](2026-12-27-seven-patches-upgrade.txt) |
 | 26 | It works with the packages that people have: PostgreSQL 19 from apt.postgresql.org on Ubuntu 24.04, there and back, and an upgrade from PostgreSQL 16 | 19 of 19 steps | [packages](2026-12-27-eight-patches-switch-packages.txt) |
-| 27 | Comparing makes nobody wait | equal 100 of 100 times while 32 clients committed 462,152 transactions. No client waited or got an error | [moment](2026-12-27-eight-patches-moment.json) |
+| 27 | Comparing makes nobody wait | equal 100 of 100 times while 32 clients committed 125,130 transactions. The test looked 9,751 times for a client that waits for the tool, and there was none. No client got an error | [moment](2026-12-27-eight-patches-moment.json) |
 
 ## What it costs
 

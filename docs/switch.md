@@ -70,11 +70,8 @@ one, so both count the same ones.
 ingotsql-switch compare "host=db1 user=postgres" "host=db2 user=postgres"
 ```
 
-That needs a superuser on both servers. Another role needs `pg_read_all_data` and `pg_maintain`, and `BYPASSRLS` if tables have
-row level security. Then writers wait until both servers have a snapshot, at most two seconds, and after three tries it gives
-up. Run `GRANT SET ON PARAMETER deadlock_timeout` for this role too. Without it PostgreSQL can end one of your transactions
-with `deadlock detected`, if it uses the tables in another order. A superuser needs these locks too if, for some seconds, there
-is always a transaction with more than 64 savepoints.
+That needs a superuser on both servers, and it never locks a table against writers. While a transaction with more than 64
+savepoints is running, PostgreSQL has no complete list. Then `compare` waits for a better moment, and after a minute it gives up.
 
 Run your own reports against IngotSQL now. It answers queries while it follows.
 
@@ -141,7 +138,7 @@ page, so it takes as long as your disk needs for that. If the old server had che
 ## How this was tested
 
 [switch.py](../bench/switch/switch.py) moves a server there and back while eight clients write, and tries what has to be
-refused: 787,087 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-eight-patches-switch.json)).
+refused: 756,105 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-eight-patches-switch.json)).
 [moment.py](../bench/switch/moment.py) compares both servers 100 times while 32 clients write. The numbers were equal every
 time, and no client waited ([raw data](../evidence/2026-12-27-eight-patches-moment.json)).
 [package.sh](../bench/switch/package.sh) does the same on an empty Ubuntu 24.04 machine, with PostgreSQL 19 from

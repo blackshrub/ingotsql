@@ -26,7 +26,7 @@ INSERT INTO account SELECT g, 1000, repeat('p', 100) FROM generate_series(1, {AC
 CREATE TABLE transfer (client int, n int, a int, b int, at timestamptz DEFAULT now(), note text, PRIMARY KEY (client, n));
 CREATE INDEX ON transfer USING gin (to_tsvector('simple', note)); CREATE INDEX ON transfer USING brin (at);
 CREATE TABLE unimportant (n int, at timestamptz DEFAULT clock_timestamp());
-CREATE ROLE checker LOGIN IN ROLE pg_read_all_data, pg_maintain; GRANT SET ON PARAMETER deadlock_timeout TO checker"""
+CREATE ROLE checker LOGIN IN ROLE pg_read_all_data, pg_maintain"""
 SETUP_SECOND = """CREATE SCHEMA "the tools"; CREATE EXTENSION table_sum SCHEMA "the tools"; CREATE TABLE "two\nlines" AS SELECT 1 a; CREATE UNLOGGED TABLE scratch AS SELECT 1 a;
 CREATE SCHEMA "Year 'one'"; CREATE TABLE "Year 'one'"."a ""b"" c" AS SELECT g, md5(g::text) t FROM generate_series(1, 5000) g"""
 INDEXES = "SELECT count(bt_index_check(c.oid, true)) FROM pg_class c JOIN pg_am m ON m.oid = relam WHERE relkind = 'i' AND amname = 'btree' AND relpersistence = 'p'"
@@ -64,9 +64,6 @@ class Session:
             self.pq.PQclear(r)
 
 
-CROSSED = threading.Event()      # from then on half of the clients use the tables in the other order than the rest
-
-
 class Client(threading.Thread):
     def __init__(self, number, pq, servers, end):
         super().__init__(daemon=True)
@@ -85,7 +82,7 @@ class Client(threading.Thread):
                 a, b = sorted(self.random.sample(range(1, ACCOUNTS + 1), 2))
                 work = [f"UPDATE account SET balance = balance - 1 WHERE id = {a}", f"UPDATE account SET balance = balance + 1 WHERE id = {b}",
                         f"INSERT INTO transfer VALUES ({self.number}, {n}, {a}, {b}, DEFAULT, 'from {a} to {b}')"]
-                session.sql("; ".join(work[2:] + work[:2] if CROSSED.is_set() and self.number % 2 else work))
+                session.sql("; ".join(work))
                 self.confirmed.add(n)
                 n, now = n + 1, time.monotonic()
                 self.pauses.append((now - last, now))
@@ -213,9 +210,8 @@ def main():
     tool("our build joins", new, "join", old.at, new.data, "--port", 5502, "--socket", new.socket, "--", "--no-sync", expect=["table public.scratch in database Books", "follows the old one, on port 5502"])
     if new.sql("SHOW work_mem") != "5MB":
         wrong.append("the settings did not come along")
-    tool("numbers, PostgreSQL writes", new, "compare", *(p.at.replace("user=postgres", "user=checker") for p in (old, new)), expect=["Equal: 5 tables", "elsewhere (foreign tables): public.scratch in"])
-    CROSSED.set()
-    tool("numbers, nobody waits", new, "compare", old.at, new.at, expect=["Equal: 5 tables", "Nobody had to wait"])
+    tool("refuses a role that sees less", new, "compare", *(p.at.replace("user=postgres", "user=checker") for p in (old, new)), code=1, expect="needs a superuser on both servers")
+    tool("numbers, PostgreSQL writes", new, "compare", old.at, new.at, expect=["Equal: 5 tables", "elsewhere (foreign tables): public.scratch in"])
     tool("refuses while PostgreSQL still runs", new, "take-over", new.data, "--wait", 1, code=1, expect="waited 1 seconds for the old server to stop")
     tool("refuses after a kill", new, "take-over", new.data, code=1, expect="did not stop in order", then=lambda: old.stop("immediate"))
     old.start()

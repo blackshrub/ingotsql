@@ -60,7 +60,7 @@ ingotsql-switch take-over /data/ingotsql
 ingotsql-switch follow /var/lib/postgresql/19/main "host=db2 user=postgres"
 ```
 
-In our test eight clients wrote all the while, there and back: 787,087 confirmed transactions, none lost, none done twice
+In our test eight clients wrote all the while, there and back: 756,105 confirmed transactions, none lost, none done twice
 ([raw data](evidence/2026-12-27-eight-patches-switch.json)). At step 3 the old server closes every connection, as in any
 restart, so an application has to connect again and ask whether its last transaction arrived.
 [The guide](docs/switch.md) has every step.
