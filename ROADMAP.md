@@ -133,10 +133,18 @@ We sell no edition with more in it. Features that other databases keep for payin
 Connections that somebody records today stay closed to a quantum computer: [done](evidence/claims.md#connections-that-somebody-records-today)
 with the eighth patch, for servers and clients with OpenSSL 3.5. Backups and receipts for the content of tables come next.
 
-## Switch from Oracle and others
+## Switch from what you have
 
-Compatibility, and a way to run both side by side and compare every answer. Not started. Today only PostgreSQL has a way over:
-[Switch, and go back](README.md#switch-and-go-back).
+Moving is what keeps people with a database, also when they know a better one. So we want the same way for every source: run
+both side by side, prove that both hold the same rows, change places, and keep the old one as the way back.
+
+| You run | Today | Next |
+| --- | --- | --- |
+| PostgreSQL 19 | [Four commands](docs/switch.md#next-to-the-old-server) and one restart, with a way back | Measure the pause on a machine that does nothing else |
+| PostgreSQL 15 to 18 | [`pg_upgrade`](docs/switch.md#from-postgresql-15-to-18) of a copy | The same commands with logical replication: a short pause, and the old server stays the way back |
+| PostgreSQL at a cloud provider | `pg_dump` | The same commands, as far as the provider allows logical replication |
+| Oracle | Nothing | PL/SQL and Oracle's types, then a tool that compares both |
+| SQL Server, MySQL, Db2 | Nothing | Not started |
 
 ## What nobody can win
 

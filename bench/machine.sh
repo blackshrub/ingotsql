@@ -99,7 +99,7 @@ prepare() {
   say "machine.sh prepare ${TRY:+with little data}"
   systemctl stop apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service 2> /dev/null
   { apt-get -q -o DPkg::Lock::Timeout=300 update && apt-get -qy -o DPkg::Lock::Timeout=300 install build-essential bison flex perl pkg-config \
-      libicu-dev libssl-dev libzstd-dev libxml2-dev libreadline-dev zlib1g-dev autoconf automake libtool libaio-dev libnuma1 libncurses6 \
+      libicu-dev libssl-dev liblz4-dev libzstd-dev libxml2-dev libreadline-dev zlib1g-dev autoconf automake libtool libaio-dev libnuma1 libncurses6 \
       git curl ca-certificates bzip2 xz-utils pigz patch python3 procps; } > $R/setup-packages.txt 2>&1 || { tail -n 5 $R/setup-packages.txt; exit 1; }
   # Ubuntu 24.04 has given this library another name, and MySQL asks for the old one.
   local aio=/usr/lib/x86_64-linux-gnu/libaio.so.1

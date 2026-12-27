@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="283" viewBox="0 0 840 283" role="img" aria-labelledby="title about">
+<title id="title">Your application waits once, for one restart</title>
+<desc id="about">Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. 2, compare: both prove that every table is equal. 3, take-over: they change places, and the application waits for one restart. 4, follow: PostgreSQL 19 follows IngotSQL and stays as the way back.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#f0f6fc}.b{font-weight:600}.m{fill:#9198a1}.s,.wrong{fill:#ff6b4a}.right,.page{fill:#8b949e;fill-rule:evenodd}.empty{fill:none;stroke:#7d8590}.on{fill:#0d1117}.stamp{fill:#0d1117;stroke:#f0f6fc;stroke-width:1.5}.old{fill:none;stroke:#7d8590;stroke-width:1.5;stroke-linejoin:round}.thin{fill:none;stroke:#3d444d}.tick{fill:none;stroke:#7d8590}.way{fill:none;stroke:#f0f6fc;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:4}.dot{fill:#f0f6fc;stroke:#f0f6fc;stroke-width:2}.ring{fill:#0d1117;stroke:#f0f6fc;stroke-width:2}</style>
+<text x="0" y="18" font-size="16" class="b">Your application waits once, for one restart</text>
+<text x="0" y="67" font-size="14">Your application</text>
+<text x="0" y="108" font-size="14">PostgreSQL 19</text>
+<text x="0" y="192" font-size="14">IngotSQL</text>
+<text x="186" y="178" font-size="14" class="m">follows</text>
+<text x="716" y="94" font-size="14" class="m">follows</text>
+<path class="way" d="M161 62H512M542 62H839"/>
+<path class="page" d="M165 88H507L512 118H160Z"/>
+<text x="174" y="108.5" font-size="14" class="on">takes changes</text>
+<path class="page" d="M547 172H835L840 202H542Z"/>
+<text x="556" y="192.5" font-size="14" class="on">takes changes</text>
+<path class="way" d="M172 122V187.0H512M165 180.0L172 187.0L179 180.0"/>
+<path class="way" d="M702 168V103.0H839M695 110.0L702 103.0L709 110.0"/>
+<path class="way sign" d="M336 140.0H358M336 150.0H358"/>
+<text x="184" y="141" font-size="16" class="b">1</text>
+<text x="367" y="150.5" font-size="16" class="b">2</text>
+<text x="522.5" y="67.5" font-size="16" class="b">3</text>
+<text x="714" y="159" font-size="16" class="b">4</text>
+<text x="160" y="238" font-size="16" class="b">1  join</text>
+<text x="160" y="260" font-size="14">copies the running</text>
+<text x="160" y="278" font-size="14">server and follows it</text>
+<text x="335" y="238" font-size="16" class="b">2  compare</text>
+<text x="335" y="260" font-size="14">proves that every</text>
+<text x="335" y="278" font-size="14">table is equal</text>
+<text x="515" y="238" font-size="16" class="b">3  take-over</text>
+<text x="515" y="260" font-size="14">changes places after</text>
+<text x="515" y="278" font-size="14">an orderly stop</text>
+<text x="690" y="238" font-size="16" class="b">4  follow</text>
+<text x="690" y="260" font-size="14">keeps the old server</text>
+<text x="690" y="278" font-size="14">as the way back</text>
+</svg>

@@ -154,7 +154,7 @@ What the build needs on Ubuntu 24.04 or Debian 12:
 
 ```sh
 sudo apt-get install build-essential bison flex perl pkg-config patch curl bzip2 \
-  libicu-dev libssl-dev libzstd-dev libxml2-dev libreadline-dev zlib1g-dev
+  libicu-dev libssl-dev liblz4-dev libzstd-dev libxml2-dev libreadline-dev zlib1g-dev
 ```
 
 Then, as a normal user:
