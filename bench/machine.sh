@@ -4,6 +4,7 @@
 #   machine.sh prepare [DISK]   installs and builds everything, 5 minutes. Formats DISK for the first lane. It has to be empty.
 #   machine.sh data             downloads the 100 million rows of ClickBench, 100 GB on the disk
 #   machine.sh transactions     PostgreSQL, IngotSQL and Vitess in turns, 3 hours
+#   machine.sh connections      single rows again, with huge pages for PostgreSQL and IngotSQL, 1 hour
 #   machine.sh analytics        ClickHouse and DuckDB, then PostgreSQL and IngotSQL at the same moment, 4 hours, needs data
 #   machine.sh cost             what the integrity map costs, in memory and on a disk, and what later patches changed, 15 minutes
 # TRY=1 uses little data and ends after a few minutes. It shows that everything works and says nothing about speed.
@@ -188,6 +189,15 @@ transactions() { # first the pools that suit Vitess best on this machine, then e
   server_test transactions --engine postgresql=postgresql:$I/pg19/bin --engine ours=postgresql:$I/ours/bin --engine vitess=vitess:$P/vitess/bin "${o[@]}" $sizes
 }
 
+connections() { # PostgreSQL's documentation advises huge pages for a large shared memory. Without them each of 10,000 processes has page tables of its own
+  local pages=/sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages
+  echo $((memory * 128 + 660)) > $pages      # a quarter of the memory for shared_buffers, and what 10,010 connections need next to it
+  say "$(cat $pages) huge pages"
+  server_test connections --engine postgresql=postgresql:$I/pg19/bin --engine ours=postgresql:$I/ours/bin --engine vitess=vitess:$P/vitess/bin \
+    --option vitess:queryserver-config-pool-size=256 --option vitess:queryserver-config-transaction-cap=600 --tests rows --huge-pages $(cat $pages) $sizes
+  echo 0 > $pages
+}
+
 ask() { # LANE NAME=KIND:PROGRAM
   local lane=$1 name=${2%%=*}
   mkdir -p $R/analytics-$name
@@ -235,4 +245,4 @@ cost() { # at the same moment on the first processor PostgreSQL and ours without
 }
 
 what=${1:-}
-case $what in prepare|data|transactions|analytics|cost) shift; mkdir -p $R; [ $what = prepare ] || settings; $what "$@";; *) sed -n '2,10p' "$0"; exit 1;; esac
+case $what in prepare|data|transactions|connections|analytics|cost) shift; mkdir -p $R; [ $what = prepare ] || settings; $what "$@";; *) sed -n '2,11p' "$0"; exit 1;; esac

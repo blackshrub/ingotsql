@@ -51,7 +51,7 @@ def busy(which):
 
 
 class Server:
-    options = {}
+    options, huge = {}, 0      # huge: bytes of the machine's huge pages that this database uses. Linux does not count them against memory.max
 
     def __init__(self, a, name, path):
         self.a, self.name, self.bin, self.dir, self.procs = a, name, Path(path), Path(a.work) / name, []
@@ -61,7 +61,7 @@ class Server:
         self.dir.mkdir(exist_ok=True)
         self.group = GROUP / name
         self.group.mkdir()
-        (self.group / "memory.max").write_text(str(a.memory << 30))
+        (self.group / "memory.max").write_text(str((a.memory << 30) - self.huge))
         self.given = dict(o.split(":", 1)[1].split("=", 1) for o in a.option if o.split(":", 1)[0] == name)
         self.env = {"PATH": f"{path}:/usr/bin:/bin", "LC_ALL": "C.UTF-8", "HOME": str(self.dir), "TMPDIR": str(self.dir)}
 
@@ -94,7 +94,7 @@ class Server:
     def memory(self):
         """GB that the processes need now, without the files that Linux keeps in memory."""
         m = dict(x.split() for x in (self.group / "memory.stat").read_text().splitlines())
-        return sum(int(m[k]) for k in ("anon", "shmem", "pagetables", "kernel_stack")) / 1e9
+        return (sum(int(m[k]) for k in ("anon", "shmem", "pagetables", "kernel_stack")) + self.huge) / 1e9
 
     def broken(self):
         return [int(x) for x in self.direct(CHECKS).split()]
@@ -116,10 +116,14 @@ class Server:
 class PostgreSQL(Server):
     driver, port, user = "postgres", 5432, "postgres"
 
+    def __init__(self, a, name, path):
+        self.huge = a.huge_pages << 21
+        super().__init__(a, name, path)
+
     def start(self, connections):
         kb = self.a.memory << 20
         self.options = dict(shared_buffers=f"{kb // 4}kB", effective_cache_size=f"{kb // 4 * 3}kB", max_wal_size="32GB", max_connections=connections + 10,
-                            listen_addresses="127.0.0.1", unix_socket_directories="") | self.given
+                            listen_addresses="127.0.0.1", unix_socket_directories="") | (dict(huge_pages="on") if self.huge else {}) | self.given
         new = not (self.dir / "data").exists()
         if new:
             self.call(self.bin / "initdb", "-D", self.dir / "data", "-U", "postgres", "-E", "UTF8", "--locale=C")
@@ -142,7 +146,7 @@ class PostgreSQL(Server):
 
     def about(self):
         return self.sql("SELECT version(); SELECT name || ' = ' || setting FROM pg_settings WHERE name IN "
-                        "('fsync', 'synchronous_commit', 'full_page_writes', 'data_checksums', 'integrity_map', 'default_transaction_isolation')").split("\n")
+                        "('fsync', 'synchronous_commit', 'full_page_writes', 'data_checksums', 'integrity_map', 'default_transaction_isolation', 'huge_pages_status')").split("\n")
 
 
 class Vitess(Server):
@@ -331,7 +335,7 @@ def measure(a):
                     found[db.name]["broken_conditions"] = db.broken()
                     print(db.name, "broken conditions:", found[db.name]["broken_conditions"], flush=True)
                 db.stop()
-                settings = {k: str(v) for k, v in vars(a).items() if k in "server_cpus client_cpus memory warehouses threads rows rounds warm_up seconds rows_warm_up rows_seconds connect_limit".split()}
+                settings = {k: str(v) for k, v in vars(a).items() if k in "server_cpus client_cpus memory huge_pages warehouses threads rows rounds warm_up seconds rows_warm_up rows_seconds connect_limit".split()}
                 (work / "one_server.json").write_text(json.dumps(dict(settings=settings, disk_limit=(GROUP / "io.max").read_text().strip(), engines=found), indent=1))
         report(found)
     finally:
@@ -374,6 +378,7 @@ if __name__ == "__main__":
     p.add_argument("--server-cpus", type=cpus, default=cpus("32-47"))
     p.add_argument("--client-cpus", type=cpus, default=cpus("48-63"))
     p.add_argument("--memory", type=int, default=32, help="GB for the processes and the cached files of one database")
+    p.add_argument("--huge-pages", type=int, default=0, help="pages of 2 MB that the machine has set aside for PostgreSQL. They are a part of --memory")
     p.add_argument("--rounds", type=int, default=3)
     p.add_argument("--warehouses", type=int, default=200)
     p.add_argument("--threads", type=int, default=128, help="connections for tpcc")
