@@ -123,14 +123,19 @@ Security (S1 to S4) and compatibility (P1 to P3) are part of every step.
 
 ## One edition
 
-Everything is in this repository, under Apache-2.0. We sell no edition with more in it. Features that other databases keep
-for paying customers go on the list of this one:
+Everything is in this repository. Our own code is under Apache-2.0, and what comes from PostgreSQL stays under its license.
+We sell no edition with more in it. Features that other databases keep for paying customers go on the list of this one:
 
 1. Encryption on disk. Not built yet. S1 measures it.
 2. An audit log. Not built yet. S2 measures it.
 3. Limits for each user. Not built yet.
 
 Connections and files that a quantum computer cannot open are planned too. Not started.
+
+## Switch from Oracle and others
+
+Compatibility, and a way to run both side by side and compare every answer. Not started. Today only PostgreSQL has a way over:
+[Switch, and go back](README.md#switch-and-go-back).
 
 ## What nobody can win
 

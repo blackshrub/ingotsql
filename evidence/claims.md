@@ -322,7 +322,7 @@ not the ratio of the two columns before it. The interval holds 95%, or it is the
 | WAL on disk, after 100 s | 864 MB | 2,016 MB | +133% | one run |
 | Start after `kill -9` | 14.4 s | 14.3 s | -13% | -29% to -1% in 3 runs |
 | Start after a power cut | 7.3 s | 14.9 s | +103% | +102% to +148% in 3 runs |
-| Start after a power cut, small database without a standby | 169 ms | 533 ms | +215% | +198% to +269% |
+| Start after a power cut, small database without a standby | 173 ms | 546 ms | +216% | +197% to +255% |
 
 Our build starts recovery further back than PostgreSQL, so it has more WAL to replay. The last row comes from the 200 power
 cuts on an honest disk ([ours](2026-12-26-powercut-ours-repeat.json),
