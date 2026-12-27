@@ -177,7 +177,8 @@ queries have to say so. In 1 a sequence must not give a value twice.
 Raw data: [ours](2026-12-27-damaged-standby-ours.json), [ours with internal
 assertions](2026-12-27-damaged-standby-ours-assertions.json), [PostgreSQL](2026-12-27-damaged-standby-postgresql.json). With
 the seventh patch it is 22 of 22 again ([ours](2026-12-27-seven-patches-damaged-standby.json), [with
-assertions](2026-12-27-seven-patches-damaged-standby-assertions.json)). PostgreSQL has no repair, so in 14 of the situations
+assertions](2026-12-27-seven-patches-damaged-standby-assertions.json)), and with the eighth
+([ours](2026-12-27-eight-patches-damaged-standby.json), [with assertions](2026-12-27-eight-patches-damaged-standby-assertions.json)). PostgreSQL has no repair, so in 14 of the situations
 an error is the best that it can do. In 14 of its other 19 the standby stopped. In 3 a query got an error and the page
 stayed damaged. In 1, a sequence, the page was not repaired. In 1, with an old page, the query got wrong rows and no error.
 
