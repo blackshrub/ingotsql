@@ -190,8 +190,9 @@ transactions() { # first the pools that suit Vitess best on this machine, then e
 }
 
 connections() { # PostgreSQL's documentation advises huge pages for a large shared memory. Without them each of 10,000 processes has page tables of its own
-  local pages=/sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages
-  echo $((memory * 128 + 660)) > $pages      # a quarter of the memory for shared_buffers, and what 10,010 connections need next to it
+  local pages=/sys/devices/system/node/node0/hugepages/hugepages-2048kB/nr_hugepages most=${sizes#*--connections }
+  most=${most%% *}
+  echo $((memory * 128 + ${most##*,} / 16 + 35)) > $pages      # a quarter of the memory for shared_buffers, and what the most connections need next to it
   say "$(cat $pages) huge pages"
   server_test connections --engine postgresql=postgresql:$I/pg19/bin --engine ours=postgresql:$I/ours/bin --engine vitess=vitess:$P/vitess/bin \
     --option vitess:queryserver-config-pool-size=256 --option vitess:queryserver-config-transaction-cap=600 --tests rows --huge-pages $(cat $pages) $sizes
