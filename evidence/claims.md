@@ -261,6 +261,21 @@ If all certificates of a server are Ed25519 or ML-DSA, a login cannot be bound t
 does not notice somebody in the middle, as the fourth attack in the file shows. Use `sslmode=verify-full` with them. In
 PostgreSQL 19 no password login works with such a server unless the client switches channel binding off.
 
+### Moving a running server here and back
+
+`switch/ingotsql-switch` moves PostgreSQL 19 to our build while eight clients transfer money. Their connection string names
+both servers. Our build joins as a standby, both compute one number per table for the same moment, they change places, and
+PostgreSQL follows. Then the same way back. A ninth client writes without waiting for the disk. PostgreSQL keeps its settings
+outside the data directory, as on Debian and Ubuntu. This ran on the shared machine, so the pauses in the file say nothing
+about speed.
+
+| # | Claim | Result | Raw data |
+| --- | --- | --- | --- |
+| 22 | No confirmed transaction is lost or done twice on the way there and back | 0 of 460,984 lost, 0 twice, total balance right | [switch](2026-12-27-seven-patches-switch.json) |
+| 23 | Both servers have the same content, while people write | equal 3 of 3 times, and one changed row was found | the same file |
+| 24 | The tool refuses where going on would lose data | 5 of 5: another major version, a missing extension, an old server that still runs, one that was killed, one that went on alone | the same file |
+| 25 | `pg_upgrade` from PostgreSQL 15.20, 16.16, 17.12 and 18.7 keeps every table as it was | 4 of 4, one number per table | [upgrade](2026-12-27-seven-patches-upgrade.txt) |
+
 ## What it costs
 
 Extra time with the map on, compared with the same build with the map off and with PostgreSQL 19.0. All three ran at the

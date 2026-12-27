@@ -116,4 +116,5 @@ on while the server works.
 ## How this was tested
 
 [switch.py](../bench/switch/switch.py) moves a server there and back while eight clients write, and tries what has to be
-refused. [package.sh](../bench/switch/package.sh) does the same with the real packages of Ubuntu 24.04 on an empty machine.
+refused: 460,984 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-seven-patches-switch.json)).
+[package.sh](../bench/switch/package.sh) does the same with the real packages of Ubuntu 24.04 on an empty machine.
