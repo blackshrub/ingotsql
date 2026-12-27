@@ -1,11 +1,11 @@
 #!/bin/sh
 # Runs PostgreSQL's own core, isolation and contrib tests on a build directory, as nobody and without network.
-# Usage: regress.sh BUILDDIR SHORT_TMPDIR
+# Usage: [SLICE=NAME.slice] regress.sh BUILDDIR SHORT_TMPDIR
 set -u
 build=$1
 tmp=$2
 run() {
-  systemd-run --quiet --pipe --wait --collect -p User=nobody -p Group=nogroup -p PrivateNetwork=yes \
+  systemd-run --quiet --pipe --wait --collect ${SLICE:+"--slice=$SLICE"} -p User=nobody -p Group=nogroup -p PrivateNetwork=yes \
     -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes -p ReadWritePaths="$build $tmp" \
     -p CPUQuota=800% -p CPUWeight=20 -p IOWeight=20 -p MemoryMax=16G -p RuntimeMaxSec=600 \
     -p WorkingDirectory="$build" -E TMPDIR="$tmp" -E LC_ALL=C -E HOME="$tmp" "$@"

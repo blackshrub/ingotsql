@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: blackshrub <12421725+blackshrub@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 14:52:28 +0000
-Subject: [PATCH 4/4] Lose nothing when the disk forgets what it confirmed
+Subject: [PATCH 4/5] Lose nothing when the disk forgets what it confirmed
 
 Some disks confirm a flush while the data is still in their cache.  After a power failure the newest writes are gone, and
 PostgreSQL starts from the older state without an error.  Four changes deal with that.

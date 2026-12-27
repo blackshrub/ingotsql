@@ -17,13 +17,14 @@ was asked for by primary key.
 | 5 | After those kills the map still works: 600 zeroed pages | 600 caught, 600 healed | not run | not run | [crash](2026-12-26-crash.json) |
 | 6 | A PostgreSQL 19 data directory opens in our build and goes back, also after a kill, and `pg_upgrade` works with copy, link and swap | 10 starts and 3 upgrades, same content, 0 false alarms | is the other half of the test | not run | [swap](2026-12-26-swap.json) |
 | 7 | Passes the core, isolation and contrib tests of PostgreSQL 19.0 | 600 of 600 | 600 of 600 | not run | [regress](2026-12-26-regress.txt) |
-| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-26-tap-repeat.txt), [PostgreSQL](2026-12-26-tap.txt) |
+| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
 | 9 | A power cut at a random moment loses no confirmed transaction | 400 cuts, 0 lost | 400 cuts, 0 lost | 194 cuts, 0 lost | ours [1](2026-12-26-powercut-ours-1.json) [2](2026-12-26-powercut-ours-2.json), PostgreSQL [1](2026-12-26-powercut-postgresql-1.json) [2](2026-12-26-powercut-postgresql-2.json), [pgrust](2026-12-26-powercut-pgrust.json) |
 | 10 | After a power cut no healthy page is called damaged | 0 of 400 cuts | 6 of 400 cuts | 4 of 194 cuts | the same files |
 
-Row 8 was measured with all four patches. With the default settings 12 checks in 6 of the 58 files of `src/test/recovery`
-fail, and 33 checks did not run because two of those files stop at a failure. All 12 expect that old WAL is removed at once,
-or that a replication slot becomes invalid because its WAL is gone. `crash_recovery_margin` keeps that WAL a minute longer.
+Row 8 was measured with all five patches, and with [four](2026-12-26-tap-repeat.txt) it gave the same. With the default
+settings 12 checks in 6 of the 58 files of `src/test/recovery` fail, and 33 checks did not run because two of those files stop
+at a failure. All 12 expect that old WAL is removed at once, or that a replication slot becomes invalid because its WAL is
+gone. `crash_recovery_margin` keeps that WAL a minute longer.
 
 The other rows show the first measurements. With all four patches they gave the same result again: 600
 damaged pages ([damage](2026-12-26-damage-repeat.json)), 73 kills with 9,707 confirmed transactions
@@ -32,6 +33,17 @@ tests ([regress](2026-12-26-regress-repeat.txt)) and 200 power cuts on an honest
 transactions, 0 lost and no false alarm ([power cut](2026-12-26-powercut-ours-repeat.json)). PostgreSQL lost 0 of 25,622 in
 200 cuts and had no false alarm this time ([power cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was not part of
 the repeat.
+
+The fifth patch changed how the map is kept, so the tests ran again with all five patches on 2026-12-27. 600 damaged pages
+gave no wrong answer ([damage](2026-12-27-damage.json)). 32 kills with 3,843 confirmed transactions lost none
+([crash](2026-12-27-crash.json)). A data directory moved to PostgreSQL 19 and back ([swap](2026-12-27-swap.json)), and to the
+build with four patches and back ([swap](2026-12-27-swap-four-patches.json)). The 600 tests passed
+([regress](2026-12-27-regress.txt)). 200 power cuts on an honest disk lost 0 of 26,381 transactions
+([power cut](2026-12-27-powercut-ours.json)). 400 cuts on a disk that forgets lost 0 of 16,714, and 399 of the 400 starts were
+right ([1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json)
+[4](2026-12-27-forgetful-disk-ours-4.json)). The other one asked for a decision first, for the reason given under "Not proven".
+All 60 staged failures ended as they should ([staged](2026-12-27-staged-failures-ours.json)). One of these tests used to read
+from a server that was still recovering from its archive. It could then blame a server that was right, so it now waits.
 
 The kinds of damage:
 
@@ -122,7 +134,9 @@ cuts with 0 of 17,905 transactions lost ([1](2026-12-26-forgetful-disk-first-ver
 
 ## What it costs
 
-Extra time with the map on, compared with the same build with the map off. Median and 95% interval.
+Extra time with the map on, compared with the same build with the map off. Median and 95% interval. This was
+measured with the first four patches. The fifth keeps parts of the map in memory and gives small tables shared files, to make
+reads, new tables and checkpoints cheaper. How much it saves is not measured yet.
 
 | Situation | Cost | Interval | Raw data |
 | --- | --- | --- | --- |

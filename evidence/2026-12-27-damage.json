@@ -1,0 +1,873 @@
+{
+ "test": "damage",
+ "date": "2026-12-27",
+ "cpu": "Intel(R) Xeon(R) Gold 6138 CPU @ 2.00GHz",
+ "kernel": "6.12",
+ "rows_per_table": 20000,
+ "pages_per_kind": 100,
+ "seed": 20261226,
+ "results": [
+  {
+   "engine": "postgresql-19.0",
+   "timing_s": {
+    "loaded": 8.4,
+    "ready_to_damage": 13.5,
+    "alone": 15.2,
+    "standby_copy": 16.7,
+    "with_standby": 18.2,
+    "alone_again": 20.1
+   },
+   "version": "PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+   "data_checksums": "on",
+   "plan_by_key": "Index Scan using acc_control_pkey on acc_control\n  Index Cond: (id = 10)",
+   "standby": "running",
+   "alone": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 0 of relation \"base/5/16392\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     }
+    },
+    "torn": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 27 of relation \"base/5/16400\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 4 of relation \"base/5/16408\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     }
+    }
+   },
+   "standby_copy": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "torn": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    }
+   },
+   "with_standby": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 0 of relation \"base/5/16392\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     }
+    },
+    "torn": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 27 of relation \"base/5/16400\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 4 of relation \"base/5/16408\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     }
+    }
+   },
+   "alone_again": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 0 of relation \"base/5/16392\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     }
+    },
+    "torn": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 27 of relation \"base/5/16400\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 4 of relation \"base/5/16408\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 7600000,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 12786505,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "wrong": 100,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     },
+     "total": {
+      "wrong": 1,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     },
+     "by_position": {
+      "wrong": 100,
+      "balance_off_without_error": 475000,
+      "first_error": null
+     }
+    }
+   },
+   "pg_checksums_bad_pages": 300,
+   "seconds": 20.3
+  },
+  {
+   "engine": "ours",
+   "timing_s": {
+    "loaded": 10.3,
+    "ready_to_damage": 15.2,
+    "alone": 16.7,
+    "standby_copy": 18.4,
+    "with_standby": 27.7,
+    "alone_again": 30.0
+   },
+   "version": "PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+   "data_checksums": "on",
+   "plan_by_key": "Index Scan using acc_control_pkey on acc_control\n  Index Cond: (id = 10)",
+   "standby": "running",
+   "alone": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 0 of relation \"base/5/16392\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 741 of relation \"base/5/16392\""
+     }
+    },
+    "torn": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 27 of relation \"base/5/16400\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 1022 of relation \"base/5/16400\""
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 4 of relation \"base/5/16408\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 945 of relation \"base/5/16408\""
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 970 of relation \"base/5/16416\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  2 invalid pages among blocks 3..6 of relation \"base/5/16416\"\nDETAIL:  Block 3 held the first invalid page.\nHINT:  See server log for the other 1 invalid block(s)."
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 970 of relation \"base/5/16416\""
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 250 of relation \"base/5/16424\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  2 invalid pages among blocks 3..6 of relation \"base/5/16424\"\nDETAIL:  Block 3 held the first invalid page.\nHINT:  See server log for the other 1 invalid block(s)."
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 250 of relation \"base/5/16424\""
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 807 of relation \"base/5/16432\""
+     },
+     "total": {
+      "error": 1,
+      "balance_off_without_error": 0,
+      "first_error": "error|client|psql:<stdin>:1: ERROR:  invalid page in block 4 of relation \"base/5/16432\""
+     },
+     "by_position": {
+      "error": 100,
+      "balance_off_without_error": 0,
+      "first_error": "error|XX001|invalid page in block 807 of relation \"base/5/16432\""
+     }
+    }
+   },
+   "standby_copy": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "torn": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    }
+   },
+   "with_standby": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "torn": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    }
+   },
+   "alone_again": {
+    "control": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "bitflip": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "torn": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_same_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "misplaced_other_table": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "zeroed": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    },
+    "lost_write": {
+     "by_key": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "total": {
+      "correct": 1,
+      "balance_off_without_error": 0,
+      "first_error": null
+     },
+     "by_position": {
+      "correct": 100,
+      "balance_off_without_error": 0,
+      "first_error": null
+     }
+    }
+   },
+   "pg_checksums_bad_pages": 0,
+   "seconds": 30.2
+  }
+ ]
+}

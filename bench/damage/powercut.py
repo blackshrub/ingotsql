@@ -165,7 +165,7 @@ def edit_control(control, at, new, old=None):
     with open(control, "r+b") as f:
         f.seek(312)
         ours = bytearray(f.read(184))
-        if ours[:4] != bytes.fromhex("31474e49") or old not in (None, ours[at:at + len(new)]):
+        if ours[1:4] != b"GNI" or old not in (None, ours[at:at + len(new)]):
             return
         ours[at:at + len(new)], crc = new, 0xFFFFFFFF
         for byte in ours[8:]:

@@ -1,0 +1,975 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 23:03:04 +0000
+Subject: [PATCH 5/5] Keep the integrity map in memory, and small tables in
+ shared files
+
+Every read used to open or read the map file of its table, and every small table had map files of its own that each
+checkpoint had to sync.  Now 0.8% of shared_buffers holds copies of the parts of the map that were read last, and the first
+blocks of every relation are in files that 1024 relations share.
+
+The layout changed, so the number in pg_control goes up.  A server with the other layout gives the map a new id.
+---
+ src/backend/storage/smgr/integrity.c          | 587 +++++++++++++++---
+ src/backend/storage/smgr/md.c                 |  17 +-
+ src/backend/storage/smgr/smgr.c               |   3 +
+ src/backend/storage/sync/sync.c               |   5 +
+ .../utils/activity/wait_event_names.txt       |   1 +
+ src/include/access/crashmargin.h              |   7 +-
+ src/include/storage/integrity.h               |   7 +-
+ src/include/storage/lwlocklist.h              |   1 +
+ src/include/storage/sync.h                    |   1 +
+ 9 files changed, 551 insertions(+), 78 deletions(-)
+
+diff --git a/src/backend/storage/smgr/integrity.c b/src/backend/storage/smgr/integrity.c
+index 2a58804..04f4941 100644
+--- a/src/backend/storage/smgr/integrity.c
++++ b/src/backend/storage/smgr/integrity.c
+@@ -10,12 +10,22 @@
+  * files it keeps a fingerprint of every page as it was last written, and each
+  * read from disk is compared with it.
+  *
+- * Layout: pg_integrity/<tablespace>/<database>/<relfilenumber>[_fork][.segment]
+- * with one 8 byte entry per block, so 1 MB for each 1 GB segment.  An entry is
+- * the fingerprint plus a check over the entry, its place and the id of the map.
+- * An entry that fails its own check counts as "not known", as does a missing
+- * entry or file.  Then only the checksum is verified, as without the map, so a
+- * damaged map does not make healthy data unreadable.
++ * Layout: one 8 byte entry per block.  The first blocks of each fork are in
++ * pg_integrity/<tablespace>/<database>/small.<n>, a file of up to 1 MB that
++ * 1024 consecutive relfilenumbers share.  Small relations therefore cost no file
++ * and no fsync of their own.  All other entries are in
++ * pg_integrity/<tablespace>/<database>/<relfilenumber>[_fork][.segment], at the
++ * place that belongs to the block, so 1 MB for each 1 GB segment.
++ *
++ * An entry is the fingerprint plus a check over the entry, its place and the id
++ * of the map.  An entry that fails its own check counts as "not known", as does a
++ * missing entry or file.  Then only the checksum is verified, as without the map,
++ * so a damaged map does not make healthy data unreadable.
++ *
++ * Shared memory holds copies of the 4 kB chunks of these files that were read
++ * last.  Most reads of a page find its entry there.  Every change goes to the
++ * file first and then to the copy.  A chunk is read from the file while its set
++ * is locked, so it either contains the change or gets it right afterwards.
+  *
+  * Crash safety: md.c writes the entry right after the page and syncs both for
+  * the same checkpoint.  A page that was written after the redo point has a full
+@@ -50,8 +60,10 @@
+ #include "storage/bufmgr.h"
+ #include "storage/copydir.h"
+ #include "storage/integrity.h"
++#include "storage/lwlock.h"
+ #include "storage/shmem.h"
+ #include "storage/subsystems.h"
++#include "storage/sync.h"
+ #include "utils/wait_event.h"
+ 
+ typedef struct IntegrityShared
+@@ -64,12 +76,86 @@ bool		integrity_map = true;
+ 
+ static IntegrityShared *Shared = NULL;
+ 
++/* The part of a map file that is read at once.  Covers 4 MB of data. */
++#define CHUNK_ENTRIES	512
++#define CHUNK_SIZE		(CHUNK_ENTRIES * sizeof(uint64))
++
++/*
++ * Files that small relations share: entries for one relation, and relations in
++ * one file.  A chunk holds whole relations.
++ */
++#define SMALL_ENTRIES	128
++#define SMALL_RELATIONS	1024
++
++/* The blocks of each fork that are kept there.  None of the free space map. */
++static const struct
++{
++	uint16		start;			/* place within the entries of the relation */
++	uint16		nblocks;
++}			small_part[INIT_FORKNUM + 1] = {
++	[MAIN_FORKNUM] = {0, 64},
++	[VISIBILITYMAP_FORKNUM] = {64, 32},
++	[INIT_FORKNUM] = {96, 32},
++};
++
++/*
++ * Name of a chunk.  The relfilenumber is invalid for a file of small relations.
++ * All zeroes is no chunk.
++ */
++typedef struct ChunkTag
++{
++	RelFileLocator rlocator;
++	uint32		chunk;
++} ChunkTag;
++
++/* A chunk can be in any of the four places of one set. */
++#define SET_CHUNKS		4
++
++typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) ChunkSet
++{
++	LWLock		lock;
++	uint32		next;			/* the place to use next */
++	ChunkTag	tags[SET_CHUNKS];
++	uint64		entries[SET_CHUNKS][CHUNK_ENTRIES];
++} ChunkSet;
++
++static ChunkSet *Sets = NULL;
++
++/* The entries of consecutive blocks, as far as they are in one chunk */
++typedef struct MapRun
++{
++	ChunkTag	tag;
++	bool		small;			/* in a file of small relations */
++	int			first;			/* place within the chunk */
++	int			nblocks;
++	pgoff_t		offset;			/* of the chunk in its file */
++} MapRun;
++
++/* Files of small relations that this process has open */
++static struct
++{
++	RelFileLocator rlocator;	/* relNumber is the number of the file */
++	File		file;
++}			small_files[8];
++
+ static void IntegrityMapShmemRequest(void *arg);
++static void IntegrityMapShmemInit(void *arg);
+ 
+ const ShmemCallbacks IntegrityMapShmemCallbacks = {
+ 	.request_fn = IntegrityMapShmemRequest,
++	.init_fn = IntegrityMapShmemInit,
+ };
+ 
++/*
++ * Takes 0.8% of shared_buffers, and has room for the entries of eight times as
++ * much data.
++ */
++static inline int
++number_of_sets(void)
++{
++	return integrity_map ? Max(NBuffers / 256, 16) : 1;
++}
++
+ static void
+ IntegrityMapShmemRequest(void *arg)
+ {
+@@ -77,6 +163,21 @@ IntegrityMapShmemRequest(void *arg)
+ 					   .size = sizeof(IntegrityShared),
+ 					   .ptr = (void **) &Shared,
+ 		);
++	ShmemRequestStruct(.name = "Integrity Map Chunks",
++					   .size = number_of_sets() * sizeof(ChunkSet),
++					   .ptr = (void **) &Sets,
++		);
++}
++
++static void
++IntegrityMapShmemInit(void *arg)
++{
++	for (int i = 0; i < number_of_sets(); i++)
++	{
++		LWLockInitialize(&Sets[i].lock, LWTRANCHE_INTEGRITY_MAP);
++		Sets[i].next = 0;
++		memset(Sets[i].tags, 0, sizeof(Sets[i].tags));
++	}
+ }
+ 
+ static inline bool
+@@ -96,12 +197,6 @@ make_entry(uint32 fingerprint, RelFileLocator rlocator, ForkNumber forknum, Bloc
+ 	return ((uint64) fingerprint << 32) | (uint32) murmurhash64(h);
+ }
+ 
+-static inline pgoff_t
+-entry_offset(BlockNumber blocknum)
+-{
+-	return (pgoff_t) (blocknum % RELSEG_SIZE) * sizeof(uint64);
+-}
+-
+ static void
+ map_path(char *path, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno)
+ {
+@@ -115,19 +210,22 @@ map_path(char *path, RelFileLocator rlocator, ForkNumber forknum, BlockNumber se
+ 		snprintf(path + len, MAXPGPATH - len, ".%u", segno);
+ }
+ 
++static void
++small_path(char *path, RelFileLocator rlocator)
++{
++	snprintf(path, MAXPGPATH, INTEGRITY_DIR "/%u/%u/small.%u",
++			 rlocator.spcOid, rlocator.dbOid, rlocator.relNumber / SMALL_RELATIONS);
++}
++
+ /*
+- * Open the map of one segment.  Returns -1 with errno set if that fails.
++ * Open a file of the map.  Returns -1 with errno set if that fails.
+  */
+ static File
+-map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool create)
++open_file(const char *path, RelFileLocator rlocator, bool create)
+ {
+-	char		path[MAXPGPATH];
+ 	char		dir[MAXPGPATH];
+-	struct stat st;
+-	BlockNumber first = segno;
+ 	File		file;
+ 
+-	map_path(path, rlocator, forknum, segno);
+ 	file = PathNameOpenFile(path, O_RDWR | PG_BINARY);
+ 	if (file >= 0 || errno != ENOENT || !create)
+ 		return file;
+@@ -138,6 +236,24 @@ map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool cr
+ 	snprintf(dir, sizeof(dir), INTEGRITY_DIR "/%u/%u", rlocator.spcOid, rlocator.dbOid);
+ 	if (MakePGDirectory(dir) < 0 && errno != EEXIST)
+ 		return -1;
++	return PathNameOpenFile(path, O_RDWR | O_CREAT | PG_BINARY);
++}
++
++/*
++ * Open the map of one segment.  Returns -1 with errno set if that fails.
++ */
++static File
++map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool create)
++{
++	char		path[MAXPGPATH];
++	struct stat st;
++	BlockNumber first = segno;
++	File		file;
++
++	map_path(path, rlocator, forknum, segno);
++	file = open_file(path, rlocator, false);
++	if (file >= 0 || errno != ENOENT || !create)
++		return file;
+ 
+ 	/*
+ 	 * Create missing lower segments too.  Loops over the segments of a map
+@@ -153,7 +269,7 @@ map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool cr
+ 	for (;; first++)
+ 	{
+ 		map_path(path, rlocator, forknum, first);
+-		file = PathNameOpenFile(path, O_RDWR | O_CREAT | PG_BINARY);
++		file = open_file(path, rlocator, true);
+ 		if (file < 0 || first == segno)
+ 			return file;
+ 		FileClose(file);
+@@ -161,54 +277,289 @@ map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool cr
+ }
+ 
+ /*
+- * Remember the pages that were just written to consecutive blocks.
++ * Open the file in which this relation has its first blocks.  It stays open.
++ * Returns -1 with errno set if that fails.
++ */
++static File
++small_open(RelFileLocator rlocator, bool create)
++{
++	static int	next = 0;
++	RelFileLocator wanted = rlocator;
++	char		path[MAXPGPATH];
++	File		file;
++
++	wanted.relNumber = rlocator.relNumber / SMALL_RELATIONS;
++	for (int i = 0; i < lengthof(small_files); i++)
++	{
++		if (small_files[i].file > 0 && RelFileLocatorEquals(small_files[i].rlocator, wanted))
++			return small_files[i].file;
++	}
++
++	small_path(path, rlocator);
++	file = open_file(path, rlocator, create);
++	if (file >= 0)
++	{
++		if (small_files[next].file > 0)
++			FileClose(small_files[next].file);
++		small_files[next].rlocator = wanted;
++		small_files[next].file = file;
++		next = (next + 1) % lengthof(small_files);
++	}
++	return file;
++}
++
++/*
++ * Close these files, because a database may be dropped.
+  */
+ void
+-IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+-				  File *file, BlockNumber blocknum, const void **pages, int npages)
++IntegrityMapRelease(void)
+ {
+-	uint64		entries[PG_IOV_MAX];
+-	ssize_t		size = npages * sizeof(uint64);
+-	ssize_t		written;
+-	bool		known = false;
++	for (int i = 0; i < lengthof(small_files); i++)
++	{
++		if (small_files[i].file > 0)
++			FileClose(small_files[i].file);
++		small_files[i].file = 0;
++	}
++}
+ 
+-	if (!map_covers(forknum))
+-		return;
++/*
++ * Where the entries of these blocks are, up to the end of the chunk.
++ */
++static MapRun
++map_run(RelFileLocator rlocator, ForkNumber forknum, BlockNumber blocknum, BlockNumber nblocks)
++{
++	const BlockNumber segment_chunks = (RELSEG_SIZE + CHUNK_ENTRIES - 1) / CHUNK_ENTRIES;
++	MapRun		run;
++	uint32		chunk;
++
++	run.tag.rlocator = rlocator;
++	run.small = blocknum < small_part[forknum].nblocks;
++	if (run.small)
++	{
++		run.tag.rlocator.relNumber = InvalidRelFileNumber;
++		run.tag.chunk = rlocator.relNumber / (CHUNK_ENTRIES / SMALL_ENTRIES);
++		run.first = rlocator.relNumber % (CHUNK_ENTRIES / SMALL_ENTRIES) * SMALL_ENTRIES +
++			small_part[forknum].start + blocknum;
++		run.nblocks = Min(nblocks, small_part[forknum].nblocks - blocknum);
++		chunk = run.tag.chunk % (SMALL_RELATIONS / (CHUNK_ENTRIES / SMALL_ENTRIES));
++	}
++	else
++	{
++		BlockNumber place = blocknum % RELSEG_SIZE;
++
++		chunk = place / CHUNK_ENTRIES;
++		run.tag.chunk = ((uint32) forknum << 30) | (blocknum / RELSEG_SIZE * segment_chunks + chunk);
++		run.first = place % CHUNK_ENTRIES;
++		run.nblocks = Min(nblocks, CHUNK_ENTRIES - run.first);
++	}
++	run.offset = (pgoff_t) chunk * CHUNK_SIZE;
++	return run;
++}
++
++static inline ChunkSet *
++chunk_set(const ChunkTag *tag)
++{
++	uint64		h;
++
++	h = hash_combine64(((uint64) tag->rlocator.spcOid << 32) | tag->rlocator.dbOid,
++					   ((uint64) tag->rlocator.relNumber << 32) | tag->chunk);
++	return &Sets[murmurhash64(h) % number_of_sets()];
++}
+ 
+-	Assert(npages <= lengthof(entries));
+-	for (int i = 0; i < npages; i++)
++/* The place of a chunk in its locked set, or -1. */
++static inline int
++find_chunk(const ChunkSet *set, const ChunkTag *tag)
++{
++	for (int i = 0; i < SET_CHUNKS; i++)
+ 	{
+-		uint32		fingerprint = PageGetFingerprint(pages[i]);
++		if (memcmp(&set->tags[i], tag, sizeof(ChunkTag)) == 0)
++			return i;
++	}
++	return -1;
++}
++
++/*
++ * Drop the copy of a chunk whose file has been cut or removed.
++ */
++static void
++forget_chunk(const ChunkTag *tag)
++{
++	ChunkSet   *set = chunk_set(tag);
++	int			i;
++
++	LWLockAcquire(&set->lock, LW_EXCLUSIVE);
++	i = find_chunk(set, tag);
++	if (i >= 0)
++		memset(&set->tags[i], 0, sizeof(ChunkTag));
++	LWLockRelease(&set->lock);
++}
+ 
+-		entries[i] = 0;
+-		if (fingerprint != 0)
++/*
++ * The same for all chunks of a segment with entries from "first" up to "end".
++ */
++static void
++forget_chunks(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, BlockNumber first, BlockNumber end)
++{
++	while (first < end)
++	{
++		MapRun		run = map_run(rlocator, forknum, segno * RELSEG_SIZE + first, end - first);
++
++		if (!run.small)
++			forget_chunk(&run.tag);
++		first += run.nblocks;
++	}
++}
++
++/*
++ * Get the entries of a run, from shared memory if possible.  *file is the map of
++ * the segment, or -1 if it is not open yet.  Returns false after a problem.
++ */
++static bool
++read_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum,
++			 BlockNumber segno, File *file, uint64 *entries)
++{
++	ChunkSet   *set = chunk_set(&run->tag);
++	int			i;
++
++	LWLockAcquire(&set->lock, LW_SHARED);
++	i = find_chunk(set, &run->tag);
++	if (i < 0)
++	{
++		LWLockRelease(&set->lock);
++		LWLockAcquire(&set->lock, LW_EXCLUSIVE);
++		i = find_chunk(set, &run->tag);
++	}
++	if (i < 0)
++	{
++		ssize_t		got = 0;
++		File		f;
++
++		/* From here on the place is empty, in case of an error. */
++		i = set->next++ % SET_CHUNKS;
++		memset(&set->tags[i], 0, sizeof(ChunkTag));
++
++		if (run->small)
++			f = small_open(rlocator, false);
++		else
+ 		{
+-			entries[i] = make_entry(fingerprint, rlocator, forknum, blocknum + i);
+-			known = true;
++			if (*file < 0)
++				*file = map_open(rlocator, forknum, segno, false);
++			f = *file;
+ 		}
++		if (f >= 0)
++			got = FileRead(f, set->entries[i], CHUNK_SIZE, run->offset, WAIT_EVENT_DATA_FILE_READ);
++		if (got < 0 || (f < 0 && errno != ENOENT))
++		{
++			int			save_errno = errno;
++
++			LWLockRelease(&set->lock);
++			errno = save_errno;
++			ereport(LOG,
++					(errcode_for_file_access(),
++					 errmsg("could not read integrity map of relation \"%s\": %m",
++							relpathperm(rlocator, forknum).str)));
++			return false;
++		}
++
++		/*
++		 * Nothing is known about blocks that the file does not have.  Keep
++		 * that too, so that nobody has to look for the file again.
++		 */
++		memset((char *) set->entries[i] + got, 0, CHUNK_SIZE - got);
++		set->tags[i] = run->tag;
+ 	}
++	memcpy(entries, &set->entries[i][run->first], run->nblocks * sizeof(uint64));
++	LWLockRelease(&set->lock);
++	return true;
++}
++
++/*
++ * Write the entries of a run to the file, and to shared memory if the chunk is
++ * there.  Without "create" there is nothing to do if the file does not exist.
++ * A problem is reported with the given level.
++ */
++static void
++write_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
++			  File *file, const uint64 *entries, bool create, bool skipFsync, int elevel)
++{
++	ChunkSet   *set = chunk_set(&run->tag);
++	ssize_t		size = run->nblocks * sizeof(uint64);
++	ssize_t		written;
++	File		f;
++	int			i;
+ 
+-	if (*file < 0)
++	if (run->small)
++		f = small_open(rlocator, create);
++	else
+ 	{
+-		*file = map_open(rlocator, forknum, segno, known);
+-		if (*file < 0 && errno == ENOENT && !known)
+-			return;				/* there is nothing to forget */
+ 		if (*file < 0)
+-			ereport(ERROR,
+-					(errcode_for_file_access(),
+-					 errmsg("could not open integrity map of relation \"%s\": %m",
+-							relpathperm(rlocator, forknum).str)));
++			*file = map_open(rlocator, forknum, segno, create);
++		f = *file;
++	}
++	if (f < 0)
++	{
++		if (errno == ENOENT && !create)
++			return;
++		ereport(elevel,
++				(errcode_for_file_access(),
++				 errmsg("could not open integrity map of relation \"%s\": %m",
++						relpathperm(rlocator, forknum).str)));
++		return;
+ 	}
+ 
+ 	errno = 0;
+-	written = FileWrite(*file, entries, size, entry_offset(blocknum), WAIT_EVENT_DATA_FILE_WRITE);
++	written = FileWrite(f, entries, size, run->offset + run->first * sizeof(uint64), WAIT_EVENT_DATA_FILE_WRITE);
+ 	if (written != size)
+ 	{
+ 		if (errno == 0)
+ 			errno = ENOSPC;
+-		ereport(ERROR,
++		ereport(elevel,
+ 				(errcode_for_file_access(),
+-				 errmsg("could not write file \"%s\": %m", FilePathName(*file))));
++				 errmsg("could not write file \"%s\": %m", FilePathName(f))));
++		return;
++	}
++	if (run->small && !skipFsync)
++		IntegrityMapRegisterSync(rlocator, forknum);
++
++	LWLockAcquire(&set->lock, LW_EXCLUSIVE);
++	i = find_chunk(set, &run->tag);
++	if (i >= 0)
++		memcpy(&set->entries[i][run->first], entries, size);
++	LWLockRelease(&set->lock);
++}
++
++/*
++ * Remember the pages that were just written to consecutive blocks.
++ */
++void
++IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
++				  File *file, BlockNumber blocknum, const void **pages, int npages, bool skipFsync)
++{
++	if (!map_covers(forknum))
++		return;
++
++	while (npages > 0)
++	{
++		uint64		entries[CHUNK_ENTRIES];
++		MapRun		run = map_run(rlocator, forknum, blocknum, npages);
++		bool		known = false;
++
++		for (int i = 0; i < run.nblocks; i++)
++		{
++			uint32		fingerprint = PageGetFingerprint(pages[i]);
++
++			entries[i] = 0;
++			if (fingerprint != 0)
++			{
++				entries[i] = make_entry(fingerprint, rlocator, forknum, blocknum + i);
++				known = true;
++			}
++		}
++		write_entries(&run, rlocator, forknum, segno, file, entries, known, skipFsync, ERROR);
++
++		blocknum += run.nblocks;
++		pages += run.nblocks;
++		npages -= run.nblocks;
+ 	}
+ }
+ 
+@@ -221,10 +572,6 @@ void
+ IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 				 File *file, BlockNumber blocknum, uint32 *fingerprints, int npages)
+ {
+-	uint64		entries[MAX_IO_COMBINE_LIMIT];
+-	ssize_t		got;
+-
+-	Assert(npages <= lengthof(entries));
+ 	memset(fingerprints, 0, npages * sizeof(uint32));
+ 
+ 	/*
+@@ -234,33 +581,47 @@ IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 	if (!map_covers(forknum) || (InRecovery && !reachedConsistency))
+ 		return;
+ 
+-	if (*file < 0)
+-		*file = map_open(rlocator, forknum, segno, false);
+-	if (*file < 0)
++	while (npages > 0)
+ 	{
+-		if (errno != ENOENT)
+-			ereport(LOG,
+-					(errcode_for_file_access(),
+-					 errmsg("could not open integrity map of relation \"%s\": %m",
+-							relpathperm(rlocator, forknum).str)));
+-		return;
++		uint64		entries[CHUNK_ENTRIES];
++		MapRun		run = map_run(rlocator, forknum, blocknum, npages);
++
++		if (read_entries(&run, rlocator, forknum, segno, file, entries))
++		{
++			for (int i = 0; i < run.nblocks; i++)
++			{
++				uint32		fingerprint = entries[i] >> 32;
++
++				if (fingerprint != 0 &&
++					entries[i] == make_entry(fingerprint, rlocator, forknum, blocknum + i))
++					fingerprints[i] = fingerprint;
++			}
++		}
++
++		blocknum += run.nblocks;
++		fingerprints += run.nblocks;
++		npages -= run.nblocks;
+ 	}
++}
+ 
+-	got = FileRead(*file, entries, npages * sizeof(uint64), entry_offset(blocknum),
+-				   WAIT_EVENT_DATA_FILE_READ);
+-	if (got < 0)
+-		ereport(LOG,
+-				(errcode_for_file_access(),
+-				 errmsg("could not read file \"%s\": %m", FilePathName(*file))));
++/*
++ * Forget the blocks from nblocks on that are in a file of small relations.
++ */
++static void
++forget_small(RelFileLocator rlocator, ForkNumber forknum, BlockNumber nblocks, int elevel)
++{
++	static const uint64 nothing[SMALL_ENTRIES] = {0};
++	uint64		entries[SMALL_ENTRIES];
++	MapRun		run;
+ 
+-	for (int i = 0; i < got / (ssize_t) sizeof(uint64); i++)
+-	{
+-		uint32		fingerprint = entries[i] >> 32;
++	if (nblocks >= small_part[forknum].nblocks)
++		return;
+ 
+-		if (fingerprint != 0 &&
+-			entries[i] == make_entry(fingerprint, rlocator, forknum, blocknum + i))
+-			fingerprints[i] = fingerprint;
+-	}
++	/* A new relation has nothing there.  Then there is nothing to write. */
++	run = map_run(rlocator, forknum, nblocks, SMALL_ENTRIES);
++	if (!read_entries(&run, rlocator, forknum, 0, NULL, entries) ||
++		memcmp(entries, nothing, run.nblocks * sizeof(uint64)) != 0)
++		write_entries(&run, rlocator, forknum, 0, NULL, nothing, false, false, elevel);
+ }
+ 
+ /*
+@@ -276,12 +637,16 @@ IntegrityMapTruncate(RelFileLocator rlocator, ForkNumber forknum, BlockNumber nb
+ 	if (!map_covers(forknum))
+ 		return;
+ 
++	forget_small(rlocator, forknum, nblocks, ERROR);
++
+ 	for (BlockNumber segno = first;; segno++)
+ 	{
+ 		char		path[MAXPGPATH];
++		struct stat st;
++		BlockNumber keep = segno == first ? nblocks % RELSEG_SIZE : 0;
+ 
+ 		map_path(path, rlocator, forknum, segno);
+-		if (pg_truncate(path, segno == first ? entry_offset(nblocks) : 0) < 0)
++		if (stat(path, &st) < 0 || pg_truncate(path, keep * sizeof(uint64)) < 0)
+ 		{
+ 			if (errno == ENOENT)
+ 				break;
+@@ -289,12 +654,17 @@ IntegrityMapTruncate(RelFileLocator rlocator, ForkNumber forknum, BlockNumber nb
+ 					(errcode_for_file_access(),
+ 					 errmsg("could not truncate file \"%s\": %m", path)));
+ 		}
++		forget_chunks(rlocator, forknum, segno, keep, st.st_size / sizeof(uint64));
+ 	}
+ }
+ 
+ /*
+  * Remove the map of a fork, highest segment first, so that an interrupted
+  * removal does not leave segments behind that nobody looks for.
++ *
++ * Problems are only warnings, because a dropped relation gets here when its
++ * transaction has committed already.  What is left behind then is removed when a
++ * new relation gets the same number.
+  */
+ void
+ IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum)
+@@ -306,6 +676,8 @@ IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum)
+ 	if (!map_covers(forknum))
+ 		return;
+ 
++	forget_small(rlocator, forknum, 0, WARNING);
++
+ 	for (;; nsegs++)
+ 	{
+ 		map_path(path, rlocator, forknum, nsegs);
+@@ -315,16 +687,19 @@ IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum)
+ 	while (nsegs > 0)
+ 	{
+ 		map_path(path, rlocator, forknum, --nsegs);
+-		if (unlink(path) < 0 && errno != ENOENT)
++		if ((stat(path, &st) < 0 || unlink(path) < 0) && errno != ENOENT)
+ 			ereport(WARNING,
+ 					(errcode_for_file_access(),
+ 					 errmsg("could not remove file \"%s\": %m", path)));
++		else
++			forget_chunks(rlocator, forknum, nsegs, 0, st.st_size / sizeof(uint64));
+ 	}
+ }
+ 
+ /*
+  * Sync the map of a segment, using the given file if the caller has it open.
+  * On failure returns -1 with errno set and the name of the file in path.
++ * The files of small relations are not part of this.
+  */
+ int
+ IntegrityMapSync(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+@@ -359,6 +734,58 @@ IntegrityMapSync(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 	return result;
+ }
+ 
++/*
++ * The same for the file in which the relation has its first blocks.
++ */
++int
++IntegrityMapSyncSmall(RelFileLocator rlocator, ForkNumber forknum, char *path)
++{
++	File		file;
++
++	if (!map_covers(forknum))
++		return 0;
++
++	small_path(path, rlocator);
++	file = small_open(rlocator, false);
++	if (file < 0)
++		return errno == ENOENT ? 0 : -1;	/* the database may be gone */
++	return FileSync(file, WAIT_EVENT_DATA_FILE_SYNC);
++}
++
++/*
++ * Ask the next checkpoint to sync that file.
++ */
++void
++IntegrityMapRegisterSync(RelFileLocator rlocator, ForkNumber forknum)
++{
++	FileTag		tag;
++	char		path[MAXPGPATH];
++
++	if (!map_covers(forknum))
++		return;
++
++	memset(&tag, 0, sizeof(tag));
++	tag.handler = SYNC_HANDLER_INTEGRITY_MAP;
++	tag.rlocator = rlocator;
++	tag.rlocator.relNumber = InvalidRelFileNumber;
++	tag.segno = rlocator.relNumber / SMALL_RELATIONS;
++
++	if (!RegisterSyncRequest(&tag, SYNC_REQUEST, false /* retryOnError */ ) &&
++		IntegrityMapSyncSmall(rlocator, forknum, path) < 0)
++		ereport(data_sync_elevel(ERROR),
++				(errcode_for_file_access(),
++				 errmsg("could not fsync file \"%s\": %m", path)));
++}
++
++int
++integritysyncfiletag(const FileTag *ftag, char *path)
++{
++	RelFileLocator rlocator = ftag->rlocator;
++
++	rlocator.relNumber = ftag->segno * SMALL_RELATIONS;
++	return IntegrityMapSyncSmall(rlocator, MAIN_FORKNUM, path);
++}
++
+ void
+ IntegrityMapClose(File *file)
+ {
+@@ -376,10 +803,22 @@ IntegrityMapDropDatabase(Oid db, Oid spc)
+ 	char		path[MAXPGPATH];
+ 	struct stat st;
+ 
++	IntegrityMapRelease();
+ 	snprintf(path, sizeof(path), INTEGRITY_DIR "/%u/%u", spc, db);
+ 	if (stat(path, &st) == 0 && !rmtree(path, true))
+ 		ereport(WARNING,
+ 				(errmsg("some useless files may be left behind in directory \"%s\"", path)));
++
++	for (int s = 0; s < number_of_sets(); s++)
++	{
++		LWLockAcquire(&Sets[s].lock, LW_EXCLUSIVE);
++		for (int i = 0; i < SET_CHUNKS; i++)
++		{
++			if (Sets[s].tags[i].rlocator.dbOid == db && Sets[s].tags[i].rlocator.spcOid == spc)
++				memset(&Sets[s].tags[i], 0, sizeof(ChunkTag));
++		}
++		LWLockRelease(&Sets[s].lock);
++	}
+ }
+ 
+ void
+diff --git a/src/backend/storage/smgr/md.c b/src/backend/storage/smgr/md.c
+index 066fa90..a52545f 100644
+--- a/src/backend/storage/smgr/md.c
++++ b/src/backend/storage/smgr/md.c
+@@ -549,7 +549,7 @@ mdextend(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
+ 
+ 	if (!SmgrIsTemp(reln))
+ 		IntegrityMapStore(reln->smgr_rlocator.locator, forknum, v->mdfd_segno,
+-						  &v->mdfd_imap, blocknum, &buffer, 1);
++						  &v->mdfd_imap, blocknum, &buffer, 1, skipFsync);
+ 
+ 	if (!skipFsync && !SmgrIsTemp(reln))
+ 		register_dirty_segment(reln, forknum, v);
+@@ -1194,7 +1194,7 @@ mdwritev(SMgrRelation reln, ForkNumber forknum, BlockNumber blocknum,
+ 
+ 		if (!SmgrIsTemp(reln))
+ 			IntegrityMapStore(reln->smgr_rlocator.locator, forknum, v->mdfd_segno,
+-							  &v->mdfd_imap, blocknum, buffers, nblocks_this_segment);
++							  &v->mdfd_imap, blocknum, buffers, nblocks_this_segment, skipFsync);
+ 
+ 		if (!skipFsync && !SmgrIsTemp(reln))
+ 			register_dirty_segment(reln, forknum, v);
+@@ -1447,6 +1447,9 @@ mdregistersync(SMgrRelation reln, ForkNumber forknum)
+ 	 */
+ 	mdnblocks(reln, forknum);
+ 
++	if (!SmgrIsTemp(reln))
++		IntegrityMapRegisterSync(reln->smgr_rlocator.locator, forknum);
++
+ 	min_inactive_seg = segno = reln->md_num_open_segs[forknum];
+ 
+ 	/*
+@@ -1510,6 +1513,16 @@ mdimmedsync(SMgrRelation reln, ForkNumber forknum)
+ 	while (_mdfd_openseg(reln, forknum, segno, 0) != NULL)
+ 		segno++;
+ 
++	if (!SmgrIsTemp(reln))
++	{
++		char		mappath[MAXPGPATH];
++
++		if (IntegrityMapSyncSmall(reln->smgr_rlocator.locator, forknum, mappath) < 0)
++			ereport(data_sync_elevel(ERROR),
++					(errcode_for_file_access(),
++					 errmsg("could not fsync file \"%s\": %m", mappath)));
++	}
++
+ 	while (segno > 0)
+ 	{
+ 		MdfdVec    *v = &reln->md_seg_fds[forknum][segno - 1];
+diff --git a/src/backend/storage/smgr/smgr.c b/src/backend/storage/smgr/smgr.c
+index b92ee7b..6cda4d9 100644
+--- a/src/backend/storage/smgr/smgr.c
++++ b/src/backend/storage/smgr/smgr.c
+@@ -68,6 +68,7 @@
+ #include "miscadmin.h"
+ #include "storage/aio.h"
+ #include "storage/bufmgr.h"
++#include "storage/integrity.h"
+ #include "storage/ipc.h"
+ #include "storage/md.h"
+ #include "storage/smgr.h"
+@@ -418,6 +419,8 @@ smgrreleaseall(void)
+ 	HASH_SEQ_STATUS status;
+ 	SMgrRelation reln;
+ 
++	IntegrityMapRelease();
++
+ 	/* Nothing to do if hashtable not set up */
+ 	if (SMgrRelationHash == NULL)
+ 		return;
+diff --git a/src/backend/storage/sync/sync.c b/src/backend/storage/sync/sync.c
+index 2c964b6..00c6504 100644
+--- a/src/backend/storage/sync/sync.c
++++ b/src/backend/storage/sync/sync.c
+@@ -27,6 +27,7 @@
+ #include "portability/instr_time.h"
+ #include "postmaster/bgwriter.h"
+ #include "storage/fd.h"
++#include "storage/integrity.h"
+ #include "storage/latch.h"
+ #include "storage/md.h"
+ #include "utils/hsearch.h"
+@@ -115,6 +116,10 @@ static const SyncOps syncsw[] = {
+ 	/* pg_multixact/members */
+ 	[SYNC_HANDLER_MULTIXACT_MEMBER] = {
+ 		.sync_syncfiletag = multixactmemberssyncfiletag
++	},
++	/* pg_integrity, the files that small relations share */
++	[SYNC_HANDLER_INTEGRITY_MAP] = {
++		.sync_syncfiletag = integritysyncfiletag
+ 	}
+ };
+ 
+diff --git a/src/backend/utils/activity/wait_event_names.txt b/src/backend/utils/activity/wait_event_names.txt
+index 4bf8522..9282564 100644
+--- a/src/backend/utils/activity/wait_event_names.txt
++++ b/src/backend/utils/activity/wait_event_names.txt
+@@ -415,6 +415,7 @@ XactSLRU	"Waiting to access the transaction status SLRU cache."
+ ParallelVacuumDSA	"Waiting for parallel vacuum dynamic shared memory allocation."
+ AioUringCompletion	"Waiting for another process to complete IO via io_uring."
+ ShmemIndex	"Waiting to find or allocate space in shared memory."
++IntegrityMap	"Waiting to read or change the integrity map."
+ 
+ # No "ABI_compatibility" region here as WaitEventLWLock has its own C code.
+ 
+diff --git a/src/include/access/crashmargin.h b/src/include/access/crashmargin.h
+index 0053d38..6e342f6 100644
+--- a/src/include/access/crashmargin.h
++++ b/src/include/access/crashmargin.h
+@@ -16,7 +16,12 @@
+ #include "catalog/pg_control.h"
+ #include "port/pg_crc32c.h"
+ 
+-#define CONTROL_EXTRA_MAGIC			0x494E4731
++/*
++ * Goes up when the layout of the integrity map changes.  A server with another
++ * layout then takes what it finds for unknown and gives the map a new id, so it
++ * cannot trust entries that somebody else no longer kept up to date.
++ */
++#define CONTROL_EXTRA_MAGIC			0x494E4732
+ #define CONTROL_EXTRA_CHECKPOINTS	8
+ 
+ /*
+diff --git a/src/include/storage/integrity.h b/src/include/storage/integrity.h
+index 062f90a..1127dea 100644
+--- a/src/include/storage/integrity.h
++++ b/src/include/storage/integrity.h
+@@ -18,6 +18,7 @@
+ #include "storage/bufpage.h"
+ #include "storage/fd.h"
+ #include "storage/relfilelocator.h"
++#include "storage/sync.h"
+ 
+ /* Directory of the map, relative to the data directory */
+ #define INTEGRITY_DIR	"pg_integrity"
+@@ -49,7 +50,7 @@ extern uint64 IntegrityMapRenew(void);
+ 
+ extern void IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum,
+ 							  BlockNumber segno, File *file, BlockNumber blocknum,
+-							  const void **pages, int npages);
++							  const void **pages, int npages, bool skipFsync);
+ extern void IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum,
+ 							 BlockNumber segno, File *file, BlockNumber blocknum,
+ 							 uint32 *fingerprints, int npages);
+@@ -58,7 +59,11 @@ extern void IntegrityMapTruncate(RelFileLocator rlocator, ForkNumber forknum,
+ extern void IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum);
+ extern int	IntegrityMapSync(RelFileLocator rlocator, ForkNumber forknum,
+ 							 BlockNumber segno, File file, char *path);
++extern int	IntegrityMapSyncSmall(RelFileLocator rlocator, ForkNumber forknum, char *path);
++extern void IntegrityMapRegisterSync(RelFileLocator rlocator, ForkNumber forknum);
++extern int	integritysyncfiletag(const FileTag *ftag, char *path);
+ extern void IntegrityMapClose(File *file);
++extern void IntegrityMapRelease(void);
+ 
+ extern void IntegrityMapCopyDatabase(Oid src_db, Oid src_spc, Oid dst_db, Oid dst_spc);
+ extern void IntegrityMapDropDatabase(Oid db, Oid spc);
+diff --git a/src/include/storage/lwlocklist.h b/src/include/storage/lwlocklist.h
+index 272cffb..62909a8 100644
+--- a/src/include/storage/lwlocklist.h
++++ b/src/include/storage/lwlocklist.h
+@@ -139,3 +139,4 @@ PG_LWLOCKTRANCHE(XACT_SLRU, XactSLRU)
+ PG_LWLOCKTRANCHE(PARALLEL_VACUUM_DSA, ParallelVacuumDSA)
+ PG_LWLOCKTRANCHE(AIO_URING_COMPLETION, AioUringCompletion)
+ PG_LWLOCKTRANCHE(SHMEM_INDEX, ShmemIndex)
++PG_LWLOCKTRANCHE(INTEGRITY_MAP, IntegrityMap)
+diff --git a/src/include/storage/sync.h b/src/include/storage/sync.h
+index 8829050..ac51835 100644
+--- a/src/include/storage/sync.h
++++ b/src/include/storage/sync.h
+@@ -39,6 +39,7 @@ typedef enum SyncRequestHandler
+ 	SYNC_HANDLER_COMMIT_TS,
+ 	SYNC_HANDLER_MULTIXACT_OFFSET,
+ 	SYNC_HANDLER_MULTIXACT_MEMBER,
++	SYNC_HANDLER_INTEGRITY_MAP,
+ 	SYNC_HANDLER_NONE,
+ } SyncRequestHandler;
+ 

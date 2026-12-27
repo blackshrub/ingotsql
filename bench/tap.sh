@@ -1,7 +1,7 @@
 #!/bin/sh
 # Runs PostgreSQL's own tests for recovery, replication, backup and upgrade on a build directory that was configured with
 # --enable-tap-tests, as nobody and without network. PERL5LIB has to contain IPC::Run.
-# Usage: PERL5LIB=... tap.sh BUILDDIR SHORT_TMPDIR [directories with tests]
+# Usage: PERL5LIB=... [SLICE=NAME.slice] tap.sh BUILDDIR SHORT_TMPDIR [directories with tests]
 # PG_TEST_INITDB_EXTRA_OPTS="-c crash_recovery_margin=0" tests our build without the margin. JOBS=12 runs more tests of
 # one directory at the same time.
 set -u
@@ -17,7 +17,7 @@ shift 2
   src/test/modules/test_pg_dump src/test/modules/test_autovacuum src/test/modules/test_extensions \
   src/test/modules/nbtree src/test/modules/gin src/test/modules/index src/test/modules/injection_points
 sandbox() {
-  systemd-run --quiet --pipe --wait --collect -p User=nobody -p Group=nogroup -p PrivateNetwork=yes \
+  systemd-run --quiet --pipe --wait --collect ${SLICE:+"--slice=$SLICE"} -p User=nobody -p Group=nogroup -p PrivateNetwork=yes \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p ReadWritePaths="$build $tmp" \
     -p CPUQuota=1400% -p CPUWeight=20 -p IOWeight=20 -p MemoryMax=20G -p RuntimeMaxSec=1500 -p WorkingDirectory="$build" \
     -E TMPDIR="$tmp" -E LC_ALL=C -E HOME="$tmp" -E PERL5LIB="$PERL5LIB" -E PG_TEST_INITDB_EXTRA_OPTS="${PG_TEST_INITDB_EXTRA_OPTS:-}" -E JOBS="${JOBS:-4}" "$@"

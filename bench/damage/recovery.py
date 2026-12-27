@@ -110,6 +110,15 @@ class Node:
                 return False
             time.sleep(0.05)
 
+    def recovered(self, limit=20):
+        """Like ready(), but recovery has to be over too. A server that recovers from an archive answers before it has read all of it."""
+        end = time.time() + limit
+        while (answers := self.ready(limit)) and self.psql("SELECT pg_is_in_recovery()").stdout.strip() != "f":
+            if time.time() > end:
+                return None
+            time.sleep(0.05)
+        return answers
+
     def stop(self):
         self.proc.send_signal(2)
         self.proc.wait(60)
@@ -1097,7 +1106,7 @@ def restore_to_a_point(x):
         for f in (x.p.data / "pg_wal").glob("00000001*"):
             shutil.copy(f, copy.data / "pg_wal")
         (copy.data / "recovery.signal").touch()
-        ready = copy.machine_restarted().start(restore_command="false", recovery_target_action="promote", **target).ready()
+        ready = copy.machine_restarted().start(restore_command="false", recovery_target_action="promote", **target).recovered()
         found = copy.content() if ready else None
         copy.kill()
         if not ready:
@@ -1125,7 +1134,7 @@ def restore_from_the_archive(x):
         shutil.copy(f, archive)
     x.p.start().ready()
     (copy.data / "recovery.signal").touch()
-    if not copy.machine_restarted().start(restore_command=f"cp {archive}/%f %p").ready():
+    if not copy.machine_restarted().start(restore_command=f"cp {archive}/%f %p").recovered():
         return "does not start"
     found = copy.content()
     copy.kill()
@@ -1300,7 +1309,10 @@ def pages_newer_than_the_map(x, after_start="SELECT 1"):
     table = x.p.sql("SELECT pg_relation_filepath('t')")
     x.p.content()       # sets all hint bits. After a checkpoint each of them would write its whole page to WAL
     x.p.stop()
-    lost = [x.p.data / "global/pg_control"] + ([x.p.data / table.replace("base", "pg_integrity/1663", 1)] if x.ours else [])
+    lost = [x.p.data / "global/pg_control"]
+    if x.ours:          # the first 64 blocks of a table are in a file that 1024 tables share
+        rest = x.p.data / table.replace("base", "pg_integrity/1663", 1)
+        lost += [rest, rest.with_name(f"small.{int(rest.name) // 1024}")]
     old = [f.read_bytes() for f in lost]
     x.p.start().ready()
     x.p.sql(after_start.split("; ")[0])

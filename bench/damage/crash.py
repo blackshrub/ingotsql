@@ -102,7 +102,7 @@ def slay(server):
 def map_id(server):
     """The map's id is in pg_control, behind the 312 bytes of PostgreSQL. A server without our patches writes zeroes there."""
     magic, _, number = struct.unpack("<IIQ", (server.data / "global/pg_control").read_bytes()[312:328])
-    return number if magic == 0x494E4731 else None
+    return number if magic >> 8 == 0x494E47 else None
 
 
 def alarms(e):
