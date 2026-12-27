@@ -1,0 +1,119 @@
+# Switch to IngotSQL, and back
+
+IngotSQL is PostgreSQL 19 with patches. It reads the same data directory, speaks the same protocol and runs the same
+extensions once they are built for it. So nothing has to be converted, and you can go back.
+
+It is early work. Try it with a copy first, and do not keep production data on it yet.
+
+| You run | The way | Writers stop for | Way back |
+| --- | --- | --- | --- |
+| PostgreSQL 19 | [Next to the old server](#next-to-the-old-server) | one restart of the server that they talk to | yes, with everything written since |
+| PostgreSQL 19 | [On the same files](#on-the-same-files) | one restart | yes, with everything written since |
+| PostgreSQL 15 to 18 | [pg_upgrade](#from-postgresql-15-to-18) | the upgrade | the old files, if you upgrade a copy |
+| Oracle, SQL Server, MySQL, Db2 | not yet, see the [roadmap](../ROADMAP.md) | | |
+
+## Build it like the server that you have
+
+A package from Debian, Ubuntu or apt.postgresql.org is built with many options. PostgreSQL 19 compresses long values with lz4
+if it can, and a server without lz4 cannot read them. So let the build take over the options of your server:
+
+```sh
+sudo apt-get build-dep postgresql-19
+LIKE=/usr/lib/postgresql/19/bin/pg_config sh build.sh /opt/ingotsql
+```
+
+The programs are then in `/opt/ingotsql/inst/ours/bin`. Build your extensions for it as well, with that `pg_config`.
+
+## Next to the old server
+
+[ingotsql-switch](../switch/ingotsql-switch) is one Python file without dependencies. The old server goes on working until you
+are sure, and you can stop at every step.
+
+**Before you start.** The old server needs its defaults (`wal_level = replica`, `max_wal_senders` above 0) and no restart. Its
+`pg_hba.conf` has to let the new machine in for `replication`, and later the other way round. The new machine needs room for a
+copy. To compare, install the extension [table_sum](../extension/table_sum) on both, and run `CREATE EXTENSION table_sum` in
+each database of the old server.
+
+**1. Let IngotSQL follow the old server.** This copies all files while everybody works. It leaves nothing behind on the old
+server, no slot and no setting. It stops with a reason if an extension, a library or lz4 is missing here.
+
+```sh
+ingotsql-switch --bin /opt/ingotsql/inst/ours/bin join "host=db1 user=postgres" /data/ingotsql
+```
+
+**2. Compare them while people write.** Both servers compute one number from the content of every table, for the same moment.
+Equal numbers mean equal tables. Writers wait until both have a snapshot, at most two seconds, or it gives up.
+
+```sh
+ingotsql-switch --bin /opt/ingotsql/inst/ours/bin compare "host=db1 user=postgres" "host=db2 user=postgres"
+```
+
+Run your own reports against IngotSQL now. It answers queries while it follows.
+
+**3. Give the application both addresses.** This is the only line that changes, and you can change it days before:
+
+```
+host=db1,db2 port=5432,5432 target_session_attrs=read-write
+```
+
+Every driver that uses libpq knows it, and so do the drivers for Java (`targetServerType=primary`), .NET and Go (pgx). It takes
+the server that accepts changes.
+
+**4. Change places.** Start this on the new machine. It asks you to stop the old server, checks that nothing is missing, and
+opens.
+
+```sh
+ingotsql-switch --bin /opt/ingotsql/inst/ours/bin take-over /data/ingotsql
+```
+
+It opens only if the last thing that the old server wrote is the checkpoint of an orderly stop. After a kill or a power cut it
+refuses and changes nothing: start the old server, and everything is as before. Run `CHECKPOINT` on the old server just before
+you stop it, then the stop is short.
+
+**5. Keep the way back.** On the old machine, with the programs of the old server:
+
+```sh
+ingotsql-switch --bin /usr/lib/postgresql/19/bin follow /var/lib/postgresql/19/main "host=db2 user=postgres"
+```
+
+From now on PostgreSQL follows IngotSQL and gets every change. To go back, run step 4 on the old machine and step 5 on the new
+one. Do not start the old server before step 5, or two servers accept changes.
+
+## On the same files
+
+```sh
+/usr/lib/postgresql/19/bin/pg_ctl -D /data stop
+/opt/ingotsql/inst/ours/bin/pg_ctl -D /data start
+```
+
+And back the same way. Remove `pg_selfheal` from `shared_preload_libraries` first, PostgreSQL does not have that library.
+Copy the directory before you try it.
+
+## From PostgreSQL 15 to 18
+
+`pg_upgrade` works as between two versions of PostgreSQL. Before version 18 `initdb` did not switch on checksums, so say the
+same here:
+
+```sh
+bin=/opt/ingotsql/inst/ours/bin
+$bin/initdb -D /data/new --no-data-checksums
+$bin/pg_upgrade -b /usr/lib/postgresql/16/bin -B $bin -d /data/old -D /data/new --copy
+$bin/pg_ctl -D /data/new start
+psql -c "SELECT pg_enable_data_checksums()"
+```
+
+With `--copy` the old files stay as they are. `--swap` is faster and uses up the old ones. The last line switches the checksums
+on while the server works.
+
+## What to look at
+
+- **Another version of the operating system** can sort text differently. Then indexes on text miss rows. `join` and `take-over`
+  say so, with the commands to repair it. This is the same for every PostgreSQL.
+- **Logical replication slots** do not come along. `join` lists them. Their readers have to start again.
+- **Synchronous standbys** of the old server have to follow the new one, or commits wait for them. `join` says so.
+- **Managed services** such as Amazon RDS let no other server follow their files. Use `pg_dump`, or logical replication.
+
+## How this was tested
+
+[switch.py](../bench/switch/switch.py) moves a server there and back while eight clients write, and tries what has to be
+refused. [package.sh](../bench/switch/package.sh) does the same with the real packages of Ubuntu 24.04 on an empty machine.
