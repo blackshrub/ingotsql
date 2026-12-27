@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""Moves a running PostgreSQL 19 to IngotSQL, and back again the same way.
+
+  join OLD NEWDATA      copies the old server while it works, and follows it from then on. Options after -- go to pg_basebackup
+  compare OLD NEW       computes one number per table on both servers for the same moment
+  take-over NEWDATA     waits until you have stopped the old server, checks that nothing is missing, opens for writing
+  follow OLDDATA NEW    lets the old server follow the new one
+
+OLD and NEW are connection strings such as "host=db1 user=postgres". NEWDATA and OLDDATA are data directories on the
+machine where you run the command, as the user who runs the server there. Until take-over only the old server accepts
+changes. Before that you can stop the new one and delete its directory at any time.
+"""
+import argparse, os, re, shutil, subprocess, sys, time, uuid
+from pathlib import Path
+
+ENV = {**os.environ, "LC_ALL": "C"}
+
+
+class Problem(Exception):
+    pass
+
+
+class Session:
+    "A psql that stays open. ask() gives the lines of the answer."
+
+    def __init__(self, server, database=None):
+        if database or "dbname" not in server:
+            server += f" dbname={quoted(database or 'postgres')}"
+        self.psql = subprocess.Popen([BIN / "psql", "-XAtqw", server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
+        self.ask("SET client_min_messages = warning")
+
+    def send(self, sql):
+        try:
+            print(f"{sql};\n\\echo -- end --", file=self.psql.stdin, flush=True)
+        except BrokenPipeError:
+            pass      # answer() says why
+
+    def answer(self):
+        lines = []
+        for line in self.psql.stdout:
+            if line == "-- end --\n":
+                if any(re.match("(ERROR|FATAL):", x) for x in lines):
+                    raise Problem(" ".join(lines))
+                return lines
+            lines.append(line.rstrip("\n"))
+        raise Problem(" ".join(lines) or "the connection was closed")
+
+    def ask(self, sql):
+        self.send(sql)
+        return self.answer()
+
+    def one(self, sql):
+        return self.ask(sql)[0]
+
+    def close(self):
+        self.psql.stdin.close()
+        self.psql.wait()
+
+
+def quoted(text):
+    "For a value in a connection string."
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def setting(name, value):
+    "A line for postgresql.conf."
+    return f"{name} = '" + value.replace("\\", "\\\\").replace("'", "''") + "'\n"
+
+
+def program(name, *arguments):
+    r = subprocess.run([BIN / name, *arguments], capture_output=True, text=True, env=ENV)
+    if r.returncode:
+        raise Problem(f"{name}: {(r.stderr or r.stdout).strip()}")
+    return r.stdout.strip()
+
+
+def server_in(data, user):
+    "A session on the server that runs in this directory."
+    try:
+        lines = (data / "postmaster.pid").read_text().splitlines()
+        return Session(f"host={quoted(lines[4] or lines[5])} port={lines[3]} user={quoted(user)} dbname=postgres")
+    except (OSError, IndexError):
+        raise Problem(f"no server runs in {data}")
+
+
+def wait(what, seconds, ready):
+    end = time.monotonic() + seconds
+    while not ready():
+        if time.monotonic() > end:
+            raise Problem(f"waited {seconds:g} seconds for {what}")
+        time.sleep(0.02)
+
+
+def databases(session):
+    return session.ask("SELECT datname FROM pg_database WHERE datallowconn AND datname <> 'template1' ORDER BY 1")
+
+
+def in_recovery(session):
+    return session.one("SELECT pg_is_in_recovery()") == "t"
+
+
+def sorting(session, server):
+    "Indexes keep the order of text that they were built with. Another version of the operating system can sort differently."
+    other = []
+    for d in databases(session):
+        s = Session(server, d)
+        other += s.ask("""SELECT format('REINDEX DATABASE %1$I; ALTER DATABASE %1$I REFRESH COLLATION VERSION;', datname) FROM pg_database WHERE datname = current_database()
+            AND (datcollversion <> pg_database_collation_actual_version(oid) OR EXISTS (SELECT FROM pg_index, unnest(indcollation) i JOIN pg_collation c ON c.oid = i
+              WHERE collprovider <> 'd' AND collversion <> pg_collation_actual_version(c.oid)))""")
+        s.close()
+    if other:
+        print("CAREFUL: this machine sorts text differently from the old one, so indexes on text can miss rows here. Run this after take-over, before anybody works:")
+        print("".join(f"  {x}\n" for x in other), end="")
+
+
+def join(a, more):
+    old, data = Session(a.old), Path(a.data).absolute()
+    theirs, ours = int(old.one("SHOW server_version_num")) // 10000, int(re.search(r"\) (\d+)", program("postgres", "--version"))[1])
+    if theirs != ours:
+        raise Problem(f"the old server is version {theirs}, and this command needs version {ours}. For older ones use pg_upgrade, see docs/switch.md")
+    if in_recovery(old):
+        raise Problem("that server is a standby. Give the address of its primary")
+    if old.one("SHOW wal_level") == "minimal":
+        raise Problem("the old server has wal_level = minimal. It needs the default, wal_level = replica, and a restart")
+    share, libraries, missing = Path(program("pg_config", "--sharedir")), Path(program("pg_config", "--pkglibdir")), set()
+    for d in databases(old):
+        s = Session(a.old, d)
+        missing |= {f"extension {x} in database {d}" for x in s.ask("SELECT extname FROM pg_extension") if not (share / "extension" / f"{x}.control").exists()}
+        s.close()
+    for x in re.split(r"[\s,]+", old.one("SELECT concat_ws(',', current_setting('shared_preload_libraries'), current_setting('session_preload_libraries'))")):
+        name = x.strip('"').removeprefix("$libdir/")
+        if name and "/" not in name and not (libraries / f"{name}.so").exists():
+            missing.add(f"library {name}")
+    built = lambda text: set(re.findall(r"--with-(lz4|zstd|icu|libxml|gssapi|ldap|pam|bonjour|libcurl)", text))
+    lacking = built(old.one("SELECT setting FROM pg_config WHERE name = 'CONFIGURE'")) - built(program("pg_config", "--configure"))
+    missing |= {f"support for {x} (build with --with-{x})" for x in lacking & {"lz4", "zstd", "icu", "libxml"}}      # without these it cannot read all data
+    if missing:
+        raise Problem("the old server uses these, and they are not installed here: " + ", ".join(sorted(missing)))
+    if x := lacking - {"libxml"}:
+        print(f"CAREFUL: the old server was built with {', '.join(sorted(x))}, this one was not. Logins that need it fail here.")
+    for slot in old.ask("SELECT format('%s (%s)', slot_name, plugin) FROM pg_replication_slots WHERE slot_type = 'logical'"):
+        print(f"CAREFUL: logical replication slot {slot} is not copied. Its reader has to start again after take-over.")
+    if x := old.one("SELECT current_setting('synchronous_standby_names') || ' '").strip():
+        print(f"CAREFUL: synchronous_standby_names is '{x}'. After take-over every commit waits until these standbys follow the new server.")
+    print("Copying the old server while it works ...", flush=True)
+    program("pg_basebackup", "-w", "-d", a.old, "-D", data, "-R", "-X", "stream", "-c", "fast", *more)
+    if not (data / "postgresql.conf").exists():      # Debian and Ubuntu keep these files in /etc
+        with open(data / "postgresql.conf", "w") as f:
+            for line in old.ask("""SELECT DISTINCT ON (lower(f.name)) f.name || '=' || replace(CASE WHEN s.source = 'configuration file' THEN current_setting(f.name) ELSE f.setting END, E'\\n', ' ')
+                FROM pg_file_settings f LEFT JOIN pg_settings s ON s.name = f.name WHERE f.sourcefile !~ 'postgresql[.]auto[.]conf$'
+                AND f.name NOT IN ('data_directory', 'hba_file', 'ident_file', 'hosts_file', 'external_pid_file') ORDER BY lower(f.name), f.seqno DESC"""):
+                f.write(setting(*line.split("=", 1)))
+        for name, where in (("pg_hba.conf", "hba_file"), ("pg_ident.conf", "ident_file"), ("pg_hosts.conf", "hosts_file")):
+            (data / name).write_text("\n".join(old.ask(f"SELECT pg_read_file(current_setting('{where}', true), true)")) + "\n")
+    with open(data / "postgresql.auto.conf", "a") as f:
+        f.write(setting("port", str(a.port or old.one("SHOW port"))) + setting("max_standby_streaming_delay", "-1"))      # so that compare can take its time
+        if a.socket:
+            f.write(setting("unix_socket_directories", a.socket))
+    log = data / "startup.log"
+    try:
+        program("pg_ctl", "start", "-w", "-s", "-D", data, "-l", log)
+    except Problem:
+        raise Problem(f"the new server does not start. The end of {log}:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-5:]))
+    new = server_in(data, a.user)
+    wait("the new server to follow the old one", 60, lambda: new.ask("SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'"))
+    print(f"The new server follows the old one, on port {new.one('SHOW port')}. The old one works as before.")
+    sorting(new, new.psql.args[-1])
+
+
+def snapshots(lock, left, right, tables):
+    "Stops writers until both servers have a snapshot of the same moment. Gives the seconds that they waited."
+    for last in (False, False, True):
+        start = time.monotonic()
+        try:
+            if tables:
+                lock.ask(f"BEGIN; SET LOCAL statement_timeout = '2s'; LOCK TABLE {tables} IN SHARE MODE")
+            if in_recovery(right):
+                end = lock.one("SELECT pg_logical_emit_message(false, 'ingotsql-switch', '', true)")      # everything that is visible now comes before it
+                wait("the new server to catch up", 2, lambda: right.one(f"SELECT pg_last_wal_replay_lsn() >= '{end}'") == "t")
+            for s in (left, right):
+                s.ask("BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1")
+            return time.monotonic() - start
+        except Problem:
+            if last:
+                raise
+            for s in (left, right):
+                s.ask("ROLLBACK")
+        finally:
+            lock.ask("ROLLBACK")
+        time.sleep(1)
+
+
+def compare(a):
+    key, different, tables, rows, longest = uuid.uuid4(), [], 0, 0, 0
+    first, second = Session(a.old), Session(a.new)
+    if in_recovery(first):
+        raise Problem("the first server is a standby. Give the one that accepts changes first")
+    names = databases(first)
+    if names != databases(second):
+        raise Problem("the two servers do not have the same databases")
+    for d in names:
+        lock, left, right = Session(a.old, d), Session(a.old, d), Session(a.new, d)
+        if not left.ask("SELECT 1 FROM pg_extension WHERE extname = 'table_sum'"):
+            raise Problem(f"database {d} does not have the extension table_sum. Run there on the server that accepts changes: CREATE EXTENSION table_sum")
+        longest = max(longest, snapshots(lock, left, right, lock.one("""SELECT coalesce(string_agg(format('%I.%I', nspname, relname), ', '), '') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+            WHERE relkind IN ('r', 'p') AND NOT relispartition AND relpersistence = 'p' AND nspname <> 'information_schema' AND nspname !~ '^pg_'""")))
+        for s in (left, right):      # both compute at the same time
+            s.send(f"SELECT rows || ' rows, number ' || sum || ' in ' || name FROM table_sums(key => '{key}') ORDER BY name")
+        mine, theirs = left.answer(), right.answer()
+        different += [f"{d}, {who}: {x}" for who, some, others in (("first server", mine, theirs), ("second server", theirs, mine)) for x in some if x not in set(others)]
+        tables, rows = tables + len(mine), rows + sum(int(x.split(" ")[0]) for x in mine)
+        for s in (lock, left, right):
+            s.close()
+    print(f"{'DIFFERENT' if different else 'Equal'}: {tables} tables with {rows} rows in {len(names)} databases. Writers waited {longest * 1000:.0f} ms at most.")
+    print("".join(f"  {x}\n" for x in different), end="")
+    return 1 if different else 0
+
+
+def take_over(a):
+    data = Path(a.data).absolute()
+    s = server_in(data, a.user)
+    if not in_recovery(s):
+        raise Problem("this server accepts changes already")
+    old = s.one("SHOW primary_conninfo")
+    s.ask("CHECKPOINT")      # so that the one below is short
+    print("Stop the old server now, the way you always do, for example: systemctl stop postgresql", flush=True)
+    wait("the old server to stop", a.wait, lambda: not s.ask("SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'")
+         and subprocess.run([BIN / "pg_isready", "-q", "-t", "2", "-d", old], env=ENV).returncode == 2)
+    start = time.monotonic()
+    wait("the last changes", 60, lambda: s.one("SELECT pg_last_wal_replay_lsn() >= pg_last_wal_receive_lsn()") == "t")
+    # The last thing that a server writes when it stops in order is a checkpoint that begins where it is written.
+    s.ask("CHECKPOINT")
+    if s.one("SELECT redo_lsn = checkpoint_lsn AND pg_last_wal_replay_lsn() - checkpoint_lsn < 200 FROM pg_control_checkpoint()") != "t":
+        raise Problem("the old server did not stop in order, so its last changes can be missing here. Nothing was changed. Start the old server again: this one follows it, and you can repeat take-over")
+    program("pg_ctl", "promote", "-w", "-s", "-D", data)
+    print(f"This server accepts changes, {time.monotonic() - start:.1f} seconds after the old one stopped, and it has everything that the old one had.")
+    print("Do not start the old one as it is, or two servers accept changes. Run 'follow' there first.")
+    sorting(s, s.psql.args[-1])
+
+
+def follow(a):
+    data, new = Path(a.data).absolute(), Session(a.new)
+    if (data / "postmaster.pid").exists():
+        raise Problem(f"a server runs in {data}. Stop it first")
+    control = dict(re.findall(r"^(.*?): +(.*)$", program("pg_controldata", data), re.M))
+    if not control["Database cluster state"].startswith("shut down"):
+        raise Problem(f"the server in {data} did not stop in order. Start it alone, stop it, and see what it has that the new one does not have")
+    if new.one("SELECT system_identifier FROM pg_control_system()") != control["Database system identifier"]:
+        raise Problem("the new server is not a copy of this one")
+    if in_recovery(new):
+        raise Problem("the new server does not accept changes yet. Run take-over there first")
+    timeline, end = control["Latest checkpoint's TimeLineID"], control["Latest checkpoint location"]
+    history = new.ask("SELECT pg_read_file(format('pg_wal/%s.history', left(pg_walfile_name(pg_current_wal_lsn()), 8)), true)")
+    left = [x.split("\t")[1] for x in history if x.split("\t")[0] == timeline]
+    if not left or new.one(f"SELECT '{end}'::pg_lsn < '{left[0]}'::pg_lsn") != "t":
+        raise Problem("this server has changes that the new one does not have, so it cannot follow. Look at them first. After that pg_rewind can throw them away")
+    program("psql", "-XAtqw", f"{a.new} replication=true", "-c", "IDENTIFY_SYSTEM")      # is this machine let in?
+    with open(data / "postgresql.auto.conf", "a") as f:
+        f.write(setting("primary_conninfo", f"{a.new} application_name=way_back") + setting("max_standby_streaming_delay", "-1"))
+    (data / "standby.signal").touch()
+    print("Start this server now, the way you always do, for example: systemctl start postgresql", flush=True)
+    wait("this server to follow", a.wait, lambda: new.ask("SELECT 1 FROM pg_stat_replication WHERE application_name = 'way_back' AND state = 'streaming'"))
+    print("This server follows the new one. That is your way back: take-over here, follow there.")
+
+
+def main():
+    global BIN
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--bin", type=Path, help="folder with the programs of the server on this machine, for example /usr/lib/postgresql/19/bin")
+    ap.add_argument("--user", default="postgres", help="database user for the server on this machine (default: postgres)")
+    commands = ap.add_subparsers(dest="command", required=True, metavar="join|compare|take-over|follow")
+    j, c, t, f = (commands.add_parser(x) for x in ("join", "compare", "take-over", "follow"))
+    j.add_argument("old"), j.add_argument("data")
+    j.add_argument("--port", type=int, help="port of the new server (default: the same as the old one)")
+    j.add_argument("--socket", help="folder for the socket of the new server")
+    c.add_argument("old"), c.add_argument("new")
+    t.add_argument("data"), f.add_argument("data"), f.add_argument("new")
+    for x in (t, f):
+        x.add_argument("--wait", type=float, default=600, metavar="SECONDS", help="how long to wait for you (default: 600)")
+    mine, more = sys.argv[1:], []
+    if "--" in mine:
+        mine, more = mine[:mine.index("--")], mine[mine.index("--") + 1:]
+    a = ap.parse_args(mine)
+    BIN = a.bin or (Path(shutil.which("pg_ctl")).resolve().parent if shutil.which("pg_ctl") else None)
+    if not BIN:
+        ap.error("pg_ctl is not in the PATH, so say where it is with --bin")
+    if any("://" in x for x in (getattr(a, "old", ""), getattr(a, "new", ""))):
+        ap.error('write the connection like this: "host=db1 port=5432 user=postgres"')
+    try:
+        return join(a, more) if a.command == "join" else {"compare": compare, "take-over": take_over, "follow": follow}[a.command](a)
+    except Problem as x:
+        return f"ingotsql-switch: {x}"
+    except KeyboardInterrupt:
+        return "ingotsql-switch: stopped by you"
+
+
+if __name__ == "__main__":
+    sys.exit(main())
