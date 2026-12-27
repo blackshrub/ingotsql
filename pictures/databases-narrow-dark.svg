@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="399" viewBox="0 0 360 399" role="img" aria-labelledby="title about">
+<title id="title">Wrong answers without an error, out of 600 damaged blocks</title>
+<desc id="about">Wrong answers without an error, out of 600 damaged blocks: none from IngotSQL, CockroachDB, YugabyteDB and TiDB, 1 from ClickHouse, 56 from DuckDB, 196 from PostgreSQL and 200 from MySQL.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#f0f6fc}.b{font-weight:600}.m{fill:#9198a1}.s,.wrong{fill:#ff6b4a}.right,.page{fill:#8b949e;fill-rule:evenodd}.empty{fill:none;stroke:#7d8590}.on{fill:#0d1117}.stamp{fill:#0d1117;stroke:#f0f6fc;stroke-width:1.5}.old{fill:none;stroke:#7d8590;stroke-width:1.5;stroke-linejoin:round}.thin{fill:none;stroke:#3d444d}.tick{fill:none;stroke:#7d8590}.way{fill:none;stroke:#f0f6fc;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:4}.dot{fill:#f0f6fc;stroke:#f0f6fc;stroke-width:2}.ring{fill:#0d1117;stroke:#f0f6fc;stroke-width:2}</style>
+<text x="0" y="17" font-size="18" class="b">Wrong answers without an error,</text>
+<text x="0" y="40" font-size="18" class="b">out of 600 damaged blocks</text>
+<text x="0" y="74" font-size="16">IngotSQL</text>
+<text x="360" y="74" font-size="18" class="b" text-anchor="end">0</text>
+<path id="ours.all" class="thin" d="M0 87H360"/>
+<text x="0" y="116" font-size="16">CockroachDB</text>
+<text x="360" y="116" font-size="18" class="b" text-anchor="end">0</text>
+<path id="cockroachdb.all" class="thin" d="M0 129H360"/>
+<text x="0" y="158" font-size="16">YugabyteDB</text>
+<text x="360" y="158" font-size="18" class="b" text-anchor="end">0</text>
+<path id="yugabytedb.all" class="thin" d="M0 171H360"/>
+<text x="0" y="200" font-size="16">TiDB</text>
+<text x="360" y="200" font-size="18" class="b" text-anchor="end">0</text>
+<path id="tidb.all" class="thin" d="M0 213H360"/>
+<text x="0" y="254" font-size="16">ClickHouse</text>
+<text x="360" y="254" font-size="18" class="b s" text-anchor="end">1</text>
+<path id="clickhouse.all" class="thin" d="M0 267H360"/>
+<rect id="clickhouse.wrong" class="wrong" x="0" y="262" width="2" height="10"/>
+<text x="0" y="296" font-size="16">DuckDB</text>
+<text x="360" y="296" font-size="18" class="b s" text-anchor="end">56</text>
+<path id="duckdb.all" class="thin" d="M0 309H360"/>
+<rect id="duckdb.wrong" class="wrong" x="0" y="304" width="33.6" height="10"/>
+<text x="0" y="338" font-size="16">PostgreSQL</text>
+<text x="360" y="338" font-size="18" class="b s" text-anchor="end">196</text>
+<path id="postgresql.all" class="thin" d="M0 351H360"/>
+<rect id="postgresql.wrong" class="wrong" x="0" y="346" width="117.6" height="10"/>
+<text x="0" y="380" font-size="16">MySQL</text>
+<text x="360" y="380" font-size="18" class="b s" text-anchor="end">200</text>
+<path id="mysql.all" class="thin" d="M0 393H360"/>
+<rect id="mysql.wrong" class="wrong" x="0" y="388" width="120" height="10"/>
+</svg>

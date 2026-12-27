@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="443" viewBox="0 0 360 443" role="img" aria-labelledby="title about">
+<title id="title">Extra time against PostgreSQL 19.0</title>
+<desc id="about">Extra time against PostgreSQL 19.0, median: read +1.6% in memory and +1.8% on a disk, write −0.2% in memory and +4.3% on a disk, scan of a table +5.6% in memory and +6.1% on a disk, load −3.5% in memory and −7.4% on a disk.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#f0f6fc}.b{font-weight:600}.m{fill:#9198a1}.s,.wrong{fill:#ff6b4a}.right,.page{fill:#8b949e;fill-rule:evenodd}.empty{fill:none;stroke:#7d8590}.on{fill:#0d1117}.stamp{fill:#0d1117;stroke:#f0f6fc;stroke-width:1.5}.old{fill:none;stroke:#7d8590;stroke-width:1.5;stroke-linejoin:round}.thin{fill:none;stroke:#3d444d}.tick{fill:none;stroke:#7d8590}.way{fill:none;stroke:#f0f6fc;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:4}.dot{fill:#f0f6fc;stroke:#f0f6fc;stroke-width:2}.ring{fill:#0d1117;stroke:#f0f6fc;stroke-width:2}</style>
+<text x="0" y="17" font-size="18" class="b">Extra time against PostgreSQL 19.0</text>
+<text x="0" y="39" font-size="14" class="m">Median and 95% interval.</text>
+<text x="251" y="78" font-size="14" class="m" text-anchor="end">less time</text>
+<text x="271" y="78" font-size="14" class="m">more time</text>
+<text x="0" y="118" font-size="15" class="b">read</text>
+<text x="0" y="140" font-size="14" class="m">in memory</text>
+<text x="150" y="140" font-size="15" class="b" text-anchor="end">+1.6%</text>
+<text x="0" y="164" font-size="14" class="m">on a disk</text>
+<text x="150" y="164" font-size="15" class="b" text-anchor="end">+1.8%</text>
+<text x="0" y="200" font-size="15" class="b">write</text>
+<text x="0" y="222" font-size="14" class="m">in memory</text>
+<text x="150" y="222" font-size="15" class="b" text-anchor="end">−0.2%</text>
+<text x="0" y="246" font-size="14" class="m">on a disk</text>
+<text x="150" y="246" font-size="15" class="b" text-anchor="end">+4.3%</text>
+<text x="0" y="282" font-size="15" class="b">scan of a table</text>
+<text x="0" y="304" font-size="14" class="m">in memory</text>
+<text x="150" y="304" font-size="15" class="b" text-anchor="end">+5.6%</text>
+<text x="0" y="328" font-size="14" class="m">on a disk</text>
+<text x="150" y="328" font-size="15" class="b" text-anchor="end">+6.1%</text>
+<text x="0" y="364" font-size="15" class="b">load</text>
+<text x="0" y="386" font-size="14" class="m">in memory</text>
+<text x="150" y="386" font-size="15" class="b" text-anchor="end">−3.5%</text>
+<text x="0" y="410" font-size="14" class="m">on a disk</text>
+<text x="150" y="410" font-size="15" class="b" text-anchor="end">−7.4%</text>
+<path id="at-10" class="thin" d="M166 92V420"/>
+<path id="at-5" class="thin" d="M213.5 92V420"/>
+<path id="at5" class="thin" d="M308.5 92V420"/>
+<path id="at10" class="thin" d="M356 92V420"/>
+<text x="166" y="438" font-size="14" class="m" text-anchor="start">−10%</text>
+<text x="261" y="438" font-size="14" class="m" text-anchor="middle">0</text>
+<text x="356" y="438" font-size="14" class="m" text-anchor="end">+10%</text>
+<path id="at0" class="way" d="M261 66V420"/>
+<g id="read.memory"><path class="way" d="M271.45 135H285.7"/><circle class="ring" cx="276.2" cy="135" r="5"/></g>
+<g id="read.disk"><path class="way" d="M260.05 159H290.45"/><circle class="dot" cx="278.1" cy="159" r="5"/></g>
+<g id="write.memory"><path class="way" d="M249.6 217H268.6"/><circle class="ring" cx="259.1" cy="217" r="5"/></g>
+<g id="write.disk"><path class="way" d="M280.95 241H325.6"/><circle class="dot" cx="301.85" cy="241" r="5"/></g>
+<g id="scan of a table.memory"><path class="way" d="M309.45 299H330.35"/><circle class="ring" cx="314.2" cy="299" r="5"/></g>
+<g id="scan of a table.disk"><path class="way" d="M303.75 323H328.45"/><circle class="dot" cx="318.95" cy="323" r="5"/></g>
+<g id="load.memory"><path class="way" d="M213.5 381H232.5"/><circle class="ring" cx="227.75" cy="381" r="5"/></g>
+<g id="load.disk"><path class="way" d="M182.15 405H204.95"/><circle class="dot" cx="190.7" cy="405" r="5"/></g>
+</svg>
