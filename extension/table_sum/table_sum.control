@@ -1,0 +1,5 @@
+comment = 'one number per table, the same on every server that holds the same rows'
+default_version = '1.0'
+module_pathname = '$libdir/table_sum'
+relocatable = false
+requires = 'plpgsql'
