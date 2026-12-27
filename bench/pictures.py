@@ -20,7 +20,7 @@ import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif"
-COLOURS = {"light": dict(ground="#ffffff", ink="#1f2328", muted="#59636e", quiet="#818b98", faint="#d1d9e0", metal="#6f7a87", strong="#cf2e0e"),
+COLOURS = {"light": dict(ground="#ffffff", ink="#1f2328", muted="#59636e", quiet="#818b98", faint="#d1d9e0", metal="#6c7784", strong="#cf2e0e"),
            "dark": dict(ground="#0d1117", ink="#f0f6fc", muted="#9198a1", quiet="#7d8590", faint="#3d444d", metal="#8b949e", strong="#ff6b4a")}
 KINDS = {"bitflip": ("one bit", "flipped"), "torn": ("only half", "written"), "misplaced_same_table": ("other page,", "same table"),
          "misplaced_other_table": ("page of", "another table"), "zeroed": ("nothing", "but zeros"), "lost_write": ("last write", "lost")}
@@ -295,8 +295,8 @@ def read(d, narrow):
 
 
 def switch(d, narrow):
-    steps = (("1", "join", "copies the running server and follows it"), ("2", "compare", "proves that every table is equal"),
-             ("3", "take-over", "changes places after an orderly stop"), ("4", "follow", "keeps the old server as the way back"))
+    steps = (("1", "join", "IngotSQL copies your server and follows it"), ("2", "compare", "checks every table, writers pause briefly"),
+             ("3", "take-over", "you stop the old server, IngotSQL takes over"), ("4", "follow", "the old server follows and is the way back"))
     # Where each step is on the line of time: x of its mark, and where the bar of the old server ends and that of the new one starts
     (one, two, three, four), old_ends, new_starts, left, right = ((24, 112, 217, 282), 204, 230, 0, 360) if narrow else ((172, 347, 527, 702), 512, 542, 160, 840)
     app, before, after = (88, 131, 219) if narrow else (62, 88, 172)
@@ -306,14 +306,15 @@ def switch(d, narrow):
         d.path(f"M{a + 5} {y}H{b - 5}L{b} {y + high}H{a}Z", "page", y + high)
         d.text(a + 14, y + high / 2 + 5.5, "takes changes", 0, "on")
 
-    title = "Your application waits once, for one restart"
+    title = "One restart to switch, one to go back"
     if narrow:
-        d.text(0, 16, "Your application waits once,", 16, "b")
-        d.text(0, 37, "for one restart", 16, "b")
+        d.text(0, 16, "One restart to switch,", 16, "b")
+        d.text(0, 37, "one to go back", 16, "b")
         d.text(0, app - 14, "Your application")
         d.text(0, before - 8, "PostgreSQL 19")
-        d.text(one + 14, after + high / 2 - 10, "IngotSQL follows")
-        d.text(four + 14, before + high / 2 - 10, "follows")
+        d.text(one + 14, after + high / 2 - 10, "IngotSQL")
+        d.text(one + 90, after + high / 2 - 10, "follows", 0, "m")
+        d.text(four + 14, before + high / 2 - 10, "follows", 0, "m")
     else:
         d.text(0, 18, title, 16, "b")
         for y, words in ((app, "Your application"), (before + high / 2, "PostgreSQL 19"), (after + high / 2, "IngotSQL")):
@@ -343,8 +344,8 @@ def switch(d, narrow):
             for k, line in enumerate(textwrap.wrap(words, 21)):
                 d.text(x - 12, y + 22 + 18 * k, line)
     return title, ("Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. "
-                   "2, compare: both prove that every table is equal. 3, take-over: they change places, and the application waits for one restart. "
-                   "4, follow: PostgreSQL 19 follows IngotSQL and stays as the way back.")
+                   "2, compare: it checks every table, and writers pause briefly. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. "
+                   "4, follow: PostgreSQL 19 follows IngotSQL and is the way back.")
 
 
 def cost(d, narrow):

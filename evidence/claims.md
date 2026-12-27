@@ -263,7 +263,7 @@ PostgreSQL 19 no password login works with such a server unless the client switc
 
 ### Moving a running server here and back
 
-`switch/ingotsql-switch` moves PostgreSQL 19 to our build while eight clients transfer money. Their connection string names
+[ingotsql-switch](../docs/switch.md) moves PostgreSQL 19 to our build while eight clients transfer money. Their connection string names
 both servers. Our build joins as a standby, both compute one number per table for the same moment, they change places, and
 PostgreSQL follows. Then the same way back. A ninth client writes without waiting for the disk. PostgreSQL keeps its settings
 outside the data directory, as on Debian and Ubuntu. This ran on the shared machine, so the pauses in the file say nothing
@@ -271,10 +271,11 @@ about speed.
 
 | # | Claim | Result | Raw data |
 | --- | --- | --- | --- |
-| 22 | No confirmed transaction is lost or done twice on the way there and back | 0 of 460,984 lost, 0 twice, total balance right | [switch](2026-12-27-seven-patches-switch.json) |
+| 22 | No confirmed transaction is lost or done twice on the way there and back | 0 of 329,178 lost, 0 twice, total balance right | [switch](2026-12-27-eight-patches-switch.json) |
 | 23 | Both servers have the same content, while people write | equal 3 of 3 times, and one changed row was found | the same file |
 | 24 | The tool refuses where going on would lose data | 5 of 5: another major version, a missing extension, an old server that still runs, one that was killed, one that went on alone | the same file |
 | 25 | `pg_upgrade` from PostgreSQL 15.20, 16.16, 17.12 and 18.7 keeps every table as it was | 4 of 4, one number per table | [upgrade](2026-12-27-seven-patches-upgrade.txt) |
+| 26 | It works with the packages that people have: PostgreSQL 19 from apt.postgresql.org on Ubuntu 24.04, there and back, and an upgrade from PostgreSQL 16 | 19 of 19 steps | [packages](2026-12-27-eight-patches-switch-packages.txt) |
 
 ## What it costs
 
@@ -525,6 +526,18 @@ done
 python3 $T/rivals.py --report $W/run/rivals.json $W/run/mysql-*/rivals.json
 CPUS=24 MEMORY=24 LIMIT=600 sh $T/sandbox.sh $T/margin.py $W/run/margin --vanilla $I/pg19/bin --ours $I/ours/bin \
   --client $I/pg19/bin
+```
+
+Rows 19 to 21 need OpenSSL 3.5 in both builds, and `$OLD` is a folder with a `libpq` that uses an older one. Rows 22 to 24
+need the extension in both, and `$PG17` is a server of another version. `package.sh` installs packages and changes servers, so
+run it as root on an empty Ubuntu 24.04 that you can throw away:
+
+```sh
+sh $T/sandbox.sh bench/connections/quantum.py $W/run/connections --vanilla $I/pg19/bin --ours $I/ours/bin --older $OLD --openssl $(command -v openssl)
+sh $T/sandbox.sh bench/connections/middle.py $W/run/attacks --engine postgresql=$I/pg19/bin --engine ours=$I/ours/bin
+for v in pg19 ours; do make -C extension/table_sum PG_CONFIG=$I/$v/bin/pg_config clean install; done
+CPUS=8 LIMIT=280 sh $T/sandbox.sh bench/switch/switch.py $W/run/switch --vanilla $I/pg19/bin --ours $I/ours/bin --earlier $PG17/bin
+bash bench/switch/package.sh "$HOME/result"
 ```
 
 The seeds of runs 1 to 4 were 41, 42, 51 and 61. Runs 1 and 3 had `-c crash_recovery_margin=5` in `--options`, runs 3 and 4

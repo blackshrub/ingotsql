@@ -4,15 +4,15 @@
 another table, IngotSQL notices and answers with the right copy from the standby.
 
 It is still PostgreSQL 19 and passes its [600 core, isolation and contrib
-tests](evidence/2026-12-27-seven-patches-regress.txt). Your files stay as they are: **[switch with one restart, and go back
-the same way](#switch-and-go-back)**.
+tests](evidence/2026-12-27-eight-patches-regress.txt). **[Move a running PostgreSQL 19 here with
+four commands, and go back the same way](#switch-and-go-back)**.
 
-Early work. Do not keep production data on it yet.
+Early work. Try it with a copy of your server first, and do not keep production data on it yet.
 
 <p>
 <picture>
-  <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/pages-narrow-dark.svg">
-  <source media="(max-width: 1160px)" srcset="pictures/pages-narrow-light.svg">
+  <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/pages-narrow-dark.svg">
+  <source media="(max-width: 1279px)" srcset="pictures/pages-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/pages-dark.svg">
   <img src="pictures/pages-light.svg" alt="Out of 600 damaged pages, PostgreSQL 19.0 gave 300 wrong answers without an error and 300 errors, with a standby or not. IngotSQL gave 600 right answers with a standby, and 600 errors and 0 wrong answers without one.">
 </picture>
@@ -23,6 +23,54 @@ data](evidence/2026-12-27-seven-patches-damage.json)). Real disks do it rarely. 
 disks](https://www.usenix.org/conference/fast-08/analysis-data-corruption-storage-stack) (2004 to 2007) found wrong
 checksums on 0.66% of the SATA disks and 0.06% of the enterprise disks in their first 17 months, and traces of lost or
 misdirected writes on 365 disks.
+
+## Switch, and go back
+
+Keep the server that you have. IngotSQL runs next to it until you trust it. Then your old server becomes the way back.
+
+| You run | What works today |
+| --- | --- |
+| PostgreSQL 19 | The four commands below, or [one restart on the same files](docs/switch.md#on-the-same-files) |
+| PostgreSQL 15 to 18 | [`pg_upgrade --copy`](docs/switch.md#from-postgresql-15-to-18) ([raw data](evidence/2026-12-27-seven-patches-upgrade.txt)). Your application stops while it runs. The old files stay, without later changes |
+| PostgreSQL at a cloud provider | `pg_dump` |
+| Oracle, SQL Server, MySQL, Db2 | Nothing yet ([roadmap](ROADMAP.md#switch-from-what-you-have)) |
+
+Build it with the options of your server, or it cannot read values that a package compressed with lz4:
+
+```sh
+LIKE=/usr/lib/postgresql/19/bin/pg_config sh build.sh /opt/ingotsql
+export PATH=/opt/ingotsql/inst/ours/bin:$PATH
+```
+
+<p>
+<picture>
+  <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/switch-narrow-dark.svg">
+  <source media="(max-width: 1279px)" srcset="pictures/switch-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="pictures/switch-dark.svg">
+  <img src="pictures/switch-light.svg" alt="Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. 2, compare: it checks every table, and writers pause briefly. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. 4, follow: PostgreSQL 19 follows IngotSQL and is the way back.">
+</picture>
+</p>
+
+```sh
+# on the new machine
+ingotsql-switch join "host=db1 user=postgres" /data/ingotsql
+ingotsql-switch compare "host=db1 user=postgres" "host=db2 user=postgres"
+ingotsql-switch take-over /data/ingotsql
+# on the old one
+ingotsql-switch follow /var/lib/postgresql/19/main "host=db2 user=postgres"
+```
+
+In our test eight clients wrote all the while, there and back: 329,178 confirmed transactions, none lost, none done twice
+([raw data](evidence/2026-12-27-eight-patches-switch.json)). At step 3 the old server closes every connection, as in any
+restart, so an application has to connect again and ask whether its last transaction arrived.
+[The guide](docs/switch.md) has every step.
+
+- **Do my applications change?** Only the connection string, which names both servers. The JavaScript driver `pg` takes one
+  address, and the guide says what to do. Other drivers and extensions are not tested yet.
+- **Could data differ, and nobody notices?** Step 2 compares the tables while people write. Unlogged tables are the exception:
+  PostgreSQL never sends their rows, so they arrive empty. `join` names them.
+- **What if I stop halfway?** Before step 3 the old server still does all the work: stop IngotSQL and delete the copy. Between
+  steps 3 and 4 do not start the old server, or two servers accept changes. After step 4 it gets every new change.
 
 ## What one lost write does
 
@@ -41,37 +89,12 @@ log             nothing repaired
 **A standby alone does not save you.** The first SELECT marks the row as committed. With PostgreSQL 19.0 this writes the
 whole old page into the WAL, and the standby, which had 1000, takes it over. `pg_checksums` finds no bad checksum.
 
-## Switch, and go back
-
-IngotSQL opens the data directory of PostgreSQL 19 as it is. Try it on a copy first:
-
-```sh
-old=/usr/pgsql-19 new=/path/inst/ours data=/path/to/data
-$old/bin/pg_ctl -D $data stop
-$new/bin/pg_ctl -D $data start
-```
-
-To go back, exchange `old` and `new`, with IngotSQL's settings taken out of `postgresql.conf`.
-
-- **Do my applications change?** No. The SQL parser and the client libraries are PostgreSQL's own, and its tests pass. Other
-  extensions and drivers are not tested yet.
-- **How long does it stop?** For one restart. Nothing is copied or converted.
-- **Could data differ, and nobody notices?** [Our test](bench/damage/swap.py) starts the two in turns, 10 times, also after
-  `kill -9`. Each found the rows that the last one had left ([raw data](evidence/2026-12-27-seven-patches-swap.json)).
-- **Is there a way back?** Yes. The test went back three times, with everything written since.
-
-If your server was built `--with-lz4`, add that to [build.sh](build.sh), or IngotSQL cannot read its compressed values.
-
-`pg_upgrade` works with copy, link and swap from PostgreSQL 19 ([raw data](evidence/2026-12-27-seven-patches-swap.json)),
-and from 15, 16, 17 and 18 ([raw data](evidence/2026-12-27-seven-patches-upgrade.txt)). For Oracle, SQL Server, MySQL and
-Db2 there is nothing yet ([roadmap](ROADMAP.md#switch-from-oracle-and-others)).
-
 ## What we measured
 
 <p>
 <picture>
-  <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/power-cuts-narrow-dark.svg">
-  <source media="(max-width: 1160px)" srcset="pictures/power-cuts-narrow-light.svg">
+  <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/power-cuts-narrow-dark.svg">
+  <source media="(max-width: 1279px)" srcset="pictures/power-cuts-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/power-cuts-dark.svg">
   <img src="pictures/power-cuts-light.svg" alt="After 400 power cuts on a disk that forgets its last 20 flushes, PostgreSQL 19.0 came back wrong without an error 206 times, wrong but reported 17 times, with an error or not at all 68 times, right with a false alarm 6 times and right 103 times. IngotSQL came back right 399 times, and gave 1 error: it asked for a decision before it started.">
 </picture>
@@ -90,8 +113,8 @@ This was with four of our eight patches. With all eight, 400 more cuts came back
 
 <p>
 <picture>
-  <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/databases-narrow-dark.svg">
-  <source media="(max-width: 1160px)" srcset="pictures/databases-narrow-light.svg">
+  <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/databases-narrow-dark.svg">
+  <source media="(max-width: 1279px)" srcset="pictures/databases-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/databases-dark.svg">
   <img src="pictures/databases-light.svg" alt="Wrong answers without an error, out of 600 damaged blocks: none from IngotSQL, CockroachDB, YugabyteDB and TiDB, 1 from ClickHouse, 56 from DuckDB, 196 from PostgreSQL and 200 from MySQL.">
 </picture>
@@ -116,8 +139,8 @@ More tests:
 
 <p>
 <picture>
-  <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/read-narrow-dark.svg">
-  <source media="(max-width: 1160px)" srcset="pictures/read-narrow-light.svg">
+  <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/read-narrow-dark.svg">
+  <source media="(max-width: 1279px)" srcset="pictures/read-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/read-dark.svg">
   <img src="pictures/read-light.svg" alt="A page comes from the disk and does not fit its fingerprint, which is kept outside the page. The right copy comes from the standby, the query gets the right answer, and the page on the disk is repaired.">
 </picture>
@@ -131,8 +154,8 @@ synchronous standby.
 
 <p>
 <picture>
-  <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/cost-narrow-dark.svg">
-  <source media="(max-width: 1160px)" srcset="pictures/cost-narrow-light.svg">
+  <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/cost-narrow-dark.svg">
+  <source media="(max-width: 1279px)" srcset="pictures/cost-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/cost-dark.svg">
   <img src="pictures/cost-light.svg" alt="Extra time against PostgreSQL 19.0, median: checkpoint after 300 new tables +8.0% in memory and +0.1% on a disk, scan of a table +5.6% in memory and +6.1% on a disk, write −0.2% in memory and +4.3% on a disk, 300 new tables +2.5% in memory and +2.9% on a disk, read +1.6% in memory and +1.8% on a disk, load −3.5% in memory and −7.4% on a disk.">
 </picture>

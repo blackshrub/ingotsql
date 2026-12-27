@@ -185,7 +185,7 @@ def snapshots(lock, left, right, tables):
                 lock.ask(f"BEGIN; SET LOCAL statement_timeout = '2s'; LOCK TABLE {tables} IN SHARE MODE")
             if in_recovery(right):
                 end = lock.one("SELECT pg_logical_emit_message(false, 'ingotsql-switch', '', true)")      # everything that is visible now comes before it
-                wait("the new server to catch up", 2, lambda: right.one(f"SELECT pg_last_wal_replay_lsn() >= '{end}'") == "t")
+                wait("the new server to catch up", max(0.1, 2 - (time.monotonic() - start)), lambda: right.one(f"SELECT pg_last_wal_replay_lsn() >= '{end}'") == "t")
             for s in (left, right):
                 s.ask("BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1")
             return time.monotonic() - start
@@ -280,7 +280,7 @@ def follow(a):
 def main():
     global BIN
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--bin", type=Path, help="folder with the programs of the server on this machine, for example /usr/lib/postgresql/19/bin")
+    ap.add_argument("--bin", type=Path, help="folder with the programs of the server on this machine (default: the folder of this file, the PATH, or that of the packages)")
     ap.add_argument("--user", default="postgres", help="database user for the server on this machine (default: postgres)")
     commands = ap.add_subparsers(dest="command", required=True, metavar="join|compare|take-over|follow")
     j, c, t, f = (commands.add_parser(x) for x in ("join", "compare", "take-over", "follow"))
@@ -295,9 +295,10 @@ def main():
     if "--" in mine:
         mine, more = mine[:mine.index("--")], mine[mine.index("--") + 1:]
     a = ap.parse_args(mine)
-    BIN = a.bin or (Path(shutil.which("pg_ctl")).resolve().parent if shutil.which("pg_ctl") else None)
+    usual = [Path(__file__).resolve().parent, *(Path(shutil.which("pg_ctl")).resolve().parent for _ in "1" if shutil.which("pg_ctl")), Path("/usr/lib/postgresql/19/bin"), Path("/usr/pgsql-19/bin")]
+    BIN = a.bin or next((x for x in usual if (x / "pg_ctl").exists()), None)      # beside this file, in the PATH, or where packages put them
     if not BIN:
-        ap.error("pg_ctl is not in the PATH, so say where it is with --bin")
+        ap.error("cannot find pg_ctl, so say with --bin in which folder it is")
     if any("://" in x for x in (getattr(a, "old", ""), getattr(a, "new", ""))):
         ap.error('write the connection like this: "host=db1 port=5432 user=postgres"')
     try:
