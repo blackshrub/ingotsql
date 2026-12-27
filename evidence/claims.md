@@ -17,33 +17,36 @@ was asked for by primary key.
 | 5 | After those kills the map still works: 600 zeroed pages | 600 caught, 600 healed | not run | not run | [crash](2026-12-26-crash.json) |
 | 6 | A PostgreSQL 19 data directory opens in our build and goes back, also after a kill, and `pg_upgrade` works with copy, link and swap | 10 starts and 3 upgrades, same content, 0 false alarms | is the other half of the test | not run | [swap](2026-12-26-swap.json) |
 | 7 | Passes the core, isolation and contrib tests of PostgreSQL 19.0 | 600 of 600 | 600 of 600 | not run | [regress](2026-12-26-regress.txt) |
-| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
+| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-six-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
 | 9 | A power cut at a random moment loses no confirmed transaction | 400 cuts, 0 lost | 400 cuts, 0 lost | 194 cuts, 0 lost | ours [1](2026-12-26-powercut-ours-1.json) [2](2026-12-26-powercut-ours-2.json), PostgreSQL [1](2026-12-26-powercut-postgresql-1.json) [2](2026-12-26-powercut-postgresql-2.json), [pgrust](2026-12-26-powercut-pgrust.json) |
 | 10 | After a power cut no healthy page is called damaged | 0 of 400 cuts | 6 of 400 cuts | 4 of 194 cuts | the same files |
 
-Row 8 was measured with all five patches, and with [four](2026-12-26-tap-repeat.txt) it gave the same. With the default
-settings 12 checks in 6 of the 58 files of `src/test/recovery` fail, and 33 checks did not run because two of those files stop
-at a failure. All 12 expect that old WAL is removed at once, or that a replication slot becomes invalid because its WAL is
-gone. `crash_recovery_margin` keeps that WAL a minute longer.
+Row 8 was measured with all six patches. With [four](2026-12-26-tap-repeat.txt) and [five](2026-12-27-tap.txt) it gave the
+same. With the default settings 12 checks in 6 of the 58 files of `src/test/recovery` fail, and 33 checks did not run
+because two of those files stop at a failure. All 12 expect that old WAL is removed at once, or that a replication slot
+becomes invalid because its WAL is gone. `crash_recovery_margin` keeps that WAL a minute longer.
 
-The other rows show the first measurements. With all four patches they gave the same result again: 600
-damaged pages ([damage](2026-12-26-damage-repeat.json)), 73 kills with 9,707 confirmed transactions
-([crash](2026-12-26-crash-repeat.json)), moving to PostgreSQL 19 and back ([swap](2026-12-26-swap-repeat.json)), the 600
-tests ([regress](2026-12-26-regress-repeat.txt)) and 200 power cuts on an honest disk with 24,810 confirmed
-transactions, 0 lost and no false alarm ([power cut](2026-12-26-powercut-ours-repeat.json)). PostgreSQL lost 0 of 25,622 in
-200 cuts and had no false alarm this time ([power cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was not part of
-the repeat.
+The other rows show the first measurements. The tests ran again with every later patch:
 
-The fifth patch changed how the map is kept, so the tests ran again with all five patches on 2026-12-27. 600 damaged pages
-gave no wrong answer ([damage](2026-12-27-damage.json)). 32 kills with 3,843 confirmed transactions lost none
-([crash](2026-12-27-crash.json)). A data directory moved to PostgreSQL 19 and back ([swap](2026-12-27-swap.json)), and to the
-build with four patches and back ([swap](2026-12-27-swap-four-patches.json)). The 600 tests passed
-([regress](2026-12-27-regress.txt)). 200 power cuts on an honest disk lost 0 of 26,381 transactions
-([power cut](2026-12-27-powercut-ours.json)). 400 cuts on a disk that forgets lost 0 of 16,714, and 399 of the 400 starts were
-right ([1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json)
-[4](2026-12-27-forgetful-disk-ours-4.json)). The other one asked for a decision first, for the reason given under "Not proven".
-All 60 staged failures ended as they should ([staged](2026-12-27-staged-failures-ours.json)). One of these tests used to read
-from a server that was still recovering from its archive. It could then blame a server that was right, so it now waits.
+| Test | Four patches | Five patches | Six patches |
+| --- | --- | --- | --- |
+| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) |
+| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) |
+| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) |
+| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) |
+| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) |
+| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) |
+| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) |
+| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) |
+
+None of these runs called a healthy page damaged. In the 1 start with five patches and the 3 with six that were not right,
+the server asked for a decision first, for the reason given under "Not proven". When row 9 was repeated, PostgreSQL lost 0
+of 25,622 in 200 cuts and had no false alarm this time ([power cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was
+not part of the repeats.
+
+Two of the staged failures blamed servers that were right, so we corrected them. One read from a server that was still
+recovering from its archive. The other restarted a standby that then asks for no new WAL, and unmodified PostgreSQL 19 does
+the same there.
 
 The kinds of damage:
 
@@ -132,11 +135,35 @@ cuts with 0 of 17,905 transactions lost ([1](2026-12-26-forgetful-disk-first-ver
 [4](2026-12-26-forgetful-disk-first-version-4.json)). It ended 41 of the 60 situations wrong, some of them without an error
 ([staged](2026-12-26-staged-failures-first-version.json)).
 
+### A damaged page on the standby
+
+A standby repairs a page with a copy from its primary. The primary is ahead, so its page can hold changes that the standby
+has not replayed yet. The copy therefore counts from the point in the WAL at which the primary made it. A query waits until
+the standby has replayed that far. If recovery itself needs the page, it skips the changes of this one page until it gets
+there, and then puts the copy in its place.
+
+`standby.py` builds 22 situations. The disk of the standby damages a page of a table, an index, a sequence or a visibility
+map, or keeps an old one. The primary changes the page meanwhile, is down, drops or shortens the table, or has the same
+damage. The standby is killed or promoted while it waits, or it was the primary before. In three situations many clients
+change the same few pages for 12 seconds while the disk damages one after the other. In 14 situations the standby has to get
+its page back. In 4 the page is not needed any more and recovery has to go on. In 3 nobody can give the right page, and
+queries have to say so. In 1 a sequence must not give a value twice.
+
+| # | Claim | Ours | PostgreSQL 19.0 |
+| --- | --- | --- | --- |
+| 16 | Every situation with a damaged page on the standby ends as it should | 22 of 22 | 3 of 22 |
+
+Raw data: [ours](2026-12-27-damaged-standby-ours.json), [ours with internal
+assertions](2026-12-27-damaged-standby-ours-assertions.json), [PostgreSQL](2026-12-27-damaged-standby-postgresql.json).
+PostgreSQL has no repair, so in 14 of the situations an error is the best that it can do. In 14 of its other 19 the standby
+stopped. In 4 a query got an error and the page stayed damaged. In 1, with an old page, the query got wrong rows and no
+error.
+
 ## What it costs
 
 Extra time with the map on, compared with the same build with the map off. Median and 95% interval. This was
 measured with the first four patches. The fifth keeps parts of the map in memory and gives small tables shared files, to make
-reads, new tables and checkpoints cheaper. How much it saves is not measured yet.
+reads, new tables and checkpoints cheaper. How much it saves is not measured yet, and neither is what the sixth costs.
 
 | Situation | Cost | Interval | Raw data |
 | --- | --- | --- | --- |
@@ -273,7 +300,12 @@ What to know about these numbers:
   Settings changed with `ALTER SYSTEM` in the last minute can be gone. A table file that lost its end is not noticed. The
   last two are the same in PostgreSQL.
 - Power loss on real hardware, and on another file system than ext4.
-- A damaged standby. The same check runs there, but it was not tested and the standby is not repaired.
+- Damage on a standby at random moments. Row 16 has only staged situations.
+- What the repair of a standby cannot do. If a file has lost pages at its end, recovery stops, as in PostgreSQL. With
+  `recovery_min_apply_delay` a page can stay unreadable for as long as that delay. A query gives up after
+  `pg_selfheal.timeout` (5 s) and may work when it is tried again. If the standby is promoted while it still waits for a copy,
+  the page is lost, and what the disk had there is overwritten. The primary does not give away the page of a sequence
+  while that hands out values without WAL.
 - Damage to WAL, the control file, the commit log or the free space map. The map does not cover them.
 - Pages that nobody has written since the map was started, for example right after moving from PostgreSQL 19 or on a new
   standby. Until their next write only the checksum protects them.
@@ -299,7 +331,7 @@ sh $T/sandbox.sh $T/swap.py $W/run/swap --vanilla $I/pg19/bin --ours $I/ours/bin
 CPUS=20 MEMORY=24 sh $T/sandbox.sh $T/overhead.py $W/run/overhead --vanilla $I/pg19/bin --ours $I/ours/bin --client $I/pg19/bin
 ```
 
-Rows 11 to 15, and the cost of not trusting the disk:
+Rows 11 to 16, and the cost of not trusting the disk:
 
 ```sh
 FORGET="--client $I/pg19/bin --machines 4 --cuts 25 --confirm 100 --lie 20 --standby"
@@ -310,6 +342,8 @@ CPUS=16 MEMORY=28 LIMIT=290 sh $T/sandbox.sh $T/powercut.py $W/run/forget-postgr
   --engine $I/pg19/bin $FORGET --seed 42
 CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/recovery.py $W/run/staged-ours --engine $I/ours/bin
 CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/recovery.py $W/run/staged-postgresql --name postgresql --engine $I/pg19/bin
+CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/standby.py $W/run/standby-ours --engine $I/ours/bin
+CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/standby.py $W/run/standby-postgresql --name postgresql --engine $I/pg19/bin
 CPUS=24 MEMORY=24 LIMIT=600 sh $T/sandbox.sh $T/margin.py $W/run/margin --vanilla $I/pg19/bin --ours $I/ours/bin \
   --client $I/pg19/bin
 ```

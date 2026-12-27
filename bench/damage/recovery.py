@@ -216,6 +216,10 @@ class Pair:
             subprocess.run(["cp", "-a", Path(a.work) / "template", node.data], check=True)
         (self.s.data / "standby.signal").touch()
 
+    def failure(self, error):
+        """What a case found that could not go on."""
+        return f"failed: {error}".replace(str(self.dir), "")
+
     def up(self):
         self.p.start(), self.s.start()
         if not (self.p.ready() and self.s.ready()):
@@ -451,7 +455,10 @@ def fetched_wal_lost_again(x):
 @case("right")
 def standby_far_behind(x):
     """The standby has received 200 MB of WAL that it has not replayed yet."""
+    x.p.options["max_wal_size"] = "1GB"     # no checkpoint in the middle of the 200 MB
     x.up()
+    # A standby that restarts with a commit it has not replayed yet waits an hour for it, and PostgreSQL does not ask for new WAL before that.
+    x.p.sql("SET synchronous_commit = remote_apply; INSERT INTO t VALUES (0, 'replayed')")
     x.s.stop()
     x.s.start(recovery_min_apply_delay="1h").ready()
     x.work()
@@ -1386,11 +1393,11 @@ def pages_do_not_wait_for_ever(x):
 
 def judge(a, name):
     want, run = CASES[name]
-    began, x = time.time(), Pair(a, name)
+    began, x = time.time(), a.pair(a, name)
     try:
         found = run(x)
     except (RuntimeError, OSError, subprocess.SubprocessError) as e:
-        found = f"failed: {e}"
+        found = x.failure(e)
     finally:
         x.close()
     if found == want and not a.keep:
@@ -1398,8 +1405,8 @@ def judge(a, name):
     return {"case": name, "what": run.__doc__, "wanted": want, "found": found, "seconds": round(time.time() - began, 1)}
 
 
-def main():
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(description=__doc__, pair=Pair, more="", out="recovery.json"):
+    p = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--work", required=True, help="scratch directory, is overwritten")
     p.add_argument("--engine", required=True, help="bin directory of the build")
     p.add_argument("--name", default="ours")
@@ -1407,6 +1414,7 @@ def main():
     p.add_argument("--parallel", type=int, default=10)
     p.add_argument("--keep", action="store_true", help="keep the data directories of cases that went well")
     a = p.parse_args()
+    a.pair = pair
     a.ours = any((Path(a.engine).parent / "share").rglob("pg_selfheal.control"))
     for old in Path(a.work).iterdir():
         shutil.rmtree(old) if old.is_dir() else old.unlink()
@@ -1415,14 +1423,14 @@ def main():
     a_dir = argparse.Namespace(dir=Path(a.work), bin=Path(a.engine), ours=a.ours)
     node = Node(a_dir, "template", 5432, {})
     node.start().ready()
-    node.sql("CREATE TABLE t AS SELECT g, repeat('x', 100) pad FROM generate_series(1, 20000) g" + ("; CREATE EXTENSION pg_selfheal" if a.ours else ""))
+    node.sql("CREATE TABLE t AS SELECT g, repeat('x', 100) pad FROM generate_series(1, 20000) g" + ("; CREATE EXTENSION pg_selfheal" if a.ours else "") + more)
     node.stop()
     with ThreadPoolExecutor(a.parallel) as pool:
         results = list(pool.map(lambda name: judge(a, name), a.only or CASES))
     for r in results:
         print(f"{'ok  ' if r['found'] == r['wanted'] else 'NOT '} {r['case']}: {r['found']} ({r['seconds']} s)" + ("" if r["found"] == r["wanted"] else f", wanted: {r['wanted']}"))
     bad = sum(r["found"] != r["wanted"] for r in results)
-    (Path(a.work) / "recovery.json").write_text(json.dumps({"engine": a.name, "cases": len(results), "as_wanted": len(results) - bad, "results": results}, indent=1))
+    (Path(a.work) / out).write_text(json.dumps({"engine": a.name, "cases": len(results), "as_wanted": len(results) - bad, "results": results}, indent=1))
     print(f"{len(results) - bad} of {len(results)} cases as wanted")
     sys.exit(bad > 0 and a.ours)
 

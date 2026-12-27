@@ -7,7 +7,8 @@ PostgreSQL 19 that notices damaged data and repairs it.
 A disk can report success and still return an old page, an empty page, or the page with the same number from another
 table. PostgreSQL's checksums accept all three, and the query gives a wrong answer without an error. IngotSQL keeps a
 fingerprint of the last written version of every page in a separate map and compares it when the page is read. With a
-standby it then fetches the good copy, and the query gets the right answer.
+standby it then fetches the good copy, and the query gets the right answer. A standby repairs its own pages with copies from
+the primary.
 
 A disk can also confirm a write that is still in its cache. After a power cut the newest transactions are then gone, and
 PostgreSQL starts without a word. IngotSQL starts further back and fetches what is missing from the standby.
@@ -22,6 +23,7 @@ IngotSQL is a series of patches on PostgreSQL 19.0. A PostgreSQL 19 data directo
 | Read 600 damaged pages, with a standby | 600 right answers | 300 errors, 300 wrong answers |
 | Cut the power at 400 random moments | 0 confirmed transactions lost | 0 confirmed transactions lost |
 | The same with a synchronous standby, on a disk that forgets its last 20 flushes | 0 of 16,772 confirmed transactions lost. After 1 of 400 cuts the server asked for a decision before it started | 2,174 of 19,093 lost. 206 of 400 cuts gave wrong answers without an error |
+| Damage a page of the standby in 22 staged situations | 22 end as they should | 3 end as they should. In 14 the standby stops |
 | PostgreSQL's core, isolation and contrib tests | 600 of 600 pass | 600 of 600 pass |
 
 These protections cost some speed, and a start after a power cut takes two to three times as long as with PostgreSQL.
@@ -37,12 +39,15 @@ This downloads PostgreSQL 19.0, checks its SHA-256 and builds it twice: unmodifi
 `inst/ours`. It needs a C compiler and the development files of OpenSSL, ICU, zstd and libxml2. The commands for the
 tests are at the end of [evidence/claims.md](evidence/claims.md).
 
-The map is on by default. To repair pages from a standby, run `CREATE EXTENSION pg_selfheal` and set this on the primary:
+The map is on by default. To repair pages, run `CREATE EXTENSION pg_selfheal` on the primary and set this on both servers:
 
 ```
 shared_preload_libraries = 'pg_selfheal'
-pg_selfheal.source = 'host=standby.example dbname=postgres'
+pg_selfheal.source = 'host=one.example,two.example dbname=postgres'
 ```
+
+The primary then asks the standby, and the standby asks the primary, also after they have changed their roles. If you had the
+extension from an earlier version, drop it and create it again.
 
 Add `synchronous_standby_names = '*'` and every commit waits for the standby. Then a disk that forgets costs no confirmed
 transaction. `crash_recovery_margin` (60 s) says how far back such a disk may forget. 0 turns this off.

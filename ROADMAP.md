@@ -109,8 +109,9 @@ lost.
    confirmed. The cases that are left are under "Not proven" in the claims.
 2. **Know the gap.** Run R1 to R3, T1, T2 and A1 to A3 once against all seven on one machine. This decides how much work
    steps 5 to 7 need.
-3. **Repair on the standby too, and a cheaper map.** The fifth patch keeps the map in memory and puts small tables in shared
-   files. It passes the same tests as before. How much it saves is not measured yet.
+3. **Repair on the standby too, and a cheaper map.** The sixth patch repairs pages on the standby. The fifth keeps the map in
+   memory and puts small tables in shared files. Both pass the same tests as before. How much the fifth saves is not measured
+   yet.
 4. **Failover without loss** (R4, U1 to U3, D1, D2). It has to be faster than the elections of the distributed databases.
 5. **Transactions on one server** (T1, T2). First level with the fastest rival, then ahead of it.
 6. **Analytics** (A1 to A4). ClickHouse and DuckDB store columns and PostgreSQL stores rows, so this needs a second storage

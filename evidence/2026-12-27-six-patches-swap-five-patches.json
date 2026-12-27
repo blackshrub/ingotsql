@@ -1,0 +1,86 @@
+[
+ {
+  "steps": [
+   {
+    "by": "postgresql",
+    "ended_with": "stop",
+    "content_ok": true,
+    "map": "8cb09e58c759c24a"
+   },
+   {
+    "by": "ours",
+    "ended_with": "stop",
+    "content_ok": true,
+    "map": "f764656229552fd"
+   },
+   {
+    "by": "ours",
+    "ended_with": "kill",
+    "content_ok": true,
+    "map": "f764656229552fd"
+   },
+   {
+    "by": "ours",
+    "ended_with": "stop",
+    "content_ok": true,
+    "map": "f764656229552fd"
+   },
+   {
+    "by": "postgresql",
+    "ended_with": "stop",
+    "content_ok": true,
+    "map": "832ab10ed1adba5"
+   },
+   {
+    "by": "ours",
+    "ended_with": "kill",
+    "content_ok": true,
+    "map": "81b1553a03d67892"
+   },
+   {
+    "by": "postgresql",
+    "ended_with": "kill",
+    "content_ok": true,
+    "map": "5faba6b11d4b7811"
+   },
+   {
+    "by": "ours",
+    "ended_with": "stop",
+    "content_ok": true,
+    "map": "871a4dc2247ee7e0"
+   },
+   {
+    "by": "postgresql",
+    "ended_with": "kill",
+    "content_ok": true,
+    "map": "a472f2071f9f4e1c"
+   },
+   {
+    "by": "ours",
+    "ended_with": "stop",
+    "content_ok": true,
+    "map": "cb051a8d8806fc58"
+   }
+  ],
+  "false_alarms": [],
+  "passed": true
+ },
+ {
+  "mode": "copy",
+  "content_ok": true,
+  "false_alarms": [],
+  "passed": true
+ },
+ {
+  "mode": "link",
+  "content_ok": true,
+  "false_alarms": [],
+  "passed": true
+ },
+ {
+  "mode": "swap",
+  "content_ok": true,
+  "false_alarms": [],
+  "passed": true
+ }
+]

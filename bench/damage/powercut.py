@@ -359,7 +359,9 @@ def open_here(a, image, standby=None):
         lines += [f"R {name} {said(image).count(text)}" for name, text in REMEDIES.items()]
         lines += ["A " + x for x in said(image).splitlines() if re.search(ALARM, x)] + ["R done"]
     else:
-        lines += ["R no start"] + said(image).splitlines()[-5:]
+        # The reason, without the answers to clients that asked too early
+        why = [x for x in said(image).splitlines() if re.search(r"\b(FATAL|PANIC|DETAIL|HINT): ", x) and "the database system is" not in x]
+        lines += ["R no start"] + (why or said(image).splitlines())[-5:]
     for server in servers.values():
         if server.poll() is None:
             server.send_signal(3)

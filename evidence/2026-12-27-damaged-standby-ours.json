@@ -1,0 +1,161 @@
+{
+ "engine": "ours",
+ "cases": 22,
+ "as_wanted": 22,
+ "results": [
+  {
+   "case": "damaged_page",
+   "what": "The simplest case: nothing else happens, and a query reads the page.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 4.4
+  },
+  {
+   "case": "lost_write",
+   "what": "The page is a good one, but an old one.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 6.3
+  },
+  {
+   "case": "page_from_the_future",
+   "what": "The primary has changed the page since. A query that began before must see the rows as they were.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 5.2
+  },
+  {
+   "case": "replay_comes_too_late",
+   "what": "Replay stands still. The query gives up, and the next one gets the page.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 4.5
+  },
+  {
+   "case": "page_that_recovery_needs",
+   "what": "Recovery finds the damage when it wants to change the page.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 4.6
+  },
+  {
+   "case": "index_page_that_recovery_needs",
+   "what": "The same with an index.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 4.8
+  },
+  {
+   "case": "primary_comes_back",
+   "what": "Recovery needs a page while the primary is down.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 6.1
+  },
+  {
+   "case": "promoted_while_it_waits",
+   "what": "Recovery needs a page, and the primary never comes back. The standby has to take over without that page.",
+   "wanted": "lost, reported",
+   "found": "lost, reported",
+   "seconds": 4.0
+  },
+  {
+   "case": "promoted_before_the_commit",
+   "what": "The primary has committed a transaction and says so in the page, but the standby never gets the commit. As a\n    new primary it must not have half of the transaction.",
+   "wanted": "lost, reported",
+   "found": "lost, reported",
+   "seconds": 13.1
+  },
+  {
+   "case": "sequence_gives_values_without_wal",
+   "what": "nextval() writes WAL for 32 values in advance. The page of the primary does not show those.",
+   "wanted": "no value twice",
+   "found": "no value twice",
+   "seconds": 5.7
+  },
+  {
+   "case": "sequence_after_a_checkpoint",
+   "what": "After a checkpoint of the primary its page can be used.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 2.2
+  },
+  {
+   "case": "table_dropped",
+   "what": "Recovery needs a page that the primary does not have any more: DROP TABLE t",
+   "wanted": "goes on",
+   "found": "goes on",
+   "seconds": 3.7
+  },
+  {
+   "case": "table_truncated",
+   "what": "Recovery needs a page that the primary does not have any more: TRUNCATE t",
+   "wanted": "goes on",
+   "found": "goes on",
+   "seconds": 5.0
+  },
+  {
+   "case": "table_rewritten",
+   "what": "Recovery needs a page that the primary does not have any more: VACUUM FULL t",
+   "wanted": "goes on",
+   "found": "goes on",
+   "seconds": 6.2
+  },
+  {
+   "case": "end_of_table_removed",
+   "what": "Recovery needs a page that the primary does not have any more: VACUUM t",
+   "wanted": "goes on",
+   "found": "goes on",
+   "seconds": 6.2
+  },
+  {
+   "case": "standby_killed_while_it_waits",
+   "what": "The standby dies after recovery went on without a page. It must find the damage again.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 6.9
+  },
+  {
+   "case": "visibility_map",
+   "what": "A page of the visibility map. Without it, queries are slower and vacuum has more to do.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 5.9
+  },
+  {
+   "case": "damaged_on_both",
+   "what": "The primary has the same damage.",
+   "wanted": "lost, reported",
+   "found": "lost, reported",
+   "seconds": 5.4
+  },
+  {
+   "case": "after_a_failover",
+   "what": "The old primary is the standby now, on a new timeline.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 5.4
+  },
+  {
+   "case": "busy_pages",
+   "what": "Many clients change the same few pages, the disk of the standby damages one after the other, and queries on the\n    standby check that no money appears or vanishes.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 18.8
+  },
+  {
+   "case": "busy_pages_without_images",
+   "what": "Many clients change the same few pages, the disk of the standby damages one after the other, and queries on the\n    standby check that no money appears or vanishes.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 17.1
+  },
+  {
+   "case": "busy_pages_compared_after_every_record",
+   "what": "Many clients change the same few pages, the disk of the standby damages one after the other, and queries on the\n    standby check that no money appears or vanishes.",
+   "wanted": "repaired",
+   "found": "repaired",
+   "seconds": 18.7
+  }
+ ]
+}

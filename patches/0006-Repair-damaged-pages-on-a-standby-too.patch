@@ -1,0 +1,1284 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 02:53:27 +0000
+Subject: [PATCH 6/6] Repair damaged pages on a standby too
+
+A standby gets a good copy from its primary. The primary is ahead, so the copy
+counts from the point where it was made and not earlier: it may say that a
+transaction has committed whose commit the standby has not replayed yet.
+
+Recovery skips the changes of a damaged page until it has come to that point and
+then puts the copy in its place. It waits for a primary that is down, and goes on
+without the page when the standby is promoted. A query waits for the same point
+and asks again. If the page has not changed since, the first copy is right.
+
+A primary does not give away the page of a sequence that hands out values without
+WAL at the moment.
+
+selfheal.read_page() returns three columns now, so the extension has to be dropped
+and created again.
+---
+ contrib/pg_selfheal/pg_selfheal--1.0.sql  |   8 +-
+ contrib/pg_selfheal/pg_selfheal.c         | 468 +++++++++++++++++-----
+ src/backend/access/transam/xlogrecovery.c |   5 +
+ src/backend/access/transam/xlogutils.c    | 251 ++++++++++++
+ src/backend/storage/buffer/bufmgr.c       | 158 +++++++-
+ src/include/access/xlogutils.h            |   6 +
+ src/include/storage/bufmgr.h              |  22 +-
+ 7 files changed, 796 insertions(+), 122 deletions(-)
+
+diff --git a/contrib/pg_selfheal/pg_selfheal--1.0.sql b/contrib/pg_selfheal/pg_selfheal--1.0.sql
+index c2c96c6..c2b72cc 100644
+--- a/contrib/pg_selfheal/pg_selfheal--1.0.sql
++++ b/contrib/pg_selfheal/pg_selfheal--1.0.sql
+@@ -3,11 +3,11 @@
+ -- complain if script is sourced in psql, rather than via CREATE EXTENSION
+ \echo Use "CREATE EXTENSION pg_selfheal" to load this file. \quit
+ 
+--- Answers a repair request from the primary. Only a standby of the same cluster answers.
+--- NULL means that it has not replayed enough WAL yet.
++-- Answers a repair request from another server of the same cluster.
++-- NULL means that this server has not replayed enough WAL yet.
+ CREATE FUNCTION read_page(system_identifier int8, timeline int4, tablespace oid, database oid, relfilenode oid,
+-                          fork int4, block int8, replayed_to pg_lsn)
+-RETURNS bytea
++                          fork int4, block int8, replayed_to pg_lsn,
++                          OUT page bytea, OUT upto pg_lsn, OUT upto_timeline int4)
+ AS 'MODULE_PATHNAME', 'selfheal_read_page'
+ LANGUAGE C STRICT VOLATILE;
+ 
+diff --git a/contrib/pg_selfheal/pg_selfheal.c b/contrib/pg_selfheal/pg_selfheal.c
+index 452b8db..df1aa00 100644
+--- a/contrib/pg_selfheal/pg_selfheal.c
++++ b/contrib/pg_selfheal/pg_selfheal.c
+@@ -1,17 +1,29 @@
+ /*-------------------------------------------------------------------------
+  *
+  * pg_selfheal.c
+- *	  Repairs the primary with what a standby has.
++ *	  Repairs a server with what another one has: a primary with a standby, and
++ *	  a standby with its primary.
+  *
+- * Damaged pages: the backend that finds the damage holds the I/O of the buffer, so nobody can
+- * change the page while it is repaired.  Every change of the page was flushed
+- * to WAL before the page was written.  A standby that has replayed up to the
+- * current flush position therefore has exactly the version that is missing.
++ * Damaged pages: the backend that finds the damage holds the I/O of the buffer,
++ * so nobody can change the page while it is repaired.  Every change of the page
++ * was flushed to WAL before the page was written.  A standby that has replayed
++ * up to the current flush position of the primary therefore has exactly the
++ * version that is missing.
+  *
+  * The page is written back before the query sees it.  No WAL is needed: if the
+  * server crashes before the page is synced, the damage is found again.
+  *
+- * When no standby can help, the read fails with the original error.
++ * The other way round is harder, because the primary is ahead of the standby.
++ * Its page may have changes that the standby has not replayed yet.  Some of
++ * them have no WAL record of their own, for example the hint that a transaction
++ * has committed.  If the standby were promoted before it gets that commit, half
++ * of the transaction would be there.  So a copy is good at the point where the
++ * primary made it, and not earlier.  Recovery goes on without the page until it
++ * has come to that point, see XLogDeferPage().  A query waits for the point and
++ * asks again.  If the page has not changed since, the first copy is right.
++ *
++ * When no other server can help, the read of a query fails with the original
++ * error.  Recovery of a standby tries again until it gets an answer.
+  *
+  * Missing WAL: after a power failure the disk may have lost the end of the WAL,
+  * even if it had confirmed every sync.  Before the primary ends its recovery it
+@@ -38,6 +50,9 @@
+ #include "access/xlog_internal.h"
+ #include "access/xlogreader.h"
+ #include "access/xlogrecovery.h"
++#include "access/xlogutils.h"
++#include "commands/sequence.h"
++#include "commands/sequence_xlog.h"
+ #include "fmgr.h"
+ #include "funcapi.h"
+ #include "libpq-fe.h"
+@@ -46,6 +61,7 @@
+ #include "postmaster/startup.h"
+ #include "replication/syncrep.h"
+ #include "replication/walreceiver.h"
++#include "storage/buf_internals.h"
+ #include "storage/bufmgr.h"
+ #include "storage/fd.h"
+ #include "storage/latch.h"
+@@ -94,9 +110,17 @@ static const struct config_enum_entry fetch_wal_options[] = {
+ };
+ static int	selfheal_fetch_wal = FETCH_WAL_AUTO;
+ 
+-/* A repair, or reading a page for another server, must not start a repair. */
++/* A repair must not start another one. */
+ static bool busy = false;
+ 
++/* A page of another server */
++typedef struct PageCopy
++{
++	XLogRecPtr	upto;			/* has all changes up to here, and no later one */
++	TimeLineID	tli;			/* timeline of the record that ends there */
++	PGAlignedBlock page;		/* empty if the page does not exist */
++} PageCopy;
++
+ static void
+ check_for_interrupts(void)
+ {
+@@ -127,11 +151,24 @@ wait_for_socket(PGconn *conn, int event, TimestampTz deadline)
+ }
+ 
+ /*
+- * Send a query to the standby, and connect first if that is not done yet.
++ * Begin to connect to a server with this role, unless "pg_selfheal.source" asks
++ * for another one.
++ */
++static PGconn *
++start_connection(const char *role)
++{
++	const char *const keywords[] = {"target_session_attrs", "dbname", NULL};
++	const char *const values[] = {role, selfheal_source, NULL};
++
++	return PQconnectStartParams(keywords, values, true);
++}
++
++/*
++ * Send a query to the other server, and connect first if that is not done yet.
+  * Returns NULL or an error message.
+  */
+ static const char *
+-ask_standby(PGconn *conn, PGresult *volatile *res, const char *query, int nvalues,
++ask_server(PGconn *conn, PGresult *volatile *res, const char *query, int nvalues,
+ 			const char *const *values, TimestampTz deadline)
+ {
+ 	PostgresPollingStatusType poll = PGRES_POLLING_WRITING;
+@@ -165,11 +202,13 @@ ask_standby(PGconn *conn, PGresult *volatile *res, const char *query, int nvalue
+ }
+ 
+ /*
+- * Ask the standby for a page.  Returns NULL or an error message.
++ * Ask the other server for its newest version of a page, which must have all
++ * changes up to lsn.  Returns NULL or an error message.
+  */
+ static const char *
+-fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkNumber forknum,
+-		   BlockNumber blocknum, XLogRecPtr lsn, TimeLineID tli, TimestampTz deadline, char *page)
++fetch_page(PGconn *conn, PGresult *volatile *res, SMgrRelation smgr, ForkNumber forknum,
++		   BlockNumber blocknum, XLogRecPtr lsn, TimeLineID tli, TimestampTz deadline,
++		   PageCopy *copy)
+ {
+ 	const char *problem;
+ 	const char *values[8];
+@@ -177,24 +216,24 @@ fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkN
+ 
+ 	values[0] = psprintf(INT64_FORMAT, (int64) GetSystemIdentifier());
+ 	values[1] = psprintf("%d", (int) tli);
+-	values[2] = psprintf("%u", rlocator.spcOid);
+-	values[3] = psprintf("%u", rlocator.dbOid);
+-	values[4] = psprintf("%u", rlocator.relNumber);
++	values[2] = psprintf("%u", smgr->smgr_rlocator.locator.spcOid);
++	values[3] = psprintf("%u", smgr->smgr_rlocator.locator.dbOid);
++	values[4] = psprintf("%u", smgr->smgr_rlocator.locator.relNumber);
+ 	values[5] = psprintf("%d", (int) forknum);
+ 	values[6] = psprintf("%u", blocknum);
+ 	values[7] = psprintf("%X/%08X", LSN_FORMAT_ARGS(lsn));
+ 	for (;;)
+ 	{
+-		problem = ask_standby(conn, res, "SELECT selfheal.read_page($1, $2, $3, $4, $5, $6, $7, $8)",
+-							  lengthof(values), values, deadline);
++		problem = ask_server(conn, res, "SELECT * FROM selfheal.read_page($1, $2, $3, $4, $5, $6, $7, $8)",
++							 lengthof(values), values, deadline);
+ 		if (problem != NULL)
+ 			return problem;
+-		if (PQntuples(*res) != 1)
++		if (PQntuples(*res) != 1 || PQnfields(*res) != 3)
+ 			return "unexpected answer";
+ 		if (!PQgetisnull(*res, 0, 0))
+ 			break;
+ 
+-		/* The standby has not replayed that much WAL yet. */
++		/* It is a standby and has not replayed that much WAL yet. */
+ 		PQclear(*res);
+ 		*res = NULL;
+ 		if (GetCurrentTimestamp() >= deadline)
+@@ -203,53 +242,48 @@ fetch_page(PGconn *conn, PGresult *volatile *res, RelFileLocator rlocator, ForkN
+ 		ResetLatch(MyLatch);
+ 		check_for_interrupts();
+ 	}
+-	if (PQgetlength(*res, 0, 0) != BLCKSZ)
++	if (PQgetlength(*res, 0, 0) != BLCKSZ || PQgetlength(*res, 0, 1) != sizeof(uint64) ||
++		PQgetlength(*res, 0, 2) != sizeof(uint32))
+ 		return "unexpected answer";
+ 
+-	memcpy(page, PQgetvalue(*res, 0, 0), BLCKSZ);
+-	if (PageIsNew((Page) page) || PageGetLSN((Page) page) > lsn ||
+-		!PageIsVerified((Page) page, blocknum, PIV_LOG_LOG, &checksum_failure))
+-		return "the copy of the standby is not usable";
++	memcpy(copy->page.data, PQgetvalue(*res, 0, 0), BLCKSZ);
++	copy->upto = pg_ntoh64(*(uint64 *) PQgetvalue(*res, 0, 1));
++	copy->tli = pg_ntoh32(*(uint32 *) PQgetvalue(*res, 0, 2));
++	if (!PageIsVerified((Page) copy->page.data, blocknum, PIV_LOG_LOG, &checksum_failure))
++		return "the copy was damaged on the way";
+ 	return NULL;
+ }
+ 
+-static bool
+-repair_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *page)
++/*
++ * The same, with a new connection.
++ */
++static const char *
++connect_and_fetch_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum,
++					   XLogRecPtr lsn, TimeLineID tli, TimestampTz deadline, PageCopy *copy)
+ {
+ 	PGresult   *volatile res = NULL;
+ 	PGconn	   *volatile conn = NULL;
+ 	volatile bool have_fd = false;
+ 	const char *volatile problem;
+-	TimestampTz deadline;
+-	TimeLineID	tli;
+-	XLogRecPtr	lsn;
+-
+-	if (busy || selfheal_source[0] == '\0' || RecoveryInProgress())
+-		return false;
++	const char *role = "standby";
+ 
+ 	/*
+-	 * The flushed WAL may end within a record, and the standby would wait for
+-	 * the rest of it.
++	 * "pg_selfheal.source" can name all servers and be the same on each.  When a
++	 * primary recovers from a crash, it may have been replaced.
+ 	 */
+-	lsn = GetXLogInsertEndRecPtr();
+-	XLogFlush(lsn);
+-	tli = GetWALInsertionTimeLine();
+-	deadline = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), selfheal_timeout);
++	if (RecoveryInProgress())
++		role = AmStartupProcess() && !ArchiveRecoveryRequested ? "any" : "primary";
+ 
+ 	busy = true;
+ 	PG_TRY();
+ 	{
+ 		have_fd = AcquireExternalFD();
+ 		if (have_fd)
+-			conn = PQconnectStart(selfheal_source);
++			conn = start_connection(role);
+ 		if (conn == NULL)
+ 			problem = "out of file descriptors or memory";
+ 		else
+-			problem = fetch_page(conn, &res, smgr->smgr_rlocator.locator, forknum, blocknum,
+-								 lsn, tli, deadline, page);
+-
+-		if (problem == NULL)
+-			smgrwrite(smgr, forknum, blocknum, page, false);
++			problem = fetch_page(conn, &res, smgr, forknum, blocknum, lsn, tli, deadline, copy);
+ 	}
+ 	PG_FINALLY();
+ 	{
+@@ -261,17 +295,212 @@ repair_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *p
+ 		SetLatch(MyLatch);		/* somebody else may have been waiting for it */
+ 	}
+ 	PG_END_TRY();
++	return problem;
++}
+ 
+-	if (problem != NULL)
+-		ereport(LOG,
++/*
++ * Put a good copy into the buffer and on disk.  It is right at lsn, which is
++ * where this server is.
++ */
++static PageRepairResult
++use_copy(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *page,
++		 const PageCopy *copy, XLogRecPtr lsn)
++{
++	RelPathStr	relation = relpath(smgr->smgr_rlocator, forknum);
++
++	memcpy(page, copy->page.data, BLCKSZ);
++
++	/* If a standby crashes, nobody may see this page before recovery is here. */
++	XLogFlush(lsn);
++	smgrwrite(smgr, forknum, blocknum, page, false);
++	ereport(LOG,
++			(RecoveryInProgress() ?
++			 errmsg("repaired block %u of relation \"%s\" with the copy of the other server",
++					blocknum, relation.str) :
++			 errmsg("repaired block %u of relation \"%s\" with the copy of the standby",
++					blocknum, relation.str)));
++	return PAGE_REPAIRED;
++}
++
++static PageRepairResult
++give_up(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, const char *problem)
++{
++	ereport(LOG,
++			(errcode(ERRCODE_DATA_CORRUPTED),
++			 errmsg("could not repair block %u of relation \"%s\": %s",
++					blocknum, relpath(smgr->smgr_rlocator, forknum).str, problem)));
++	return PAGE_NOT_REPAIRED;
++}
++
++/*
++ * Pages of the visibility map and the free space map.  Bits are cleared there
++ * without a new LSN, and that may happen too early but not too late.  Without
++ * such a page the server starts with an empty one.
++ */
++static bool
++is_map(ForkNumber forknum)
++{
++	return forknum == VISIBILITYMAP_FORKNUM || forknum == FSM_FORKNUM;
++}
++
++/*
++ * Is this standby being promoted?  Then it cannot wait for the old primary.
++ */
++static bool
++is_promoted(void)
++{
++	return PromoteIsTriggered() || (IsPromoteSignaled() && CheckPromoteSignal());
++}
++
++/*
++ * Repair a page that recovery needs.  Other servers wait for this one, so it is
++ * no use to stop with an error: ask again every second.
++ */
++static PageRepairResult
++repair_in_recovery(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *page)
++{
++	RelFileLocator rlocator = smgr->smgr_rlocator.locator;
++	RelPathStr	relation = relpath(smgr->smgr_rlocator, forknum);
++	TimestampTz now = GetCurrentTimestamp();
++	TimestampTz give_up_at = TimestampTzPlusSeconds(now, selfheal_startup_wait);
++	TimestampTz next_message = now;
++	TimeLineID	tli;
++	XLogRecPtr	lsn = GetCurrentReplayRecPtr(&tli);
++	PageCopy	copy;
++	const char *problem;
++
++	for (;;)
++	{
++		problem = connect_and_fetch_page(smgr, forknum, blocknum, lsn, tli,
++										 TimestampTzPlusMilliseconds(now, selfheal_timeout), &copy);
++		now = GetCurrentTimestamp();
++		if (problem == NULL || is_map(forknum) || is_promoted() || selfheal_source[0] == '\0')
++			break;
++
++		/* Without standby mode, nobody can use this server until recovery ends. */
++		if (!StandbyMode && selfheal_startup_wait >= 0 && now >= give_up_at)
++			break;
++
++		if (now >= next_message)
++		{
++			ereport(WARNING,
++					(errcode(ERRCODE_DATA_CORRUPTED),
++					 errmsg("recovery is waiting for a copy of block %u of relation \"%s\": %s",
++							blocknum, relation.str, problem)));
++			next_message = TimestampTzPlusSeconds(now, 60);
++		}
++		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 1000, PG_WAIT_EXTENSION);
++		ResetLatch(MyLatch);
++		check_for_interrupts();
++		now = GetCurrentTimestamp();
++	}
++
++	if (problem == NULL)
++	{
++		bool		exists = !PageIsNew((Page) copy.page.data);
++
++		if (XLogDeferPage(rlocator, forknum, blocknum, exists ? copy.page.data : NULL, copy.upto, copy.tli))
++		{
++			ereport(LOG,
++					(errmsg("recovery goes on without block %u of relation \"%s\" up to %X/%08X",
++							blocknum, relation.str, LSN_FORMAT_ARGS(copy.upto)),
++					 exists ? 0 : errdetail("The other server does not have this block.")));
++			return PAGE_DEFERRED;
++		}
++		if (is_map(forknum) && exists && PageGetLSN((Page) copy.page.data) <= lsn)
++			return use_copy(smgr, forknum, blocknum, page, &copy, lsn);
++		problem = "the copy has changes that recovery has not come to";
++	}
++	else if (is_promoted() && XLogDeferPage(rlocator, forknum, blocknum, NULL, PG_UINT64_MAX, 0))
++	{
++		/* This page is lost, but the others can be used. */
++		ereport(WARNING,
+ 				(errcode(ERRCODE_DATA_CORRUPTED),
+-				 errmsg("could not repair block %u of relation \"%s\": %s",
+-						blocknum, relpath(smgr->smgr_rlocator, forknum).str, problem)));
++				 errmsg("recovery goes on without block %u of relation \"%s\": %s",
++						blocknum, relation.str, problem)));
++		return PAGE_DEFERRED;
++	}
++	return give_up(smgr, forknum, blocknum, problem);
++}
++
++static PageRepairResult
++repair_page(SMgrRelation smgr, ForkNumber forknum, BlockNumber blocknum, char *page,
++			XLogRecPtr *replay_to, TimestampTz *until)
++{
++	/* The copy that a query on a standby waits for */
++	static struct
++	{
++		BufferTag	tag;
++		TimestampTz deadline;
++		PageCopy	copy;
++	}			first;
++	TimestampTz now = GetCurrentTimestamp();
++	TimestampTz deadline = TimestampTzPlusMilliseconds(now, selfheal_timeout);
++	bool		standby = RecoveryInProgress();
++	bool		second = false;
++	BufferTag	tag;
++	TimeLineID	tli;
++	XLogRecPtr	lsn;
++	XLogRecPtr	page_lsn;
++	PageCopy	copy;
++	const char *problem;
++
++	if (busy || selfheal_source[0] == '\0')
++		return PAGE_NOT_REPAIRED;
++	if (AmStartupProcess())
++		return repair_in_recovery(smgr, forknum, blocknum, page);
++
++	/* The missing version has all changes up to lsn. */
++	if (standby)
++	{
++		lsn = GetXLogReplayRecPtr(&tli);
++		InitBufferTag(&tag, &smgr->smgr_rlocator.locator, forknum, blocknum);
++		second = now < first.deadline && BufferTagsEqual(&tag, &first.tag);
++		if (second)
++			deadline = first.deadline;
++	}
+ 	else
+-		ereport(LOG,
+-				(errmsg("repaired block %u of relation \"%s\" with the copy of the standby",
+-						blocknum, relpath(smgr->smgr_rlocator, forknum).str)));
+-	return problem == NULL;
++	{
++		/*
++		 * The flushed WAL may end within a record, and the standby would wait
++		 * for the rest of it.
++		 */
++		lsn = GetXLogInsertEndRecPtr();
++		XLogFlush(lsn);
++		tli = GetWALInsertionTimeLine();
++	}
++
++	problem = connect_and_fetch_page(smgr, forknum, blocknum, lsn, tli, deadline, &copy);
++	if (problem != NULL)
++		return give_up(smgr, forknum, blocknum, problem);
++	page_lsn = PageGetLSN((Page) copy.page.data);
++
++	if (!standby)
++	{
++		if (PageIsNew((Page) copy.page.data) || page_lsn > lsn)
++			return give_up(smgr, forknum, blocknum, "the copy of the standby is not usable");
++		return use_copy(smgr, forknum, blocknum, page, &copy, lsn);
++	}
++
++	/* The primary has done nothing since the last record that we replayed. */
++	if (copy.upto == lsn || (is_map(forknum) && page_lsn <= lsn))
++		return use_copy(smgr, forknum, blocknum, page, &copy, lsn);
++
++	/*
++	 * No change since the first copy.  Without checksums, a page can be marked
++	 * as all-visible without a new LSN.
++	 */
++	if (second && first.copy.upto <= lsn && first.copy.tli == copy.tli &&
++		page_lsn == PageGetLSN((Page) first.copy.page.data) &&
++		PageIsAllVisible((Page) copy.page.data) == PageIsAllVisible((Page) first.copy.page.data))
++		return use_copy(smgr, forknum, blocknum, page, &first.copy, lsn);
++
++	first.tag = tag;
++	first.deadline = deadline;
++	first.copy = copy;
++	*replay_to = is_map(forknum) ? page_lsn : copy.upto;
++	*until = deadline;
++	return PAGE_NEEDS_REPLAY;
+ }
+ 
+ /*
+@@ -388,7 +617,7 @@ fetch_wal(PGconn *conn, PGresult *volatile *res, XLogRecPtr lastrec, XLogRecPtr
+ 		PQclear(*res);
+ 		*res = NULL;
+ 		values[2] = psprintf("%X/%08X", LSN_FORMAT_ARGS(start));
+-		problem = ask_standby(conn, res, "SELECT * FROM selfheal.read_wal($1, $2, $3, $4)",
++		problem = ask_server(conn, res, "SELECT * FROM selfheal.read_wal($1, $2, $3, $4)",
+ 							  lengthof(values), values, Min(Max(until, soon), latest));
+ 		if (problem != NULL)
+ 			return problem;
+@@ -527,7 +756,7 @@ get_missing_wal(XLogRecPtr lastrec, XLogRecPtr endptr, TimeLineID tli, bool cras
+ 		{
+ 			have_fd = AcquireExternalFD();
+ 			if (have_fd)
+-				conn = PQconnectStart(selfheal_source);
++				conn = start_connection("any");
+ 			if (conn == NULL)
+ 				problem = "out of file descriptors or memory";
+ 			else
+@@ -587,9 +816,28 @@ get_missing_wal(XLogRecPtr lastrec, XLogRecPtr endptr, TimeLineID tli, bool cras
+ }
+ 
+ /*
+- * The other side: read a page of this standby as of a WAL position.  Returns
+- * NULL if the standby has not come that far.  It cannot wait for that here,
+- * because replay waits for queries that may still see the rows it removes.
++ * nextval() writes WAL for some values in advance and then gives them out
++ * without WAL, until the next checkpoint.  Does the page have such values?
++ */
++static bool
++has_values_in_advance(Page page, XLogRecPtr redo)
++{
++	HeapTupleHeader tuple;
++
++	if (PageGetLSN(page) <= redo || PageGetSpecialSize(page) != MAXALIGN(sizeof(sequence_magic)) ||
++		((sequence_magic *) PageGetSpecialPointer(page))->magic != SEQ_MAGIC)
++		return false;
++	tuple = (HeapTupleHeader) PageGetItem(page, PageGetItemId(page, FirstOffsetNumber));
++	return ((Form_pg_sequence_data) ((char *) tuple + tuple->t_hoff))->log_cnt != 0;
++}
++
++/*
++ * The other side: give the newest version of a page to a server that needs all
++ * changes of it up to the given position.
++ *
++ * Returns the page and the end of a WAL record, with its timeline.  The page has
++ * all changes up to there, and no later one.  It is empty if it does not exist.
++ * All is NULL if this server is a standby that has not replayed enough WAL yet.
+  */
+ Datum
+ selfheal_read_page(PG_FUNCTION_ARGS)
+@@ -604,73 +852,79 @@ selfheal_read_page(PG_FUNCTION_ARGS)
+ 	int32		forknum = PG_GETARG_INT32(5);
+ 	int64		blocknum = PG_GETARG_INT64(6);
+ 	XLogRecPtr	lsn = PG_GETARG_LSN(7);
+-	TimeLineID	replay_tli;
+-	bytea	   *result;
++	bool		standby = RecoveryInProgress();
++	XLogRecPtr	redo = InvalidXLogRecPtr;
++	XLogRecPtr	our_lsn;
++	TimeLineID	our_tli;
++	XLogRecPtr	upto;
++	List	   *history;
++	PGIOAlignedBlock copy;
++	bytea	   *page;
++	TupleDesc	tupdesc;
++	Datum		values[3] = {0};
++	bool		nulls[3] = {0};
+ 
++	if (get_call_result_type(fcinfo, NULL, &tupdesc) != TYPEFUNC_COMPOSITE)
++		elog(ERROR, "return type must be a row type");
+ 	if (sysid != GetSystemIdentifier())
+ 		ereport(ERROR,
+ 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+ 				 errmsg("this server belongs to a different database cluster")));
+-	if (!RecoveryInProgress())
+-		ereport(ERROR,
+-				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+-				 errmsg("this server is not a standby")));
+ 	if (forknum < 0 || forknum > MAX_FORKNUM || blocknum < 0 || blocknum > MaxBlockNumber)
+ 		ereport(ERROR,
+ 				(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+ 				 errmsg("invalid fork or block number")));
+ 
+-	if (GetXLogReplayRecPtr(&replay_tli) < lsn)
++	if (standby)
++		our_lsn = GetXLogReplayRecPtr(&our_tli);
++	else
++	{
++		redo = GetRedoRecPtr();
++		our_lsn = GetXLogInsertEndRecPtr();
++		our_tli = GetWALInsertionTimeLine();
++	}
++	if (our_lsn < lsn && standby)
+ 	{
+ 		/* The primary is back, so do not wait for the next attempt to connect. */
+ 		if (!WalRcvStreaming())
+ 			WakeupRecovery();
+-		PG_RETURN_NULL();
++		memset(nulls, true, sizeof(nulls));
++		PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(tupdesc), values, nulls)));
+ 	}
+-	if (replay_tli != tli)
++	history = readTimeLineHistory(our_tli);
++	if (our_lsn < lsn || !tliInHistory(tli, history) ||
++		(tli != our_tli && lsn > tliSwitchPoint(tli, history, NULL)))
+ 		ereport(ERROR,
+ 				(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+-				 errmsg("this standby is on timeline %u, not %u", replay_tli, tli)));
+-
+-	result = (bytea *) palloc(VARHDRSZ + BLCKSZ);
+-	SET_VARSIZE(result, VARHDRSZ + BLCKSZ);
+-
+-	busy = true;
+-	PG_TRY();
+-	{
+-		PGAlignedBlock copy;
+-		SMgrRelation smgr = smgropen(rlocator, INVALID_PROC_NUMBER);
+-		Buffer		buf;
+-
+-		if (!smgrexists(smgr, forknum))
+-			ereport(ERROR,
+-					(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+-					 errmsg("relation \"%s\" does not exist on this standby",
+-							relpathperm(rlocator, forknum).str)));
++				 errmsg("this server is at %X/%08X on timeline %u, which does not follow from %X/%08X on timeline %u",
++						LSN_FORMAT_ARGS(our_lsn), our_tli, LSN_FORMAT_ARGS(lsn), tli)));
+ 
+-		/*
+-		 * The primary may have more pages than this standby.  Those have not
+-		 * been used yet, or their use was never written to WAL.
+-		 */
+-		if (blocknum < smgrnblocks(smgr, forknum))
+-		{
+-			buf = ReadBufferWithoutRelcache(rlocator, forknum, (BlockNumber) blocknum, RBM_NORMAL, NULL, true);
+-			LockBuffer(buf, BUFFER_LOCK_SHARE);
+-			memcpy(copy.data, BufferGetPage(buf), BLCKSZ);
+-			UnlockReleaseBuffer(buf);
+-			PageSetChecksum((Page) copy.data, (BlockNumber) blocknum);
+-		}
+-		else
+-			memset(copy.data, 0, BLCKSZ);
+-		memcpy(VARDATA(result), copy.data, BLCKSZ);
+-	}
+-	PG_FINALLY();
+-	{
+-		busy = false;
+-	}
+-	PG_END_TRY();
++	/*
++	 * This server may have fewer blocks.  Those have not been used yet, or they
++	 * were removed.
++	 */
++	if (!CopyPageWithoutLock(rlocator, forknum, (BlockNumber) blocknum, copy.data, &upto))
++		memset(copy.data, 0, BLCKSZ);
+ 
+-	PG_RETURN_BYTEA_P(result);
++	/* If this server fails, the other one would give out the same values. */
++	if (!standby && forknum == MAIN_FORKNUM && blocknum == 0 && !PageIsNew((Page) copy.data) &&
++		has_values_in_advance((Page) copy.data, redo))
++		ereport(ERROR,
++				(errcode(ERRCODE_OBJECT_IN_USE),
++				 errmsg("the sequence gives out values without WAL at the moment"),
++				 errhint("Try again after the next checkpoint.")));
++
++	/* The other server waits for this WAL. */
++	if (!standby)
++		XLogFlush(upto);
++
++	page = (bytea *) palloc(VARHDRSZ + BLCKSZ);
++	SET_VARSIZE(page, VARHDRSZ + BLCKSZ);
++	memcpy(VARDATA(page), copy.data, BLCKSZ);
++	values[0] = PointerGetDatum(page);
++	values[1] = LSNGetDatum(upto);
++	values[2] = Int32GetDatum((int32) tliOfPointInHistory(upto - 1, history));
++	PG_RETURN_DATUM(HeapTupleGetDatum(heap_form_tuple(BlessTupleDesc(tupdesc), values, nulls)));
+ }
+ 
+ /*
+@@ -898,8 +1152,8 @@ _PG_init(void)
+ 		return;
+ 
+ 	DefineCustomStringVariable("pg_selfheal.source",
+-							   "Connection string of the standby that supplies healthy pages.",
+-							   "Empty turns repairs off.",
++							   "Connection string of the server that supplies healthy pages.",
++							   "It may name all servers: a primary asks a standby, and a standby asks the primary. Empty turns repairs off.",
+ 							   &selfheal_source, "",
+ 							   PGC_SIGHUP, GUC_SUPERUSER_ONLY, NULL, NULL, NULL);
+ 	DefineCustomIntVariable("pg_selfheal.timeout",
+diff --git a/src/backend/access/transam/xlogrecovery.c b/src/backend/access/transam/xlogrecovery.c
+index 012b90f..336532c 100644
+--- a/src/backend/access/transam/xlogrecovery.c
++++ b/src/backend/access/transam/xlogrecovery.c
+@@ -1546,6 +1546,8 @@ FinishWalRecovery(void)
+ 	Assert(!WalRcvStreaming());
+ 	StandbyMode = false;
+ 
++	XLogReportDeferredPages();
++
+ 	/*
+ 	 * Determine where to start writing WAL next.
+ 	 *
+@@ -2084,6 +2086,9 @@ ApplyWalRecord(XLogReaderState *xlogreader, XLogRecord *record, TimeLineID *repl
+ 	if ((record->xl_info & XLR_CHECK_CONSISTENCY) != 0)
+ 		verifyBackupPageConsistency(xlogreader);
+ 
++	/* Damaged pages may get the version that has this record */
++	XLogRestoreDeferredPages(xlogreader->EndRecPtr, *replayTLI);
++
+ 	/* Pop the error context stack */
+ 	error_context_stack = errcallback.previous;
+ 
+diff --git a/src/backend/access/transam/xlogutils.c b/src/backend/access/transam/xlogutils.c
+index d8c179c..4d28456 100644
+--- a/src/backend/access/transam/xlogutils.c
++++ b/src/backend/access/transam/xlogutils.c
+@@ -27,6 +27,7 @@
+ #include "storage/fd.h"
+ #include "storage/smgr.h"
+ #include "utils/hsearch.h"
++#include "utils/memutils.h"
+ #include "utils/rel.h"
+ 
+ 
+@@ -77,6 +78,38 @@ typedef struct xl_invalid_page
+ 
+ static HTAB *invalid_page_tab = NULL;
+ 
++/*
++ * Damaged pages that recovery goes on without.
++ *
++ * The server that has a good copy can only give the newest version of a page,
++ * with changes from WAL that we have not replayed yet.  So we skip the changes
++ * of the page until recovery has come to the point where the copy was made, and
++ * put it in its place then.  If the page does not exist any more on the other
++ * server, recovery will have seen the drop or truncate at that point.
++ *
++ * It is not enough to look at the LSN of the copy.  The page may also say that
++ * a transaction has committed, and that has no LSN.  If recovery ended before
++ * that commit, half of the transaction would be there.
++ *
++ * Only the startup process knows these pages.  For all others the page is still
++ * damaged.  If the server stops, recovery finds the damage again.
++ */
++typedef struct xl_deferred_page
++{
++	xl_invalid_page_key key;	/* hash key ... must be first */
++	XLogRecPtr	lsn;			/* skip its changes up to here */
++	TimeLineID	tli;			/* timeline of the record that ends there */
++	char	   *page;			/* the copy, or NULL */
++} xl_deferred_page;
++
++static HTAB *deferred_page_tab = NULL;
++
++/* No page has to be put in its place before this point. */
++static XLogRecPtr next_deferred_page = PG_UINT64_MAX;
++
++/* Is a page being read that the caller can do without? */
++static bool page_may_be_deferred = false;
++
+ static int	read_local_xlog_page_guts(XLogReaderState *state, XLogRecPtr targetPagePtr,
+ 									  int reqLen, XLogRecPtr targetRecPtr,
+ 									  char *cur_page, bool wait_for_wal);
+@@ -219,6 +252,200 @@ forget_invalid_pages_db(Oid dbid)
+ 	}
+ }
+ 
++/* Does recovery have to do without this page?  Returns NULL if not. */
++static xl_deferred_page *
++find_deferred_page(RelFileLocator locator, ForkNumber forkno, BlockNumber blkno)
++{
++	xl_invalid_page_key key = {.locator = locator, .forkno = forkno, .blkno = blkno};
++
++	if (likely(deferred_page_tab == NULL))
++		return NULL;
++	return (xl_deferred_page *) hash_search(deferred_page_tab, &key, HASH_FIND, NULL);
++}
++
++/* Forget a deferred page, because it has been dropped or gets new content */
++static void
++forget_deferred_page(xl_deferred_page *hentry)
++{
++	if (hentry->page != NULL)
++		pfree(hentry->page);
++	if (hash_search(deferred_page_tab, &hentry->key, HASH_REMOVE, NULL) == NULL)
++		elog(ERROR, "hash table corrupted");
++}
++
++/*
++ * Forget all deferred pages of a relation from minblkno on.  An invalid relation
++ * number stands for all relations of the database.
++ */
++static void
++forget_deferred_pages(RelFileLocator locator, ForkNumber forkno, BlockNumber minblkno)
++{
++	HASH_SEQ_STATUS status;
++	xl_deferred_page *hentry;
++
++	if (deferred_page_tab == NULL)
++		return;					/* nothing to do */
++
++	hash_seq_init(&status, deferred_page_tab);
++
++	while ((hentry = (xl_deferred_page *) hash_seq_search(&status)) != NULL)
++	{
++		if (RelFileNumberIsValid(locator.relNumber) ?
++			(RelFileLocatorEquals(hentry->key.locator, locator) &&
++			 hentry->key.forkno == forkno &&
++			 hentry->key.blkno >= minblkno) :
++			hentry->key.locator.dbOid == locator.dbOid)
++			forget_deferred_page(hentry);
++	}
++}
++
++/*
++ * For a page_repair_hook in the startup process: skip the changes of a damaged
++ * page until recovery has replayed the record that ends at lsn on timeline tli.
++ * Then page, if not NULL, takes its place.  It has all changes up to there.
++ *
++ * Returns false if the process cannot go on without the page.
++ */
++bool
++XLogDeferPage(RelFileLocator rlocator, ForkNumber forknum, BlockNumber blkno,
++			  const char *page, XLogRecPtr lsn, TimeLineID tli)
++{
++	xl_invalid_page_key key = {.locator = rlocator, .forkno = forknum, .blkno = blkno};
++	xl_deferred_page *hentry;
++	PGIOAlignedBlock unreadable;
++
++	if (!page_may_be_deferred)
++		return false;
++
++	/*
++	 * The next read may succeed and find an old version, for example if this
++	 * one failed because of the hardware.  So leave something on disk that
++	 * nobody takes for a good page.
++	 */
++	memset(unreadable.data, 0xFF, BLCKSZ);
++	smgrwrite(smgropen(rlocator, INVALID_PROC_NUMBER), forknum, blkno, unreadable.data, false);
++
++	if (deferred_page_tab == NULL)
++	{
++		HASHCTL		ctl;
++
++		ctl.keysize = sizeof(xl_invalid_page_key);
++		ctl.entrysize = sizeof(xl_deferred_page);
++
++		deferred_page_tab = hash_create("XLOG deferred-page table",
++										16,
++										&ctl,
++										HASH_ELEM | HASH_BLOBS);
++	}
++
++	hentry = (xl_deferred_page *)
++		hash_search(deferred_page_tab, &key, HASH_ENTER, NULL);
++	hentry->lsn = lsn;
++	hentry->tli = tli;
++	hentry->page = NULL;
++	if (page != NULL)
++	{
++		hentry->page = MemoryContextAlloc(TopMemoryContext, BLCKSZ);
++		memcpy(hentry->page, page, BLCKSZ);
++	}
++	next_deferred_page = Min(next_deferred_page, lsn);
++	return true;
++}
++
++/*
++ * Recovery has replayed a record that ends at the given position: put the pages
++ * in their place whose turn it is.
++ */
++void
++XLogRestoreDeferredPages(XLogRecPtr replayed, TimeLineID tli)
++{
++	HASH_SEQ_STATUS status;
++	xl_deferred_page *hentry;
++
++	if (likely(replayed < next_deferred_page))
++		return;
++
++	next_deferred_page = PG_UINT64_MAX;
++	hash_seq_init(&status, deferred_page_tab);
++
++	while ((hentry = (xl_deferred_page *) hash_seq_search(&status)) != NULL)
++	{
++		xl_deferred_page deferred = *hentry;
++
++		if (deferred.lsn > replayed)
++		{
++			next_deferred_page = Min(next_deferred_page, deferred.lsn);
++			continue;
++		}
++		if (hash_search(deferred_page_tab, &hentry->key, HASH_REMOVE, NULL) == NULL)
++			elog(ERROR, "hash table corrupted");
++		if (deferred.page == NULL)
++			continue;
++
++		/* Where the other server had a record that ends here, so do we. */
++		if (deferred.lsn == replayed && deferred.tli == tli)
++		{
++			Buffer		buffer;
++
++			/*
++			 * If this server crashes, nobody may see the page before recovery is
++			 * here again.  Its own LSN does not cover all that it says.
++			 */
++			XLogFlush(deferred.lsn);
++			buffer = XLogReadBufferExtended(deferred.key.locator, deferred.key.forkno, deferred.key.blkno,
++											RBM_ZERO_AND_LOCK, InvalidBuffer);
++			memcpy(BufferGetPage(buffer), deferred.page, BLCKSZ);
++			MarkBufferDirty(buffer);
++			if (deferred.key.forkno == INIT_FORKNUM)
++				FlushOneBuffer(buffer);
++			UnlockReleaseBuffer(buffer);
++			ereport(LOG,
++					(errmsg("repaired block %u of relation \"%s\" with the copy of the other server",
++							deferred.key.blkno,
++							relpathperm(deferred.key.locator, deferred.key.forkno).str)));
++		}
++		else
++			ereport(WARNING,
++					(errcode(ERRCODE_DATA_CORRUPTED),
++					 errmsg("could not repair block %u of relation \"%s\": the other server has a different history",
++							deferred.key.blkno,
++							relpathperm(deferred.key.locator, deferred.key.forkno).str)));
++		pfree(deferred.page);
++	}
++
++	if (hash_get_num_entries(deferred_page_tab) == 0)
++	{
++		hash_destroy(deferred_page_tab);
++		deferred_page_tab = NULL;
++		next_deferred_page = PG_UINT64_MAX;
++	}
++}
++
++/*
++ * Recovery has ended: report the pages that it did not get back.  Reading them
++ * fails, see XLogDeferPage().
++ */
++void
++XLogReportDeferredPages(void)
++{
++	HASH_SEQ_STATUS status;
++	xl_deferred_page *hentry;
++
++	if (deferred_page_tab == NULL)
++		return;
++
++	hash_seq_init(&status, deferred_page_tab);
++	while ((hentry = (xl_deferred_page *) hash_seq_search(&status)) != NULL)
++		ereport(WARNING,
++				(errcode(ERRCODE_DATA_CORRUPTED),
++				 errmsg("could not repair block %u of relation \"%s\" before the end of recovery",
++						hentry->key.blkno,
++						relpathperm(hentry->key.locator, hentry->key.forkno).str)));
++	hash_destroy(deferred_page_tab);
++	deferred_page_tab = NULL;
++	next_deferred_page = PG_UINT64_MAX;
++}
++
+ /* Are there any unresolved references to invalid pages? */
+ bool
+ XLogHaveInvalidPages(void)
+@@ -488,9 +715,20 @@ XLogReadBufferExtended(RelFileLocator rlocator, ForkNumber forknum,
+ 	BlockNumber lastblock;
+ 	Buffer		buffer;
+ 	SMgrRelation smgr;
++	xl_deferred_page *deferred;
+ 
+ 	Assert(blkno != P_NEW);
+ 
++	/* A damaged page that recovery cannot have yet is as good as dropped. */
++	deferred = find_deferred_page(rlocator, forknum, blkno);
++	if (unlikely(deferred != NULL))
++	{
++		if (mode == RBM_ZERO_AND_LOCK || mode == RBM_ZERO_AND_CLEANUP_LOCK)
++			forget_deferred_page(deferred);
++		else if (mode != RBM_ZERO_ON_ERROR)
++			return InvalidBuffer;
++	}
++
+ 	/* Do we have a clue where the buffer might be already? */
+ 	if (BufferIsValid(recent_buffer) &&
+ 		mode == RBM_NORMAL &&
+@@ -518,8 +756,18 @@ XLogReadBufferExtended(RelFileLocator rlocator, ForkNumber forknum,
+ 	if (blkno < lastblock)
+ 	{
+ 		/* page exists in file */
++		page_may_be_deferred = (mode == RBM_NORMAL || mode == RBM_NORMAL_NO_LOG);
+ 		buffer = ReadBufferWithoutRelcache(rlocator, forknum, blkno,
+ 										   mode, NULL, true);
++		if (page_may_be_deferred && find_deferred_page(rlocator, forknum, blkno) != NULL)
++		{
++			/* It is damaged, and there is no valid page in the buffer. */
++			ReleaseBuffer(buffer);
++			buffer = InvalidBuffer;
++		}
++		page_may_be_deferred = false;
++		if (!BufferIsValid(buffer))
++			return InvalidBuffer;
+ 	}
+ 	else
+ 	{
+@@ -654,6 +902,7 @@ void
+ XLogDropRelation(RelFileLocator rlocator, ForkNumber forknum)
+ {
+ 	forget_invalid_pages(rlocator, forknum, 0);
++	forget_deferred_pages(rlocator, forknum, 0);
+ }
+ 
+ /*
+@@ -673,6 +922,7 @@ XLogDropDatabase(Oid dbid)
+ 	smgrdestroyall();
+ 
+ 	forget_invalid_pages_db(dbid);
++	forget_deferred_pages((RelFileLocator) {.dbOid = dbid}, MAIN_FORKNUM, 0);
+ }
+ 
+ /*
+@@ -685,6 +935,7 @@ XLogTruncateRelation(RelFileLocator rlocator, ForkNumber forkNum,
+ 					 BlockNumber nblocks)
+ {
+ 	forget_invalid_pages(rlocator, forkNum, nblocks);
++	forget_deferred_pages(rlocator, forkNum, nblocks);
+ }
+ 
+ /*
+diff --git a/src/backend/storage/buffer/bufmgr.c b/src/backend/storage/buffer/bufmgr.c
+index 7891e31..7eaf949 100644
+--- a/src/backend/storage/buffer/bufmgr.c
++++ b/src/backend/storage/buffer/bufmgr.c
+@@ -39,7 +39,9 @@
+ 
+ #include "access/tableam.h"
+ #include "access/xloginsert.h"
++#include "access/xlogrecovery.h"
+ #include "access/xlogutils.h"
++#include "access/xlogwait.h"
+ #ifdef USE_ASSERT_CHECKING
+ #include "catalog/pg_tablespace_d.h"
+ #endif
+@@ -946,6 +948,104 @@ ReadBufferExtended(Relation reln, ForkNumber forkNum, BlockNumber blockNum,
+ }
+ 
+ 
++/*
++ * CopyPageWithoutLock -- copy the current version of a page of a permanent
++ *		relation that the caller has not locked
++ *
++ * Returns false if the relation or the block does not exist.  *upto is the end
++ * of a WAL record.  The copy has the changes of all records up to there, and of
++ * no later one.
++ *
++ * The relation may be dropped at any time.  So this does not bring the page
++ * into shared buffers, where it would stay after its file is gone.
++ */
++bool
++CopyPageWithoutLock(RelFileLocator rlocator, ForkNumber forknum, BlockNumber blocknum,
++					char *page, XLogRecPtr *upto)
++{
++	SMgrRelation smgr = smgropen(rlocator, INVALID_PROC_NUMBER);
++	BufferDesc *buf = NULL;
++	BufferTag	tag;
++	uint32		hash;
++	LWLock	   *partition;
++	int			buf_id;
++	bool		in_memory = false;
++	bool		found = true;
++
++	ResourceOwnerEnlarge(CurrentResourceOwner);
++	ReservePrivateRefCountEntry();
++	InitBufferTag(&tag, &rlocator, forknum, blocknum);
++	hash = BufTableHashCode(&tag);
++	partition = BufMappingPartitionLock(hash);
++
++	LWLockAcquire(partition, LW_SHARED);
++	buf_id = BufTableLookup(&tag, hash);
++	if (buf_id >= 0)
++	{
++		buf = GetBufferDescriptor(buf_id);
++		PinBuffer(buf, NULL, false);
++		LWLockRelease(partition);
++		in_memory = StartSharedBufferIO(buf, true, true, NULL) == BUFFER_IO_ALREADY_DONE;
++	}
++
++	if (in_memory)
++	{
++		LockBuffer(BufferDescriptorGetBuffer(buf), BUFFER_LOCK_SHARE);
++		memcpy(page, BufHdrGetBlock(buf), BLCKSZ);
++	}
++	else
++	{
++		/*
++		 * The page is only on disk.  Nobody can bring it into memory and change
++		 * it while we have the I/O of its buffer, or the lock if it has no
++		 * buffer.
++		 */
++		found = smgrexists(smgr, forknum) && blocknum < smgrnblocks(smgr, forknum);
++		if (found)
++		{
++			uint32		expected;
++			bool		checksum_failure;
++
++			smgrfingerprints(smgr, forknum, blocknum, &expected, 1);
++			smgrread(smgr, forknum, blocknum, page);
++			if (!PageIsVerified((Page) page, blocknum, PIV_LOG_LOG, &checksum_failure) ||
++				(expected != 0 && PageGetFingerprint((Page) page) != expected))
++				ereport(ERROR,
++						(errcode(ERRCODE_DATA_CORRUPTED),
++						 errmsg("block %u of relation \"%s\" is damaged on this server too",
++								blocknum, relpathperm(rlocator, forknum).str)));
++		}
++	}
++
++	/*
++	 * A change of the page waits for us.  On a primary its WAL record would come
++	 * after all others.  Recovery may be in the middle of a record, whose change
++	 * is either in the copy or waits for us.
++	 */
++	if (!RecoveryInProgress())
++		*upto = GetXLogInsertEndRecPtr();
++	else
++	{
++		*upto = GetXLogReplayRecPtr(NULL);
++		if (found)
++			*upto = Max(*upto, PageGetLSN((Page) page));
++	}
++
++	if (in_memory)
++	{
++		UnlockReleaseBuffer(BufferDescriptorGetBuffer(buf));
++		PageSetChecksum((Page) page, blocknum);
++	}
++	else if (buf != NULL)
++	{
++		TerminateBufferIO(buf, false, 0, true, false);
++		UnpinBuffer(buf);
++	}
++	else
++		LWLockRelease(partition);
++	return found;
++}
++
+ /*
+  * ReadBufferWithoutRelcache -- like ReadBufferExtended, but doesn't require
+  *		a relcache entry for the relation.
+@@ -1676,7 +1776,8 @@ CheckReadBuffersOperation(ReadBuffersOperation *operation, bool is_complete)
+ 		Assert(pg_atomic_read_u64(&buf_hdr->state) & BM_TAG_VALID);
+ 
+ 		if (i < operation->nblocks_done)
+-			Assert(pg_atomic_read_u64(&buf_hdr->state) & BM_VALID);
++			Assert((pg_atomic_read_u64(&buf_hdr->state) & BM_VALID) ||
++				   AmStartupProcess()); /* PAGE_DEFERRED */
+ 	}
+ #endif
+ }
+@@ -1712,6 +1813,41 @@ TrackBufferHit(IOObject io_object, IOContext io_context,
+ 		pgstat_count_buffer_hit(rel);
+ }
+ 
++/*
++ * Helper for RepairReadBuffers() on a standby.  Waits until recovery has
++ * replayed WAL up to lsn, and returns false if that takes too long.
++ */
++static bool
++WaitForPageReplay(ReadBuffersOperation *operation, XLogRecPtr lsn, TimestampTz until)
++{
++	for (;;)
++	{
++		long		left = TimestampDifferenceMilliseconds(GetCurrentTimestamp(), until);
++
++		if (left <= 0)
++		{
++			ereport(LOG,
++					(errcode(ERRCODE_DATA_CORRUPTED),
++					 errmsg("could not repair block %u of relation \"%s\": WAL up to %X/%08X was not replayed in time",
++							operation->blocknum + operation->nblocks_done,
++							relpath(operation->smgr->smgr_rlocator, operation->forknum).str,
++							LSN_FORMAT_ARGS(lsn))));
++			return false;
++		}
++
++		/* If recovery has ended, the next attempt can repair the page. */
++		if (WaitForLSN(WAIT_LSN_TYPE_STANDBY_REPLAY, lsn, Min(left, 100)) != WAIT_LSN_RESULT_TIMEOUT)
++			return true;
++
++		/* Do not wait for recovery while it waits for us. */
++		if (HoldingBufferPinThatDelaysRecovery())
++			ereport(ERROR,
++					(errcode(ERRCODE_T_R_SERIALIZATION_FAILURE),
++					 errmsg("canceling statement due to conflict with recovery"),
++					 errdetail("User was holding a relation page that recovery needs, while waiting for the repair of another one.")));
++	}
++}
++
+ /*
+  * Helper for ProcessReadBuffersResult() that tries to repair the pages of a
+  * failed read.  Returns true if the operation can go on.
+@@ -1738,14 +1874,20 @@ RepairReadBuffers(ReadBuffersOperation *operation)
+ 			/* Others wait for us now.  An error releases the buffer again. */
+ 			if (StartSharedBufferIO(desc, true, true, NULL) == BUFFER_IO_READY_FOR_IO)
+ 			{
+-				bool		repaired;
+-
+-				repaired = page_repair_hook(operation->smgr, operation->forknum,
+-											operation->blocknum + operation->nblocks_done,
+-											(char *) BufferGetBlock(buffer));
+-				TerminateBufferIO(desc, false, repaired ? BM_VALID : BM_IO_ERROR, true, false);
+-				if (!repaired)
++				PageRepairResult result;
++				XLogRecPtr	lsn;
++				TimestampTz until;
++
++				result = page_repair_hook(operation->smgr, operation->forknum,
++										  operation->blocknum + operation->nblocks_done,
++										  (char *) BufferGetBlock(buffer), &lsn, &until);
++				TerminateBufferIO(desc, false, result == PAGE_REPAIRED ? BM_VALID : BM_IO_ERROR, true, false);
++				if (result == PAGE_NOT_REPAIRED)
+ 					return false;
++
++				/* Recovery may need this buffer, so its I/O had to end first. */
++				if (result == PAGE_NEEDS_REPLAY)
++					return WaitForPageReplay(operation, lsn, until);
+ 			}
+ 		}
+ 		operation->nblocks_done++;
+diff --git a/src/include/access/xlogutils.h b/src/include/access/xlogutils.h
+index 0c6c741..3c7ad5d 100644
+--- a/src/include/access/xlogutils.h
++++ b/src/include/access/xlogutils.h
+@@ -68,6 +68,12 @@ extern void XLogDropDatabase(Oid dbid);
+ extern void XLogTruncateRelation(RelFileLocator rlocator, ForkNumber forkNum,
+ 								 BlockNumber nblocks);
+ 
++extern bool XLogDeferPage(RelFileLocator rlocator, ForkNumber forknum,
++						  BlockNumber blkno, const char *page,
++						  XLogRecPtr lsn, TimeLineID tli);
++extern void XLogRestoreDeferredPages(XLogRecPtr replayed, TimeLineID tli);
++extern void XLogReportDeferredPages(void);
++
+ /* Result codes for XLogReadBufferForRedo[Extended] */
+ typedef enum
+ {
+diff --git a/src/include/storage/bufmgr.h b/src/include/storage/bufmgr.h
+index f561510..49312dc 100644
+--- a/src/include/storage/bufmgr.h
++++ b/src/include/storage/bufmgr.h
+@@ -14,6 +14,8 @@
+ #ifndef BUFMGR_H
+ #define BUFMGR_H
+ 
++#include "access/xlogdefs.h"
++#include "datatype/timestamp.h"
+ #include "port/pg_iovec.h"
+ #include "storage/aio_types.h"
+ #include "storage/block.h"
+@@ -241,12 +243,26 @@ extern Buffer ReadBufferExtended(Relation reln, ForkNumber forkNum,
+ 								 BufferAccessStrategy strategy);
+ /*
+  * Called when a page of a permanent relation could not be read or is damaged.
+- * Puts a good copy in page and on disk and returns true, or returns false.
++ * The caller holds the I/O of the buffer.
+  */
+-typedef bool (*page_repair_hook_type) (SMgrRelation smgr, ForkNumber forknum,
+-									   BlockNumber blocknum, char *page);
++typedef enum PageRepairResult
++{
++	PAGE_NOT_REPAIRED,			/* report the damage */
++	PAGE_REPAIRED,				/* a good copy is in page and on disk */
++	PAGE_NEEDS_REPLAY,			/* recovery brings the page back when it has
++								 * replayed WAL up to *lsn, wait until *until */
++	PAGE_DEFERRED,				/* only in recovery: go on without the page,
++								 * see XLogDeferPage() */
++} PageRepairResult;
++
++typedef PageRepairResult (*page_repair_hook_type) (SMgrRelation smgr, ForkNumber forknum,
++												   BlockNumber blocknum, char *page,
++												   XLogRecPtr *lsn, TimestampTz *until);
+ extern PGDLLIMPORT page_repair_hook_type page_repair_hook;
+ 
++extern bool CopyPageWithoutLock(RelFileLocator rlocator, ForkNumber forknum,
++								BlockNumber blocknum, char *page, XLogRecPtr *upto);
++
+ extern Buffer ReadBufferWithoutRelcache(RelFileLocator rlocator,
+ 										ForkNumber forkNum, BlockNumber blockNum,
+ 										ReadBufferMode mode, BufferAccessStrategy strategy,
