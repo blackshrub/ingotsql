@@ -2,7 +2,7 @@
 
 A claim counts only when it has a row here with its test and its raw data. Every number below was measured on 2026-12-26
 or 2026-12-27 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on. What the integrity
-map costs was measured on a rented server that did nothing else.
+map costs and the transactions were measured on a rented server that did nothing else.
 
 ## Proven
 
@@ -383,6 +383,60 @@ checkpoint takes up to 10 s longer. Then the log says that data is written witho
 If the disks of both servers forget the same transactions, nobody has them, and nothing shows the loss. The standby has to
 be on another machine with its own power.
 
+## Transactions on one server
+
+Every database got 16 CPUs and 32 GB of one processor of the rented server ([details](2026-12-27-rented-machine.txt)). The
+clients ran on the other processor and are not counted. They took turns in 3 rounds, and the order changed every round.
+Every commit waits for the disk, nothing that protects the data is turned off, and all of them use READ COMMITTED. Raw data:
+[transactions](2026-12-27-transactions.json).
+
+The first load is derived from TPC-C: its mix of transactions on 200 warehouses, sent by
+[go-tpc](https://github.com/pingcap/go-tpc) over 128 connections. The results cannot be compared with published TPC results.
+We measured 5 minutes after 5 minutes of warm-up, so that a whole checkpoint of PostgreSQL is in them. The second load reads
+or changes one of 10,000,000 rows, with [sysbench](https://github.com/akopytov/sysbench).
+
+Median and range of the rounds. "Ahead" and "behind" mean that all rounds of the one were better than all rounds of the
+other. A database that failed in most rounds is behind one that never failed.
+
+| | PostgreSQL 19.0 | Ours | Vitess 24.0.6 | Ours against PostgreSQL | Ours against Vitess |
+| --- | --- | --- | --- | --- | --- |
+| New orders per minute | 322,694 (320,816 to 332,947) | 309,554 (305,642 to 327,204) | 75,984 (75,744 to 76,172) | tie | ahead |
+| 99th percentile of a new order, ms | 35.7 (31.5 to 35.7) | 41.9 (35.7 to 44) | 126 (126 to 130) | tie | ahead |
+| CPU time per transaction, µs | 1,184 (1,184 to 1,190) | 1,209 (1,180 to 1,212) | 5,136 (5,133 to 5,137) | tie | ahead |
+| Reads per second, 16 connections | 421,701 (418,561 to 428,469) | 420,013 (403,348 to 421,883) | 36,347 (36,067 to 36,452) | tie | ahead |
+| 99th percentile, ms | 0.05 (0.04 to 0.05) | 0.05 (0.04 to 0.05) | 0.94 (0.92 to 0.95) | tie | ahead |
+| CPU time per row, µs | 27.8 (27.2 to 28) | 27.9 (27.7 to 29.5) | 291 (290 to 294) | tie | ahead |
+| Reads per second, 256 connections | 367,089 (361,708 to 368,091) | 361,389 (349,314 to 365,009) | 66,675 (66,675 to 66,764) | tie | ahead |
+| 99th percentile, ms | 1.08 (1.08 to 1.12) | 1.08 (1.06 to 1.18) | 7.56 (7.43 to 7.56) | tie | ahead |
+| CPU time per row, µs | 43.9 (43.7 to 44.5) | 44.6 (44.1 to 46.1) | 220 (220 to 221) | tie | ahead |
+| Reads per second, 10,000 connections | 119,210 (81,190 to 157,229), 1 of 3 failed | 114,611, 2 of 3 failed | 20,276 (15,133 to 24,415) | both failed | behind |
+| 99th percentile, ms | 268 (51.9 to 484), 1 of 3 failed | 89.2, 2 of 3 failed | 282 (282 to 282) | both failed | behind |
+| CPU time per row, µs | 160 (109 to 212), 1 of 3 failed | 153, 2 of 3 failed | 252 (252 to 252) | both failed | behind |
+| Writes per second, 16 connections | 120,592 (108,149 to 138,006) | 137,555 (107,861 to 138,816) | 17,347 (17,331 to 17,386) | tie | ahead |
+| 99th percentile, ms | 0.29 (0.16 to 0.61) | 0.16 (0.15 to 0.62) | 2.07 (2.07 to 2.11) | tie | ahead |
+| CPU time per row, µs | 61.8 (60.5 to 65.6) | 60.5 (60.2 to 65.3) | 642 (641 to 643) | tie | ahead |
+| Writes per second, 256 connections | 159,010 (154,915 to 159,207) | 158,128 (155,151 to 158,165) | 31,984 (31,760 to 32,195) | tie | ahead |
+| 99th percentile, ms | 4.41 (4.41 to 4.57) | 4.49 (4.41 to 4.49) | 15.8 (15.8 to 16.1) | tie | ahead |
+| CPU time per row, µs | 96.9 (96.8 to 98.8) | 97.4 (97.2 to 98.8) | 440 (439 to 440) | tie | ahead |
+| Writes per second, 10,000 connections | no result, 3 of 3 failed | no result, 3 of 3 failed | 32,915 (13,299 to 33,018) | both failed | behind |
+| 99th percentile, ms | no result, 3 of 3 failed | no result, 3 of 3 failed | 370 (363 to 383) | both failed | behind |
+| CPU time per row, µs | no result, 3 of 3 failed | no result, 3 of 3 failed | 448 (446 to 450) | both failed | behind |
+| Memory of the server with 10,000 connections, GB | 33.5 (33.4 to 33.6), 1 of 3 failed | 33.4, 2 of 3 failed | 10.1 (10 to 10.9) | both failed | behind |
+
+Against PostgreSQL 15 of these 22 numbers are a tie, in 7 both failed, and we are ahead in 0 and behind in 0. Against Vitess
+we are ahead in 15 and behind in 7, all of them with 10,000 connections. New orders per minute: 0.96 times those of
+PostgreSQL and 4.07 times those of Vitess.
+
+- Vitess 24.0.6 is made for tables that are spread over many servers. Here it has one shard, with one MySQL 8.4.13, one
+  vttablet, one vtgate and etcd. We tried pools of 64, 128 and 256 connections first ([raw
+  data](2026-12-27-transactions-pools.json)) and took the fastest: 256 for reads, and at most 600 transactions at once.
+- PostgreSQL and our build start one process for each connection. With 10,000 connections they needed more than their 32 GB,
+  and Linux stopped PostgreSQL in 4 of 6 runs and our build in 5 of 6. In the runs that finished, the longest answer took 25
+  s. Vitess has a pool of its own. It finished all 6 with 10 to 11 GB, and its longest answer took 0.83 s. Most
+  installations put a pooler in front of PostgreSQL when there are thousands of connections. We did not.
+- After the last round four conditions that the tables of TPC-C have to meet were checked in every database. None was
+  broken.
+
 ## How far we are behind in analytics
 
 ClickBench asks 43 questions about one table with 99,997,497 rows of web traffic. Every database got 16 CPUs and 32 GB of
@@ -442,9 +496,9 @@ What to know about these numbers:
 
 ## Not proven
 
-- Speed. Only the loading of a table took less time than with PostgreSQL. The map makes reads, writes on a disk and scans a
-  little slower, and ClickBench took 18% longer in total. How much of that is the shared disk is not known. pgrust was not
-  part of these measurements.
+- Speed. Only the loading of a table took less time than with PostgreSQL. Transactions of 128 clients are a tie. The map
+  makes single reads, writes on a disk and scans a little slower, and ClickBench took 18% longer in total. How much of that
+  is the shared disk is not known. pgrust was not part of these measurements.
 - A disk that forgets, without a synchronous standby. Nobody else has the missing transactions then.
   In 100 cuts for each database confirmed transactions were gone in 67 with our build and in 71 with PostgreSQL. In 67 and
   45 of them no query gave an error. In 4 other cuts our build refused to start, because it could see that WAL was missing.
@@ -499,11 +553,12 @@ CPUS=20 MEMORY=24 sh $T/sandbox.sh $T/overhead.py $W/run/overhead --vanilla $I/p
 ```
 
 `bench/machine.sh` sets up an empty server with Ubuntu 24.04 or Debian 12 and two processors, and runs the speed tests on
-it. DISK is formatted. The transactions and analytics that it knows too have not been measured there yet:
+it. DISK is formatted. The analytics that it knows too have not been measured there yet:
 
 ```sh
 bench/machine.sh prepare DISK
 bench/machine.sh cost
+bench/machine.sh transactions
 ```
 
 Rows 11 to 17, and the cost of not trusting the disk. `$MYSQL` is the folder of the unpacked MySQL. `rivals.py --help` names

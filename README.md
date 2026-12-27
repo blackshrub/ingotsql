@@ -161,15 +161,15 @@ synchronous standby.
 </picture>
 </p>
 
-On a rented server with no other load, scanning a whole table took 6% longer, a write transaction on a disk 4%, a read
-transaction 2%. The largest cost is a checkpoint right after 300 new tables: 8.0% in memory (6.1 to 11.1), 0.1% on a disk.
-New tables took 2.5% and 2.9% longer, loading less time ([memory](evidence/2026-12-27-map-cost-memory.json),
-[disk](evidence/2026-12-27-map-cost-disk.json)).
+On an idle rented server IngotSQL handled 309,554 new orders per minute and PostgreSQL 19.0 322,694: a tie, because the rounds
+overlap ([raw data](evidence/2026-12-27-transactions.json)). Single operations show the map. Scanning a table took 6% longer,
+a write transaction on a disk 4%, a read transaction 2%. The largest cost is a checkpoint right after 300 new tables: 8.0% in
+memory (6.1 to 11.1), 0.1% on a disk. New tables took 2.5% and 2.9% longer, loading less time
+([memory](evidence/2026-12-27-map-cost-memory.json), [disk](evidence/2026-12-27-map-cost-disk.json)).
 
-A start after a power cut takes [14.9 s instead of 7.3 s](evidence/2026-12-26-margin.json), and with a small database [546
+A start after a power cut takes [14.9 s instead of 7.3 s](evidence/2026-12-26-margin.json), with a small database [546
 ms](evidence/2026-12-26-powercut-ours-repeat.json) instead of [173 ms](evidence/2026-12-26-powercut-postgresql-repeat.json).
-More WAL stays on the disk: 992 MB against [560 MB](evidence/2026-12-26-margin.json) in the first minute, and in one run
-2,016 MB against [864 MB](evidence/2026-12-26-margin-warm.json) after 100 s.
+More WAL stays on the disk, in one run [2,016 MB against 864 MB](evidence/2026-12-26-margin-warm.json).
 
 ## Break it yourself
 
@@ -180,14 +180,14 @@ sudo apt-get install build-essential bison flex perl pkg-config patch curl bzip2
   libicu-dev libssl-dev liblz4-dev libzstd-dev libxml2-dev libreadline-dev zlib1g-dev
 ```
 
-Then, as a normal user:
+As a normal user:
 
 ```sh
 sh build.sh /path/on/a/scratch/disk
 sh bench/demo.sh /path/on/a/scratch/disk
 ```
 
-This builds PostgreSQL 19.0 twice, unmodified and with `patches/`, loses one write in each and asks for the balance.
+This builds PostgreSQL 19.0 with and without `patches/`, loses one write in each and asks for the balance.
 
 [The commands for all other tests](evidence/claims.md#repeat-it)
 
@@ -212,6 +212,8 @@ edition with more in it. What others keep for paying customers is [on our roadma
 
 - No outside review, and no production data so far.
 - No failover of its own: your tools have to switch to the standby.
+- Thousands of connections need a pooler. With 10,000 direct ones PostgreSQL and IngotSQL ran out of 32 GB of memory, and
+  Vitess needed [11.4 GB at most](evidence/claims.md#transactions-on-one-server).
 - Analytics are slow. ClickBench takes [3,488 s](evidence/2026-12-27-clickbench.json), against 2,967 s with PostgreSQL, 34.0
   s with DuckDB and 15.8 s with ClickHouse.
 - The map does not cover WAL, the control file, the commit log and the free space map. Pages not written since the switch
@@ -223,7 +225,7 @@ More under [Not proven](evidence/claims.md#not-proven).
 ## Where it goes
 
 We want to beat PostgreSQL, CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and DuckDB, with tests that anyone can repeat.
-Most of this is not measured yet. [ROADMAP.md](ROADMAP.md) says what comes next and what counts as a win.
+[ROADMAP.md](ROADMAP.md) says how far we are and what counts as a win.
 
 ## License
 

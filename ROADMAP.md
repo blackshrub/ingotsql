@@ -3,8 +3,9 @@
 IngotSQL starts from PostgreSQL 19. The goal is to beat it, and also CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and
 DuckDB: in speed, in keeping data safe, in staying up, in security and after a disaster.
 
-That is a goal. So far all seven have been measured with damaged files (R1), and ClickHouse and DuckDB in analytics (A1).
-**Against the four distributed databases nothing else is measured yet, so we claim nothing else about them.**
+That is a goal. So far all seven have been measured with damaged files (R1), ClickHouse and DuckDB in analytics (A1), and
+Vitess with transactions on one server (T1, T2). **Against CockroachDB, YugabyteDB and TiDB nothing else is measured yet, so
+we claim nothing else about them.**
 
 ## What counts as a win
 
@@ -69,8 +70,8 @@ The rival named first is expected to be the hardest one. "Open" means that nobod
 
 | # | Measurement | Rivals | Now |
 | --- | --- | --- | --- |
-| T1 | One server, TPC-C workload: new orders per minute and 99th percentile | PostgreSQL, Vitess, then the others | open |
-| T2 | One server, single-row reads and writes: 99th percentile at 16, 256 and 10,000 connections | PostgreSQL, Vitess, then the others | open |
+| T1 | One server, TPC-C workload: new orders per minute and 99th percentile | PostgreSQL, Vitess, then the others | PostgreSQL: tie in 3 of 3 numbers. Vitess: ahead in 3 of 3 numbers. The others are open |
+| T2 | One server, single-row reads and writes: 99th percentile at 16, 256 and 10,000 connections | PostgreSQL, Vitess, then the others | PostgreSQL: tie in 12, both failed in 7 of 19 numbers. Vitess: ahead in 12, behind in 7 of 19 numbers. The others are open |
 | T3 | Three servers with every commit on two of them: the same numbers | Vitess, TiDB, YugabyteDB, CockroachDB | open |
 | T4 | 3, 9 and 27 servers: how much of the added power arrives | TiDB, Vitess, YugabyteDB, CockroachDB | open |
 
@@ -114,7 +115,9 @@ lost.
    whose name is not safe on disk yet. All pass the same tests as before. [What it costs](evidence/claims.md#what-it-costs)
    says how much time each of them saves.
 4. **Failover without loss** (R4, U1 to U3, D1, D2). It has to be faster than the elections of the distributed databases.
-5. **Transactions on one server** (T1, T2). First level with the fastest rival, then ahead of it.
+5. **Transactions on one server** (T1, T2). Today [level with PostgreSQL](evidence/claims.md#transactions-on-one-server).
+   Next are thousands of direct connections: with 10,000 of them PostgreSQL and we run out of 32 GB of memory, because each
+   one is a process. They have to share processes, without a pooler in front and without losing what a session holds.
 6. **Analytics** (A1 to A4). ClickHouse and DuckDB store columns and PostgreSQL stores rows, so this needs a second storage
    format next to the first, and a query engine that works on batches.
 7. **Many servers** (T3, T4). Tables spread over servers, with transactions across them.
