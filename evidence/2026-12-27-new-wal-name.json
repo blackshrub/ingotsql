@@ -1,0 +1,38 @@
+[
+ {
+  "engine": "postgresql",
+  "stopped": "checkpointer",
+  "confirmed": 74,
+  "confirmed_in_the_file": 3,
+  "a_commit_waited": false,
+  "lost": 3,
+  "passed": false
+ },
+ {
+  "engine": "six patches",
+  "stopped": "checkpointer",
+  "confirmed": 39,
+  "confirmed_in_the_file": 3,
+  "a_commit_waited": false,
+  "lost": 3,
+  "passed": false
+ },
+ {
+  "engine": "ours",
+  "stopped": "checkpointer",
+  "confirmed": 75,
+  "confirmed_in_the_file": 0,
+  "a_commit_waited": true,
+  "lost": 0,
+  "passed": true
+ },
+ {
+  "engine": "ours",
+  "stopped": "walwriter",
+  "confirmed": 17,
+  "confirmed_in_the_file": 0,
+  "a_commit_waited": true,
+  "lost": 0,
+  "passed": true
+ }
+]

@@ -5,61 +5,61 @@
     "by": "postgresql",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "8cb09e58c759c24a"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "f764656229552fd"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "ours",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "f764656229552fd"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "f764656229552fd"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "postgresql",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "832ab10ed1adba5"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "ours",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "81b1553a03d67892"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "postgresql",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "5faba6b11d4b7811"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "871a4dc2247ee7e0"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "postgresql",
     "ended_with": "kill",
     "content_ok": true,
-    "map": "a472f2071f9f4e1c"
+    "map": "2e67cb164f95b7a1"
    },
    {
     "by": "ours",
     "ended_with": "stop",
     "content_ok": true,
-    "map": "cb051a8d8806fc58"
+    "map": "2e67cb164f95b7a1"
    }
   ],
   "false_alarms": [],

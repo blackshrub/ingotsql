@@ -1,0 +1,572 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 14:10:03 +0000
+Subject: [PATCH 7/7] Let the WAL writer make new WAL files in advance
+
+A session that comes to the end of the last WAL file makes the next one itself. It
+writes 16 MB of zeroes and syncs them, and everybody else who commits waits for it.
+That happens rarely as long as a checkpoint finds old files to use again. But
+crash_recovery_margin keeps old files, so for a few minutes after a start every
+file was a new one, and loading a table took longer than in PostgreSQL.
+
+Now the WAL writer keeps the next file ready, and four of them while WAL comes
+fast. A checkpoint still uses old files again, so a quiet server makes no new ones.
+
+Others see the final name of a new file a moment before that name is safe on disk.
+A session could write to the file and confirm a commit in that moment, and a power
+cut would then take back the name and with it the commit: on ext4, fdatasync() of a
+file does not save its new name. PostgreSQL has this too, when a checkpoint gives an
+old file the name that is needed next. With files made in advance it would happen
+more often. So whoever opens such a file now waits until its name is safe.
+
+pg_waldump learns the size of the WAL files from one of them, and there may be
+nothing in the newest ones yet. In a directory it takes the oldest one now, and in
+a tar archive it passes over the empty ones.
+---
+ doc/src/sgml/config.sgml                     |   3 +-
+ doc/src/sgml/wal.sgml                        |   2 +
+ src/backend/access/transam/xlog.c            | 143 +++++++++++++++++--
+ src/backend/postmaster/walwriter.c           |   8 +-
+ src/bin/pg_waldump/archive_waldump.c         |   6 +-
+ src/bin/pg_waldump/pg_waldump.c              |  37 +++--
+ src/include/access/xlog.h                    |   1 +
+ src/test/recovery/meson.build                |   1 +
+ src/test/recovery/t/061_new_wal_file_name.pl | 141 ++++++++++++++++++
+ 9 files changed, 312 insertions(+), 30 deletions(-)
+ create mode 100644 src/test/recovery/t/061_new_wal_file_name.pl
+
+diff --git a/doc/src/sgml/config.sgml b/doc/src/sgml/config.sgml
+index 6496c94..2d6e601 100644
+--- a/doc/src/sgml/config.sgml
++++ b/doc/src/sgml/config.sgml
+@@ -3409,7 +3409,8 @@ include_dir 'conf.d'
+         so there can be a delay between when success is reported to the
+         client and when the transaction is later guaranteed to be safe
+         against a server crash.  (The maximum
+-        delay is three times <xref linkend="guc-wal-writer-delay"/>.)  Unlike
++        delay is three times <xref linkend="guc-wal-writer-delay"/>, plus the
++        time in which the WAL writer makes a new WAL file.)  Unlike
+         <xref linkend="guc-fsync"/>, setting this parameter to <literal>off</literal>
+         does not create any risk of database inconsistency: an operating
+         system or database crash might
+diff --git a/doc/src/sgml/wal.sgml b/doc/src/sgml/wal.sgml
+index 79ac6c2..be5a6f2 100644
+--- a/doc/src/sgml/wal.sgml
++++ b/doc/src/sgml/wal.sgml
+@@ -446,6 +446,8 @@
+    The actual maximum duration of the risk window is three times
+    <varname>wal_writer_delay</varname> because the WAL writer is
+    designed to favor writing whole pages at a time during busy periods.
++   When the WAL writer makes a new <acronym>WAL</acronym> file in advance,
++   the time for that is added.
+   </para>
+ 
+   <caution>
+diff --git a/src/backend/access/transam/xlog.c b/src/backend/access/transam/xlog.c
+index dc59ed7..fde0383 100644
+--- a/src/backend/access/transam/xlog.c
++++ b/src/backend/access/transam/xlog.c
+@@ -532,6 +532,13 @@ typedef struct XLogCtlData
+ 	 */
+ 	bool		InstallXLogFileSegmentActive;
+ 
++	/*
++	 * The segment that InstallXLogFileSegment() is giving its name right now,
++	 * or 0.  Others can see the name before it is safe on disk.  Changed only
++	 * by the holder of ControlFileLock.
++	 */
++	pg_atomic_uint64 installingSegNo;
++
+ 	/*
+ 	 * WalWriterSleeping indicates whether the WAL writer is currently in
+ 	 * low-power mode (and hence should be nudged if an async commit occurs).
+@@ -716,6 +723,7 @@ static bool InstallXLogFileSegment(XLogSegNo *segno, char *tmppath,
+ 								   TimeLineID tli);
+ static void XLogFileClose(void);
+ static void PreallocXlogFiles(XLogRecPtr endptr, TimeLineID tli);
++static void WakeWalWriter(void);
+ static void RemoveTempXlogFiles(void);
+ static void RemoveOldXlogFiles(XLogSegNo segno, XLogRecPtr lastredoptr,
+ 							   XLogRecPtr endptr, TimeLineID insertTLI);
+@@ -2518,6 +2526,9 @@ XLogWrite(XLogwrtRqst WriteRqst, TimeLineID tli, bool flexible)
+ 				XLogCtl->lastSegSwitchTime = (pg_time_t) time(NULL);
+ 				XLogCtl->lastSegSwitchLSN = LogwrtResult.Flush;
+ 
++				/* The WAL writer makes the files that will be needed next. */
++				WakeWalWriter();
++
+ 				/*
+ 				 * Request a checkpoint if we've consumed too much xlog since
+ 				 * the last one.  For speed, we first check using the local
+@@ -2682,13 +2693,17 @@ XLogSetAsyncXactLSN(XLogRecPtr asyncXactLSN)
+ 	}
+ 
+ 	if (wakeup)
+-	{
+-		volatile PROC_HDR *procglobal = ProcGlobal;
+-		ProcNumber	walwriterProc = procglobal->walwriterProc;
++		WakeWalWriter();
++}
+ 
+-		if (walwriterProc != INVALID_PROC_NUMBER)
+-			SetLatch(&GetPGProcByNumber(walwriterProc)->procLatch);
+-	}
++static void
++WakeWalWriter(void)
++{
++	volatile PROC_HDR *procglobal = ProcGlobal;
++	ProcNumber	walwriterProc = procglobal->walwriterProc;
++
++	if (walwriterProc != INVALID_PROC_NUMBER)
++		SetLatch(&GetPGProcByNumber(walwriterProc)->procLatch);
+ }
+ 
+ /*
+@@ -3280,7 +3295,24 @@ XLogFileInitInternal(XLogSegNo logsegno, TimeLineID logtli,
+ 					 errmsg("could not open file \"%s\": %m", path)));
+ 	}
+ 	else
++	{
++		/*
++		 * Another process may have given the file this name a moment ago.
++		 * Until the directory is on disk too, a power cut can take the name
++		 * back, and syncing the file does not prevent that.  Commits would be
++		 * lost with it, so wait.
++		 */
++		while (pg_atomic_read_membarrier_u64(&XLogCtl->installingSegNo) == logsegno)
++		{
++			if (LWLockAcquireOrWait(ControlFileLock, LW_EXCLUSIVE))
++			{
++				/* Nobody is giving names now, so the number is an old one. */
++				LWLockRelease(ControlFileLock);
++				break;
++			}
++		}
+ 		return fd;
++	}
+ 
+ 	/*
+ 	 * Initialize an empty (all zeroes) segment.  NOTE: it is possible that
+@@ -3627,6 +3659,7 @@ InstallXLogFileSegment(XLogSegNo *segno, char *tmppath,
+ {
+ 	char		path[MAXPGPATH];
+ 	struct stat stat_buf;
++	int			result;
+ 
+ 	Assert(tli != 0);
+ 
+@@ -3658,19 +3691,30 @@ InstallXLogFileSegment(XLogSegNo *segno, char *tmppath,
+ 			(*segno)++;
+ 			XLogFilePath(path, tli, *segno, wal_segment_size);
+ 		}
++
++		/*
++		 * The WAL writer holds no lock while it makes a file in advance.  If
++		 * that took very long, the slot may be free because a checkpoint has
++		 * already removed the file that was there.  An empty file must not get
++		 * the name of one that is perhaps in the archive.
++		 */
++		if (AmWalWriterProcess() && *segno <= XLogGetLastRemovedSegno())
++		{
++			LWLockRelease(ControlFileLock);
++			return false;
++		}
+ 	}
+ 
+ 	Assert(access(path, F_OK) != 0 && errno == ENOENT);
+-	if (durable_rename(tmppath, path, LOG) != 0)
+-	{
+-		LWLockRelease(ControlFileLock);
+-		/* durable_rename already emitted log message */
+-		return false;
+-	}
++	pg_atomic_write_membarrier_u64(&XLogCtl->installingSegNo, *segno);
++	result = durable_rename(tmppath, path, LOG);
++	INJECTION_POINT("wal-file-named", NULL);
++	pg_atomic_write_membarrier_u64(&XLogCtl->installingSegNo, 0);
+ 
+ 	LWLockRelease(ControlFileLock);
+ 
+-	return true;
++	/* durable_rename already emitted log message */
++	return result == 0;
+ }
+ 
+ /*
+@@ -3773,6 +3817,78 @@ PreallocXlogFiles(XLogRecPtr endptr, TimeLineID tli)
+ 	}
+ }
+ 
++/*
++ * Make the WAL files that will be needed next, so that no session has to wait
++ * while a new file is filled with zeroes and synced.  Usually a checkpoint has
++ * left old files to use again, but it cannot do that as long as somebody still
++ * needs them.  crash_recovery_margin keeps every file for a while.
++ *
++ * One file is kept ready, and four while WAL comes so fast that a file lasts
++ * for less than ten seconds.  More than that would take the place of old files
++ * that the next checkpoint could use again.  Nothing is made before WAL has
++ * filled a file since the WAL writer was started.
++ *
++ * Makes at most one file, and returns true if the caller should come back for
++ * the next one.
++ */
++bool
++XLogPrepareSegments(void)
++{
++	static XLogSegNo filling = 0;	/* WAL goes to this file */
++	static TimestampTz since = 0;	/* and has done so since then */
++	static XLogSegNo ready = 0; /* the newest file that need not be made */
++	static int	ahead = 0;		/* how many files should be ready */
++	XLogSegNo	current;
++	XLogSegNo	last;
++
++	/* The second one is an unlocked check, as in PreallocXlogFiles(). */
++	if (RecoveryInProgress() || !XLogCtl->InstallXLogFileSegmentActive)
++		return false;
++
++	RefreshXLogWriteResult(LogwrtResult);
++	XLByteToPrevSeg(LogwrtResult.Write, current, wal_segment_size);
++	if (current != filling)
++	{
++		TimestampTz now = GetCurrentTimestamp();
++
++		/* More than one file since the last look is fast too. */
++		if (filling != 0)
++			ahead = current == filling + 1 && TimestampDifferenceExceeds(since, now, 10000) ? 1 : 4;
++		filling = current;
++		since = now;
++	}
++
++	/* The limits that a checkpoint has too, see XLOGfileslop(). */
++	last = current + Min(ahead, ConvertToXSegs(Min(min_wal_size_mb, max_wal_size_mb), wal_segment_size) - 1);
++	ready = Max(ready, current);
++	while (ready < last)
++	{
++		XLogSegNo	next = ready + 1;
++		XLogRecPtr	commits;
++		char		path[MAXPGPATH];
++		bool		added;
++		int			fd;
++
++		/* An asynchronous commit waits for one file at most. */
++		SpinLockAcquire(&XLogCtl->info_lck);
++		commits = XLogCtl->asyncXactLSN;
++		SpinLockRelease(&XLogCtl->info_lck);
++		XLogFlush(commits);
++
++		/*
++		 * If this fails, the disk is probably full.  Do not take the last space
++		 * again and again, a session may need it for the same file.
++		 */
++		ready = current + 64;
++		fd = XLogFileInitInternal(next, GetWALInsertionTimeLine(), &added, path);
++		ready = next;
++		if (fd < 0)
++			return true;
++		close(fd);
++	}
++	return false;
++}
++
+ /*
+  * Throws an error if the given log segment has already been removed or
+  * recycled. The caller should only pass a segment that it knows to have
+@@ -5109,6 +5225,7 @@ XLOGShmemInit(void *arg)
+ 	pg_atomic_init_u64(&XLogCtl->logWriteResult, InvalidXLogRecPtr);
+ 	pg_atomic_init_u64(&XLogCtl->logFlushResult, InvalidXLogRecPtr);
+ 	pg_atomic_init_u64(&XLogCtl->unloggedLSN, InvalidXLogRecPtr);
++	pg_atomic_init_u64(&XLogCtl->installingSegNo, 0);
+ }
+ 
+ /*
+diff --git a/src/backend/postmaster/walwriter.c b/src/backend/postmaster/walwriter.c
+index 8ce2dfd..fef3ef6 100644
+--- a/src/backend/postmaster/walwriter.c
++++ b/src/backend/postmaster/walwriter.c
+@@ -219,6 +219,7 @@ WalWriterMain(const void *startup_data, size_t startup_data_len)
+ 	for (;;)
+ 	{
+ 		long		cur_timeout;
++		bool		more_files;
+ 
+ 		/*
+ 		 * Advertise whether we might hibernate in this cycle.  We do this
+@@ -252,6 +253,9 @@ WalWriterMain(const void *startup_data, size_t startup_data_len)
+ 		else if (left_till_hibernate > 0)
+ 			left_till_hibernate--;
+ 
++		/* One file at a time, asynchronous commits are waiting too. */
++		more_files = XLogPrepareSegments();
++
+ 		/* report pending statistics to the cumulative stats system */
+ 		pgstat_report_wal(false);
+ 
+@@ -260,7 +264,9 @@ WalWriterMain(const void *startup_data, size_t startup_data_len)
+ 		 * haven't done anything useful for quite some time, lengthen the
+ 		 * sleep time so as to reduce the server's idle power consumption.
+ 		 */
+-		if (left_till_hibernate > 0)
++		if (more_files)
++			cur_timeout = 0;
++		else if (left_till_hibernate > 0)
+ 			cur_timeout = WalWriterDelay;	/* in ms */
+ 		else
+ 			cur_timeout = WalWriterDelay * HIBERNATE_FACTOR;
+diff --git a/src/bin/pg_waldump/archive_waldump.c b/src/bin/pg_waldump/archive_waldump.c
+index 0f44ebf..4c602c8 100644
+--- a/src/bin/pg_waldump/archive_waldump.c
++++ b/src/bin/pg_waldump/archive_waldump.c
+@@ -180,7 +180,8 @@ init_archive_reader(XLogDumpPrivate *privateInfo,
+ 	 * We must not rely on cur_file here, because it can become NULL if a
+ 	 * member trailer is processed during a read_archive_file() call. Instead,
+ 	 * scan the hash table after each read to find any entry with sufficient
+-	 * data.
++	 * data.  Pass over files that the server has made in advance: there is
++	 * nothing in them yet, not even a page header.
+ 	 */
+ 	while (entry == NULL)
+ 	{
+@@ -192,7 +193,8 @@ init_archive_reader(XLogDumpPrivate *privateInfo,
+ 		while ((entry = ArchivedWAL_iterate(privateInfo->archive_wal_htab,
+ 											&iter)) != NULL)
+ 		{
+-			if (entry->read_len >= sizeof(XLogLongPageHeaderData))
++			if (entry->read_len >= sizeof(XLogLongPageHeaderData) &&
++				((XLogLongPageHeader) entry->buf->data)->xlp_seg_size != 0)
+ 				break;
+ 		}
+ 	}
+diff --git a/src/bin/pg_waldump/pg_waldump.c b/src/bin/pg_waldump/pg_waldump.c
+index d6b2a7a..b4a0129 100644
+--- a/src/bin/pg_waldump/pg_waldump.c
++++ b/src/bin/pg_waldump/pg_waldump.c
+@@ -196,8 +196,9 @@ open_file_in_directory(const char *directory, const char *fname)
+ 
+ /*
+  * Try to find fname in the given directory. Returns true if it is found,
+- * false otherwise. If fname is NULL, search the complete directory for any
+- * file with a valid WAL file name. If file is successfully opened, set
++ * false otherwise. If fname is NULL, search the complete directory for the
++ * oldest file with a valid WAL file name. The newest ones may have been made
++ * in advance, and nothing is in them yet. If file is successfully opened, set
+  * *WaSegSz to the WAL segment size.
+  */
+ static bool
+@@ -212,24 +213,34 @@ search_directory(const char *directory, const char *fname, int *WalSegSz)
+ 
+ 	/*
+ 	 * A valid file name is not passed, so search the complete directory.  If
+-	 * we find any file whose name is a valid WAL file name then try to open
+-	 * it.  If we cannot open it, bail out.
++	 * we find files whose names are valid WAL file names then try to open the
++	 * first one in order.  If we cannot open it, bail out, but look again if a
++	 * running server has just removed it.
+ 	 */
+-	else if ((xldir = opendir(directory)) != NULL)
++	else
+ 	{
+-		struct dirent *xlde;
++		const char *tried = NULL;
+ 
+-		while ((xlde = readdir(xldir)) != NULL)
++		while (fd < 0)
+ 		{
+-			if (IsXLogFileName(xlde->d_name))
+-			{
+-				fd = open_file_in_directory(directory, xlde->d_name);
+-				fname = pg_strdup(xlde->d_name);
++			struct dirent *xlde;
++
++			fname = NULL;
++			if ((xldir = opendir(directory)) == NULL)
+ 				break;
++			while ((xlde = readdir(xldir)) != NULL)
++			{
++				if (IsXLogFileName(xlde->d_name) &&
++					(fname == NULL || strcmp(xlde->d_name, fname) < 0))
++					fname = pg_strdup(xlde->d_name);
+ 			}
+-		}
++			closedir(xldir);
+ 
+-		closedir(xldir);
++			if (fname == NULL || (tried != NULL && strcmp(fname, tried) == 0))
++				break;
++			fd = open_file_in_directory(directory, fname);
++			tried = fname;
++		}
+ 	}
+ 
+ 	/* set WalSegSz if file is successfully opened */
+diff --git a/src/include/access/xlog.h b/src/include/access/xlog.h
+index 81f32fe..b26431b 100644
+--- a/src/include/access/xlog.h
++++ b/src/include/access/xlog.h
+@@ -230,6 +230,7 @@ extern XLogRecPtr XLogInsertRecord(struct XLogRecData *rdata,
+ 								   bool topxid_included);
+ extern void XLogFlush(XLogRecPtr record);
+ extern bool XLogBackgroundFlush(void);
++extern bool XLogPrepareSegments(void);
+ extern bool XLogNeedsFlush(XLogRecPtr record);
+ extern int	XLogFileInit(XLogSegNo logsegno, TimeLineID logtli);
+ extern int	XLogFileOpen(XLogSegNo segno, TimeLineID tli);
+diff --git a/src/test/recovery/meson.build b/src/test/recovery/meson.build
+index 87dbdb6..9dd6cf4 100644
+--- a/src/test/recovery/meson.build
++++ b/src/test/recovery/meson.build
+@@ -68,6 +68,7 @@ tests += {
+       't/057_snapshot_commit_race.pl',
+       't/059_remote_apply_status_interval.pl',
+       't/060_multixact_crashed_updater.pl',
++      't/061_new_wal_file_name.pl',
+     ],
+   },
+ }
+diff --git a/src/test/recovery/t/061_new_wal_file_name.pl b/src/test/recovery/t/061_new_wal_file_name.pl
+new file mode 100644
+index 0000000..c9e895d
+--- /dev/null
++++ b/src/test/recovery/t/061_new_wal_file_name.pl
+@@ -0,0 +1,141 @@
++# Copyright (c) 2026, PostgreSQL Global Development Group
++
++# Other processes can see and open a new WAL file a moment before its name is
++# safe on disk.  A power cut in that moment can take the name back, and
++# syncing the file does not prevent that.  So a commit in that file must not
++# be confirmed before the name is safe.  Test this for a file that the WAL
++# writer makes in advance, and for an old file that a checkpoint uses again.
++
++use strict;
++use warnings FATAL => 'all';
++use PostgreSQL::Test::Cluster;
++use PostgreSQL::Test::Utils;
++use Test::More;
++
++if ($ENV{enable_injection_points} ne 'yes')
++{
++	plan skip_all => 'Injection points not supported by this build';
++}
++
++# With the smallest min_wal_size the WAL writer keeps one file ready.  Without
++# the margin a checkpoint can use the files before it again at once.
++my $node = PostgreSQL::Test::Cluster->new('main');
++$node->init(extra => ['--wal-segsize=1']);
++$node->append_conf(
++	'postgresql.conf', q[
++autovacuum = off
++checkpoint_timeout = 1h
++min_wal_size = 2MB
++wal_writer_delay = 10ms
++crash_recovery_margin = 0
++]);
++$node->start;
++
++# Check if the extension injection_points is available, as it may be
++# possible that this script is run with installcheck, where the module
++# would not be installed by default.
++if (!$node->check_extension('injection_points'))
++{
++	plan skip_all => 'Extension injection_points not installed';
++}
++$node->safe_psql('postgres', 'CREATE EXTENSION injection_points');
++$node->safe_psql('postgres', 'CREATE TABLE t (id int)');
++
++my $current = 'pg_walfile_name(pg_current_wal_lsn())';
++my $newest =
++  q[(SELECT max(name) FROM pg_ls_waldir() WHERE name ~ '^[0-9A-F]{24}$')];
++
++# Go on to the next WAL file, with a commit in it.
++sub next_file
++{
++	$node->safe_psql('postgres',
++		'SELECT pg_switch_wal(); INSERT INTO t VALUES (0)');
++}
++
++# Wait until the WAL writer has made the file after the current one.  Reading
++# pg_control takes the lock that is held until the name is safe.
++sub wait_for_next_file
++{
++	$node->poll_query_until('postgres', "SELECT $newest > $current")
++	  or die "timed out while waiting for the next WAL file";
++	$node->safe_psql('postgres', 'SELECT FROM pg_control_checkpoint()');
++}
++
++# Stop $process when it has given a file its name.  Then let a session write
++# until it needs that file.
++sub test_name
++{
++	my ($process, $id) = @_;
++	my $checkpoint;
++
++	$node->safe_psql('postgres',
++		q[SELECT injection_points_attach('wal-file-named', 'wait')]);
++	if ($process eq 'checkpointer')
++	{
++		$checkpoint = $node->background_psql('postgres');
++		$checkpoint->query_until(
++			qr/starting/, q[\echo starting
++CHECKPOINT;
++]);
++	}
++	else
++	{
++		next_file();
++	}
++	$node->wait_for_event($process, 'wal-file-named');
++
++	# The files before that one are ready.
++	my $file = $node->safe_psql('postgres', "SELECT $newest");
++	my $between = $node->safe_psql(
++		'postgres', qq[
++SELECT (pg_split_walfile_name('$file')).segment_number
++     - (pg_split_walfile_name($current)).segment_number - 1]);
++	next_file() foreach (1 .. $between);
++
++	my $session = $node->background_psql('postgres');
++	my $pid = $session->query_safe('SELECT pg_backend_pid()');
++	$session->query_until(
++		qr/starting/, qq[\\echo starting
++SELECT pg_switch_wal();
++INSERT INTO t VALUES ($id);
++]);
++	$node->poll_query_until(
++		'postgres', qq[
++SELECT query ~ '^INSERT' AND (state = 'idle' OR wait_event = 'ControlFile')
++FROM pg_stat_activity WHERE pid = $pid])
++	  or die "timed out while waiting for the commit";
++	is( $node->safe_psql(
++			'postgres',
++			"SELECT state, wait_event FROM pg_stat_activity WHERE pid = $pid"),
++		'active|ControlFile',
++		"$process: a commit in the new file waits until its name is safe");
++	is( $node->safe_psql(
++			'postgres', "SELECT count(*) FROM t WHERE id = $id"),
++		'0',
++		"$process: nobody can see that commit yet");
++
++	$node->safe_psql('postgres',
++		q[SELECT injection_points_detach('wal-file-named')]);
++	$node->safe_psql('postgres',
++		q[SELECT injection_points_wakeup('wal-file-named')]);
++	$session->quit;
++	$checkpoint->quit if defined $checkpoint;
++	is( $node->safe_psql(
++			'postgres', "SELECT count(*), $current FROM t WHERE id = $id"),
++		"1|$file",
++		"$process: the commit is in that file afterwards");
++}
++
++# The WAL writer makes files in advance once it has seen that WAL has filled
++# one.
++$node->wait_for_event('walwriter', 'WalWriterMain');
++next_file();
++wait_for_next_file();
++test_name('walwriter', 1);
++
++wait_for_next_file();
++test_name('checkpointer', 2);
++
++$node->stop;
++
++done_testing();

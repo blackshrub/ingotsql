@@ -1,0 +1,3 @@
+contrib: pass, 218 tests ok, 0 not ok
+core: pass, 243 tests ok, 0 not ok
+isolation: pass, 139 tests ok, 0 not ok

@@ -1,0 +1,427 @@
+{
+ "engine": "postgresql-19.0",
+ "cases": 60,
+ "as_wanted": 29,
+ "results": [
+  {
+   "case": "server_killed",
+   "what": "Only the server was killed. The kernel still has every write, so recovery starts at the last checkpoint.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.0
+  },
+  {
+   "case": "wal_and_pages_lost",
+   "what": "The disk forgot the pages of two checkpoints and the end of the WAL.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.1
+  },
+  {
+   "case": "standby_comes_later",
+   "what": "Both machines were down, and the standby needs three seconds longer.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 7.4
+  },
+  {
+   "case": "old_checkpoint_lost",
+   "what": "The WAL of the checkpoint to start from is gone too, so recovery has to go back further.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.4
+  },
+  {
+   "case": "pg_control_lost",
+   "what": "The disk forgot every write of pg_control since the last shutdown, which says that there was a proper one.",
+   "wanted": "right",
+   "found": "wrong",
+   "seconds": 4.0
+  },
+  {
+   "case": "standby_comes_much_later",
+   "what": "The primary must not start before the standby is there, and then without help.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.9
+  },
+  {
+   "case": "start_interrupted",
+   "what": "Somebody kills the server while it waits for the standby, and starts it again.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 5.9
+  },
+  {
+   "case": "stopped_while_waiting",
+   "what": "Somebody stops the server properly while it waits for the standby. That was no proper end of recovery.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.9
+  },
+  {
+   "case": "loss_accepted",
+   "what": "The owner decides to go on without the lost transactions. After that the next power failure is a normal one.",
+   "wanted": "loss accepted",
+   "found": "refused",
+   "seconds": 3.5
+  },
+  {
+   "case": "last_transaction_lost",
+   "what": "The disk forgot only what came after the last checkpoint, and the standby is off. Nothing on this server shows the loss.",
+   "wanted": "right",
+   "found": "wrong",
+   "seconds": 3.8
+  },
+  {
+   "case": "started_without_asking",
+   "what": "The same, but the standby will not come back. The owner tells the waiting server to go on.",
+   "wanted": "loss accepted",
+   "found": "started without being told to",
+   "seconds": 1.5
+  },
+  {
+   "case": "fetched_wal_lost_again",
+   "what": "The power fails a second time, right after the standby has sent the missing WAL. Now the standby is gone.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 2.9
+  },
+  {
+   "case": "standby_far_behind",
+   "what": "The standby has received 200 MB of WAL that it has not replayed yet.",
+   "wanted": "right",
+   "found": "does not get the WAL",
+   "seconds": 3.6
+  },
+  {
+   "case": "old_wal_removed_by_hand",
+   "what": "Somebody has removed all WAL from before the last checkpoint, and then the machine was restarted.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.2
+  },
+  {
+   "case": "standby_was_promoted",
+   "what": "The standby has become the primary. A second one would accept different transactions.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 3.0
+  },
+  {
+   "case": "standby_removed_the_wal",
+   "what": "The standby is there, but the missing WAL is not.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 2.8
+  },
+  {
+   "case": "checkpoint_without_the_standby",
+   "what": "The last checkpoint ran while the standby was away, so pages can have changes that no WAL has any more.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 4.4
+  },
+  {
+   "case": "one_of_several_standbys",
+   "what": "Any of two standbys can confirm a commit, but only one is asked for the missing WAL.",
+   "wanted": "right, with a warning",
+   "found": "refused",
+   "seconds": 2.6
+  },
+  {
+   "case": "second_power_failure",
+   "what": "The power fails again right after recovery. The disk forgets the last checkpoint, but pg_control knows it.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 4.2
+  },
+  {
+   "case": "old_primary_becomes_standby",
+   "what": "The standby was promoted. The old primary has lost WAL and becomes its standby.",
+   "wanted": "right",
+   "found": "does not follow",
+   "seconds": 3.1
+  },
+  {
+   "case": "pg_control_lost_then_becomes_standby",
+   "what": "pg_control still shows an older shutdown, the standby was promoted, and the old primary follows it. It must not show\n    its data before replay has passed every change that is on its disk.",
+   "wanted": "right",
+   "found": "shows its data too early",
+   "seconds": 4.4
+  },
+  {
+   "case": "standby_lost_state_file",
+   "what": "The disk of the standby has lost the progress of replication origins. The standby starts, is killed, and starts again.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.2
+  },
+  {
+   "case": "planned_switchover",
+   "what": "The primary was stopped properly and the standby promoted. After a restart of its machine the old primary follows.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.1
+  },
+  {
+   "case": "stopped_then_becomes_standby",
+   "what": "The old primary was stopped while it waited for the standby. The standby was promoted, and the old primary follows it.",
+   "wanted": "right",
+   "found": "does not follow",
+   "seconds": 4.8
+  },
+  {
+   "case": "old_primary_went_another_way",
+   "what": "The same, but the old primary wrote pages after the point where the new one was promoted.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 5.3
+  },
+  {
+   "case": "prepared_transaction_lost_at_shutdown",
+   "what": "After a proper shutdown no WAL is read, so nothing can replace the damaged file of a prepared transaction.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 2.9
+  },
+  {
+   "case": "prepared_transaction_lost_long_ago",
+   "what": "The damaged file is older than the WAL that recovery reads.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 4.1
+  },
+  {
+   "case": "replication_progress_lost_at_shutdown",
+   "what": "The same for the file with the progress of replication origins.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 2.3
+  },
+  {
+   "case": "replication_progress_lost_after_start",
+   "what": "The first checkpoint after a start replaces that file, and the disk forgets the new content.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.1
+  },
+  {
+   "case": "state_files_lost",
+   "what": "Files of a prepared transaction, of two slots and of the origins are empty. The commit status, WAL and pages are lost too.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 4.0
+  },
+  {
+   "case": "old_records_in_a_recycled_file",
+   "what": "Behind the end of the WAL the standby has old bytes that look like a record. The primary comes back after a planned stop.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.4
+  },
+  {
+   "case": "standby_lost_its_wal",
+   "what": "The machine of the standby failed, and its disk forgot the WAL of every checkpoint that it could start from.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.7
+  },
+  {
+   "case": "old_copy_started",
+   "what": "A copy of the data directory is started to look at its content, while the original goes on. The owner has to say so.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 6.7
+  },
+  {
+   "case": "moved_to_another_disk",
+   "what": "After the power failure somebody copies what is left to a new disk and starts it there. The owner has to say so.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.6
+  },
+  {
+   "case": "backup_with_checkpoints",
+   "what": "A base backup during which checkpoints ran. The power fails after the first restartpoint of the new standby.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 7.1
+  },
+  {
+   "case": "move_canceled",
+   "what": "ALTER DATABASE SET TABLESPACE is canceled while it waits. The database stays where it was, and can be moved later.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 3.7
+  },
+  {
+   "case": "power_failure_during_move",
+   "what": "The power fails while the database exists in both tablespaces.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.8
+  },
+  {
+   "case": "power_failure_after_move",
+   "what": "The power fails right after the move. Recovery must not copy from the old directory, which is gone.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.5
+  },
+  {
+   "case": "planned_restart",
+   "what": "The machine was restarted after a proper shutdown.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.4
+  },
+  {
+   "case": "planned_restart_without_standby",
+   "what": "The same while the standby is off. The server cannot know that nothing is missing. It waits for the time that the owner\n    has set, starts, and says that it could not ask.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.1
+  },
+  {
+   "case": "after_a_failover",
+   "what": "The primary was promoted some time ago, and both servers are on the new timeline.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 3.3
+  },
+  {
+   "case": "standby_behind_the_failover",
+   "what": "The same, but only the last transaction is lost, and the standby was started too. It has not replayed the switch to the\n    new timeline when it is asked.",
+   "wanted": "right",
+   "found": "wrong",
+   "seconds": 5.5
+  },
+  {
+   "case": "another_standby_confirmed",
+   "what": "With \"*\" any standby can confirm. The one that is asked was off when the last row was confirmed by another one.",
+   "wanted": "loss reported",
+   "found": "wrong",
+   "seconds": 6.0
+  },
+  {
+   "case": "everything_since_start_lost",
+   "what": "pg_control, WAL and pages are those of the last proper shutdown. The standby needs three seconds longer to start.",
+   "wanted": "right",
+   "found": "wrong",
+   "seconds": 8.3
+  },
+  {
+   "case": "everything_since_start_lost_alone",
+   "what": "The same, but the standby does not come. This looks like a planned restart, so the server starts, but not without a word.",
+   "wanted": "loss reported",
+   "found": "wrong",
+   "seconds": 4.0
+  },
+  {
+   "case": "pg_rewind_after_power_failure",
+   "what": "The standby was promoted. The old primary has a transaction that the standby never got, so it needs pg_rewind.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.6
+  },
+  {
+   "case": "pg_rewind_after_lost_wal",
+   "what": "The standby was promoted, and the disk of the old primary has forgotten WAL from before that.",
+   "wanted": "right",
+   "found": "pg_rewind fails",
+   "seconds": 2.6
+  },
+  {
+   "case": "restore_to_a_point",
+   "what": "A backup of the stopped server is restored on another machine. The newer WAL is copied into it, and recovery has to stop\n    where the owner says: at a restore point, or at once.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 6.7
+  },
+  {
+   "case": "restore_from_the_archive",
+   "what": "The same backup, and the newer WAL is only in the archive. PostgreSQL recovers without a complaint.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.7
+  },
+  {
+   "case": "archive_out_of_reach",
+   "what": "WAL is only in an archive that does not answer. The server must say what it misses, as PostgreSQL does.",
+   "wanted": "refused",
+   "found": "refused",
+   "seconds": 3.4
+  },
+  {
+   "case": "standby_needs_the_primary",
+   "what": "Both machines fail during a transaction with 100 subtransactions. The standby has all WAL, but it cannot answer queries\n    before the primary runs again.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 5.8
+  },
+  {
+   "case": "standby_that_answers_nobody",
+   "what": "The owner has set hot_standby = off, so the standby will never tell what it has.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.9
+  },
+  {
+   "case": "standby_lost_more",
+   "what": "Both machines fail. The primary has lost nothing, but the standby needs WAL from it before it can answer.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 4.7
+  },
+  {
+   "case": "connection_hangs",
+   "what": "The standby accepts the connection and then its machine stops, so there is never an answer nor an error. After that it\n    comes back. The owner lets the primary wait as long as it takes.",
+   "wanted": "right",
+   "found": "refused",
+   "seconds": 8.2
+  },
+  {
+   "case": "old_wal_of_standby_removed_by_hand",
+   "what": "Somebody has removed all WAL from before the last restartpoint of the standby, the primary has none of it either, and the\n    machine of the standby was restarted.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 3.9
+  },
+  {
+   "case": "source_emptied_while_waiting",
+   "what": "The owner takes the standby out of the configuration while the primary waits for it.",
+   "wanted": "loss accepted",
+   "found": "started without being told to",
+   "seconds": 3.5
+  },
+  {
+   "case": "no_full_pages",
+   "what": "full_page_writes is off, and the disk has lost what it was told about pg_control and the integrity map since the last\n    shutdown. All pages are there. Recovery has no reason to write them again, so the map must not call them wrong.",
+   "wanted": "right",
+   "found": "wrong",
+   "seconds": 2.5
+  },
+  {
+   "case": "full_pages_switched_off",
+   "what": "The same, but full_page_writes was switched off after the start.",
+   "wanted": "right",
+   "found": "wrong",
+   "seconds": 2.4
+  },
+  {
+   "case": "pages_wait_for_the_standby",
+   "what": "After a start the primary changes a table and makes a checkpoint, and the standby comes back later. No page may go to disk\n    with changes that no standby has. If the power failed now, nobody could complete or undo them.",
+   "wanted": "right",
+   "found": "wrote pages that no standby had",
+   "seconds": 2.9
+  },
+  {
+   "case": "pages_do_not_wait_for_ever",
+   "what": "The same, but the standby does not come. The checkpoint has to end, and the log says what happened.",
+   "wanted": "right",
+   "found": "right",
+   "seconds": 1.4
+  }
+ ]
+}

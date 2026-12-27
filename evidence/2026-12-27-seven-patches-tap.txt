@@ -1,0 +1,60 @@
+PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, run on 2026-12-27 with all seven patches, built with
+--enable-cassert and --enable-injection-points, run by bench/tap.sh. Each line: directory, then exit code and number of checks
+for our build with its default settings, for our build with crash_recovery_margin = 0 (only the directory that fails with the
+default), and for unmodified PostgreSQL 19.0 (measured on 2026-12-26). SQL: compared output files, not counted.
+
+directory                                             ours      margin 0    PostgreSQL
+contrib/amcheck                                     0, 298                      0, 298
+contrib/bloom                                        0, 31                       0, 31
+contrib/pg_prewarm                                   0, 11                       0, 11
+contrib/pg_visibility                                 0, 7                        0, 5
+src/bin/initdb                                       0, 57                       0, 57
+src/bin/pg_amcheck                                  0, 235                      0, 235
+src/bin/pg_basebackup                               0, 346                      0, 346
+src/bin/pg_checksums                                 0, 76                       0, 76
+src/bin/pg_combinebackup                            0, 136                      0, 136
+src/bin/pg_controldata                               0, 18                       0, 18
+src/bin/pg_ctl                                       0, 54                       0, 54
+src/bin/pg_dump                                   0, 13539                    0, 13491
+src/bin/pg_resetwal                                  0, 94                       0, 94
+src/bin/pg_rewind                                   0, 125                      0, 125
+src/bin/pg_upgrade                                  0, 166                      0, 166
+src/bin/pg_verifybackup                             0, 318                      0, 318
+src/bin/pg_waldump                                  0, 217                      0, 217
+src/bin/pg_walsummary                                0, 30                       0, 30
+src/bin/scripts                                     0, 375                      0, 375
+src/test/authentication                             0, 325                      0, 325
+src/test/modules/brin                                 0, 6                        0, 6
+src/test/modules/commit_ts                           0, 26                       0, 26
+src/test/modules/gin                                0, SQL                      0, SQL
+src/test/modules/index                              0, SQL                      0, SQL
+src/test/modules/injection_points                   0, SQL                      0, SQL
+src/test/modules/nbtree                             0, SQL                      0, SQL
+src/test/modules/test_aio                           0, 597                      0, 597
+src/test/modules/test_autovacuum                      0, 5                        0, 5
+src/test/modules/test_custom_rmgrs                    0, 2                        0, 2
+src/test/modules/test_extensions                     0, 11                       0, 11
+src/test/modules/test_misc                          0, 199                      0, 199
+src/test/modules/test_pg_dump                      0, 1044                     0, 1044
+src/test/modules/test_shmem                          0, 14                       0, 14
+src/test/modules/test_slru                           0, 20                       0, 20
+src/test/modules/test_wait_lsn                      0, SQL                      0, SQL
+src/test/recovery                                   2, 764        0, 797        0, 797
+src/test/subscription                               0, 619                      0, 619
+
+With the default settings 12 checks fail, and 33 did not run because some files stop at a failure. All of them expect
+that old WAL is removed at once, or that a slot is invalidated because its WAL is gone. crash_recovery_margin keeps that WAL
+for a minute longer:
+
+t/001_stream_rep.pl: WAL segment 000000010000000000000004 recycled after physical slot advancing
+t/020_archive_status.pl: .ready file for WAL segment 000000010000000000000002 present in backup got removed with archive_mode=on on standby
+t/019_replslot_limit.pl: check that the slot state changes to "unreserved"
+t/035_standby_logical_decoding.pl: invalidated logical slots do not lead to retaining WAL
+t/040_standby_failover_slots_sync.pl: synchronized slot has been invalidated
+t/051_effective_wal_level.pl: test_slot gets invalidated due to wal_removed
+t/051_effective_wal_level.pl: effective_wal_level got decreased to 'replica' after invalidating the last logical slot
+t/019_replslot_limit.pl: check that slot invalidation has been logged
+t/019_replslot_limit.pl: check that the slot became inactive and the state "lost" persists
+t/019_replslot_limit.pl: check that segments have been removed
+t/019_replslot_limit.pl: check that replication has been broken
+t/019_replslot_limit.pl: walsender termination logged

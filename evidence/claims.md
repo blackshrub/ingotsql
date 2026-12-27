@@ -1,12 +1,13 @@
 # Claims
 
 A claim counts only when it has a row here with its test and its raw data. Every number below was measured on 2026-12-26
-or 2026-12-27 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on.
+or 2026-12-27 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on. What the integrity
+map costs was measured on a rented server that did nothing else.
 
 ## Proven
 
-600 pages were damaged on the disk of a running setup, 100 for each kind in the list below. Then every row on those pages
-was asked for by primary key.
+600 pages were damaged on the disk while both servers were stopped, 100 for each kind in the list below. Then the servers
+started again, and every row on those pages was asked for by primary key.
 
 | # | Claim | Ours | PostgreSQL 19.0 | pgrust 0.4-beta | Raw data |
 | --- | --- | --- | --- | --- | --- |
@@ -17,32 +18,35 @@ was asked for by primary key.
 | 5 | After those kills the map still works: 600 zeroed pages | 600 caught, 600 healed | not run | not run | [crash](2026-12-26-crash.json) |
 | 6 | A PostgreSQL 19 data directory opens in our build and goes back, also after a kill, and `pg_upgrade` works with copy, link and swap | 10 starts and 3 upgrades, same content, 0 false alarms | is the other half of the test | not run | [swap](2026-12-26-swap.json) |
 | 7 | Passes the core, isolation and contrib tests of PostgreSQL 19.0 | 600 of 600 | 600 of 600 | not run | [regress](2026-12-26-regress.txt) |
-| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-six-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
+| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-seven-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
 | 9 | A power cut at a random moment loses no confirmed transaction | 400 cuts, 0 lost | 400 cuts, 0 lost | 194 cuts, 0 lost | ours [1](2026-12-26-powercut-ours-1.json) [2](2026-12-26-powercut-ours-2.json), PostgreSQL [1](2026-12-26-powercut-postgresql-1.json) [2](2026-12-26-powercut-postgresql-2.json), [pgrust](2026-12-26-powercut-pgrust.json) |
 | 10 | After a power cut no healthy page is called damaged | 0 of 400 cuts | 6 of 400 cuts | 4 of 194 cuts | the same files |
 
-Row 8 was measured with all six patches. With [four](2026-12-26-tap-repeat.txt) and [five](2026-12-27-tap.txt) it gave the
-same. With the default settings 12 checks in 6 of the 58 files of `src/test/recovery` fail, and 33 checks did not run
-because two of those files stop at a failure. All 12 expect that old WAL is removed at once, or that a replication slot
-becomes invalid because its WAL is gone. `crash_recovery_margin` keeps that WAL a minute longer.
+Row 8 was measured with all seven patches. With [four](2026-12-26-tap-repeat.txt), [five](2026-12-27-tap.txt) and
+[six](2026-12-27-six-patches-tap.txt) it gave the same. With the default settings 12 checks in 6 of the 58 files of
+`src/test/recovery` fail, and 33 checks did not run because two of those files stop at a failure. All 12 expect that old WAL
+is removed at once, or that a replication slot becomes invalid because its WAL is gone. `crash_recovery_margin` keeps that
+WAL a minute longer.
 
-The other rows show the first measurements. The tests ran again with every later patch:
+The other rows show the first measurements: rows 1 to 7 with one patch, rows 9 and 10 with three, rows 11 to 15 with four.
+The tests ran again with every later patch. The files of row 7 hold only names and results, so they are the same for every
+version.
 
-| Test | Four patches | Five patches | Six patches |
-| --- | --- | --- | --- |
-| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) |
-| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) |
-| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) |
-| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) |
-| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) |
-| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) |
-| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) |
-| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) |
+| Test | Four patches | Five patches | Six patches | Seven patches |
+| --- | --- | --- | --- | --- |
+| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) | [0 wrong answers](2026-12-27-seven-patches-damage.json) |
+| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) | 71 kills, [0 of 8,875 lost](2026-12-27-seven-patches-crash.json) |
+| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) | [same content](2026-12-27-seven-patches-swap.json) |
+| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) | [same content](2026-12-27-seven-patches-swap-six-patches.json) |
+| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) | [600 pass](2026-12-27-seven-patches-regress.txt) |
+| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) | [0 of 24,419 lost](2026-12-27-seven-patches-powercut.json) |
+| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) | 0 of 14,752 lost, 399 starts right: [1](2026-12-27-seven-patches-forgetful-disk-1.json) [2](2026-12-27-seven-patches-forgetful-disk-2.json) [3](2026-12-27-seven-patches-forgetful-disk-3.json) [4](2026-12-27-seven-patches-forgetful-disk-4.json) |
+| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) | [60 right](2026-12-27-seven-patches-staged-failures.json) |
 
-None of these runs called a healthy page damaged. In the 1 start with five patches and the 3 with six that were not right,
-the server asked for a decision first, for the reason given under "Not proven". When row 9 was repeated, PostgreSQL lost 0
-of 25,622 in 200 cuts and had no false alarm this time ([power cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was
-not part of the repeats.
+None of these runs called a healthy page damaged. In the 1 start with five patches, the 3 with six and the 1 with seven that
+were not right, the server asked for a decision first, for the reason given under "Not proven". When row 9 was repeated,
+PostgreSQL lost 0 of 25,622 in 200 cuts and had no false alarm this time ([power
+cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was not part of the repeats.
 
 Two of the staged failures blamed servers that were right, so we corrected them. One read from a server that was still
 recovering from its archive. The other restarted a standby that then asks for no new WAL, and unmodified PostgreSQL 19 does
@@ -60,18 +64,26 @@ The kinds of damage:
 | lost_write | Said the write was done and kept the old page | no |
 
 How the power is cut: the database runs in a virtual machine with Linux 6.12 and ext4. Its disk is a program that keeps
-every write and every flush in order, so any moment of the recording can be the moment of the cut. What was flushed
-before that moment is on the disk. Of everything later a random part is lost, down to single sectors. Four clients move
-money between accounts while tables are created, dropped and vacuumed. Then the database starts on what is left, and the
-test looks for every confirmed transaction, compares every account with the journal, checks the indexes and reads all
-pages.
+every write and every flush in order, so any moment of the recording can be the moment of the cut. What was flushed before
+that moment is on the disk. Of everything later a random part is lost, down to single sectors. Four clients move money
+between accounts while tables are created, dropped and vacuumed. Then the database starts on what is left, and the test
+looks for every confirmed transaction, compares every account with the journal, checks the indexes and reads all pages.
+`shared_buffers` is 2 MB, a WAL file 1 MB and `max_wal_size` 8 MB, with a checkpoint every 30 s, so that much happens in a
+short recording.
+
+The 400 cuts of row 9 are 40 moments in each of 10 recordings, with 3,018 confirmed transactions for our build and 3,010 for
+PostgreSQL. In 27 and 25 of the cuts nothing had been confirmed yet, so there was nothing to lose. Where this page gives a
+sum over the cuts, such as 24,680, it counts a transaction again in every later cut of its recording.
 
 In 20 of our 400 cuts, and in 20 of PostgreSQL's, a second virtual machine mounted the disk. For the others `e2fsck`
-replayed the journal of the file system and the database ran without a virtual machine, on files copied out of the disk.
-Our build knows `pg_control` by its inode and birth time and would see that this is a copy. So the test checks that they
-are right on the disk, and then enters those of the copied file. Six disks with pgrust gave no
-result in the virtual machine: four ran into the time limit of the test, two did not start because of an old lock file.
-They are not counted.
+replayed the journal of the file system and the database ran without a virtual machine, on files copied out of the disk. Our
+build knows `pg_control` by its inode and birth time and would see that this is a copy. So the test checks that they are
+right on the disk, and then enters those of the copied file. Six disks with pgrust gave no result in the virtual machine:
+three ran into the time limit of the test, one was not reached because the machine had stopped before it, and two did not
+start because of an old lock file. They are not counted.
+
+In 5 of the 6 setups of row 4 `fsync` was off, because a killed process loses nothing that the kernel already has. 11 of its
+68 rounds killed one process of the server and not the whole server.
 
 The alarms in row 10 are about the free space map. Recovery can read a page of it that is half written, shortly before it
 restores that page. We log this as a debug message, the other two as a damaged page.
@@ -94,14 +106,20 @@ Raw data: ours [1](2026-12-26-forgetful-disk-ours-1.json) [2](2026-12-26-forgetf
 [1](2026-12-26-forgetful-disk-postgresql-1.json) [2](2026-12-26-forgetful-disk-postgresql-2.json)
 [3](2026-12-26-forgetful-disk-postgresql-3.json) [4](2026-12-26-forgetful-disk-postgresql-4.json).
 
-For row 14 the test reads every page right after recovery and compares it with the end of the WAL. A page that is newer holds
-a change that the rest of the database knows nothing about.
+The 400 cuts are 25 moments in each of 16 recordings. In these recordings 1,611 transactions were confirmed with our build
+and 1,613 with PostgreSQL. A transaction is looked for again in every later cut of its recording, and that adds up to the
+16,772 and 19,093 in row 11. In 56 of our cuts and in 50 of PostgreSQL's nothing had been confirmed yet, so there was
+nothing to lose.
+
+For row 14 the test reads every page right after recovery and compares it with the end of the WAL. A page that is newer
+holds a change that the rest of the database knows nothing about. In 1 of our 399 starts such pages were left in files that
+no table uses. With six patches it was 2 of 397.
 
 The other 291 cuts with PostgreSQL: 206 gave wrong answers and no error, 17 gave wrong answers with an error in the log, in
-57 a query failed, and in 11 the server did not start. Whenever the primary started, the test also asked the standby. With both
-databases it still had every confirmed transaction, so switching to it would have lost nothing. In those 206 cuts PostgreSQL
-gave no reason to switch. One client prepares its transactions first. The standby shows them only after the commit, so up to
-13 of them are not counted as missing there.
+57 a query failed, and in 11 the server did not start. Whenever the primary started, the test also asked the standby. With
+both databases it still had every confirmed transaction, so switching to it would have lost nothing. In those 206 cuts
+PostgreSQL gave no reason to switch. One client prepares its transactions first. The standby shows them only after the
+commit, so up to 13 of them are not counted as missing there.
 
 What our build did in the 400 cuts: it fetched missing WAL from the standby in 364, and went without a small state file that
 the disk had lost in 2. In 1 it did not start and asked for a decision. The data directory had been copied to that disk just
@@ -123,17 +141,19 @@ transactions are gone, because nobody has them or because the owner decided to g
 | --- | --- | --- | --- |
 | 15 | Every staged failure ends as it should | 60 of 60 | 29 of 60 |
 
-Raw data: [ours](2026-12-26-staged-failures-ours.json), [PostgreSQL](2026-12-26-staged-failures-postgresql.json).
-In 16 of its other 31 situations PostgreSQL refused to start, so nothing was lost as long as the standby was there. In 10 it
-started without changes that it had confirmed, and gave no error. In 3 the old primary could not become a standby of the
+Raw data: [ours](2026-12-26-staged-failures-ours.json), [PostgreSQL](2026-12-27-staged-failures-postgresql.json),
+[PostgreSQL before the test was corrected](2026-12-26-staged-failures-postgresql.json). In 16 of its other 31 situations
+PostgreSQL refused to start, so nothing was lost as long as the standby was there. In 8 it started without changes that it
+had confirmed, and gave no error. In 2 it started although WAL was missing and nobody had told it to go on without the
+standby. The test ends there and does not count what is gone. In 3 the old primary could not become a standby of the
 promoted one, in one of them not even with `pg_rewind`. In 1 it did, but answered queries before its data was consistent. In
 1 it wrote pages with changes that the standby did not have yet.
 
 Many of these situations come from three reviews of our own code. The version before the first review had passed 400 random
-cuts with 0 of 17,905 transactions lost ([1](2026-12-26-forgetful-disk-first-version-1.json)
-[2](2026-12-26-forgetful-disk-first-version-2.json) [3](2026-12-26-forgetful-disk-first-version-3.json)
-[4](2026-12-26-forgetful-disk-first-version-4.json)). It ended 41 of the 60 situations wrong, some of them without an error
-([staged](2026-12-26-staged-failures-first-version.json)).
+cuts with 0 of 17,905 transactions lost, though in 2 of them it called pages of a system index damaged that were not
+([1](2026-12-26-forgetful-disk-first-version-1.json) [2](2026-12-26-forgetful-disk-first-version-2.json)
+[3](2026-12-26-forgetful-disk-first-version-3.json) [4](2026-12-26-forgetful-disk-first-version-4.json)). It ended 41 of the
+60 situations wrong, some of them without an error ([staged](2026-12-26-staged-failures-first-version.json)).
 
 ### A damaged page on the standby
 
@@ -154,10 +174,11 @@ queries have to say so. In 1 a sequence must not give a value twice.
 | 16 | Every situation with a damaged page on the standby ends as it should | 22 of 22 | 3 of 22 |
 
 Raw data: [ours](2026-12-27-damaged-standby-ours.json), [ours with internal
-assertions](2026-12-27-damaged-standby-ours-assertions.json), [PostgreSQL](2026-12-27-damaged-standby-postgresql.json).
-PostgreSQL has no repair, so in 14 of the situations an error is the best that it can do. In 14 of its other 19 the standby
-stopped. In 4 a query got an error and the page stayed damaged. In 1, with an old page, the query got wrong rows and no
-error.
+assertions](2026-12-27-damaged-standby-ours-assertions.json), [PostgreSQL](2026-12-27-damaged-standby-postgresql.json). With
+the seventh patch it is 22 of 22 again ([ours](2026-12-27-seven-patches-damaged-standby.json), [with
+assertions](2026-12-27-seven-patches-damaged-standby-assertions.json)). PostgreSQL has no repair, so in 14 of the situations
+an error is the best that it can do. In 14 of its other 19 the standby stopped. In 3 a query got an error and the page
+stayed damaged. In 1, a sequence, the page was not repaired. In 1, with an old page, the query got wrong rows and no error.
 
 ### The same damage in other databases
 
@@ -199,25 +220,89 @@ wrong answers of the others:
   error and 34 got an error. With the whole file old, all 200 got old values and there was no error.
 - Several of these databases can repair or replace a damaged copy when they have replicas. That was not measured.
 
+### A WAL file whose name is not safe yet
+
+A new WAL file is filled under another name and then renamed. An old file that is used again gets its new name the same way.
+From then on everybody can write to it, but a power cut can still take the name back until the file system has saved it. The
+`fdatasync()` that confirms a commit does not save it on ext4 ([test](2026-12-27-ext4-new-name.txt)). At the next start the
+file is then missing, and with it the commits in it.
+
+`newname.py` stops one process right after it has renamed such a file. Then it writes rows, one commit each, until three of
+them are in that file or a commit has to wait, kills all processes, gives the file its old name back and starts the server
+again ([raw data](2026-12-27-new-wal-name.json)).
+
+| # | Claim | Ours | PostgreSQL 19.0 |
+| --- | --- | --- | --- |
+| 18 | No confirmed transaction is lost when the power goes in that moment | 0 of 75 with an old file, 0 of 17 with a file made in advance. The commit waits | 3 of 74 lost with an old file |
+
+The moment is staged. On a real machine it lasts as long as one or two syncs, and none of the cuts in row 9 hit it. The
+seventh patch closes the gap. Before it our build lost 3 of 39 like PostgreSQL.
+
 ## What it costs
 
-Extra time with the map on, compared with the same build with the map off. Median and 95% interval. This was
-measured with the first four patches. The fifth keeps parts of the map in memory and gives small tables shared files, to make
-reads, new tables and checkpoints cheaper. How much it saves is not measured yet, and neither is what the sixth costs.
+Extra time with the map on, compared with the same build with the map off and with PostgreSQL 19.0. All three ran at the
+same moment on one processor of a rented server that did nothing else (Intel Xeon Gold 6336Y @ 2.40GHz, Ubuntu 24.04.5 LTS,
+[details](2026-12-27-rented-machine.txt)), with all seven patches. In each of 20 rounds they started with new data, whose
+files were once in memory and once on a disk. The table has 3,000,000 rows and does not fit in `shared_buffers`, so nearly
+every page is checked again when it is read. Median and 95% interval. A minus means less time.
 
-| Situation | Cost | Interval | Raw data |
-| --- | --- | --- | --- |
-| Read transactions, every page comes from the kernel cache | +6.1% | -3.8% to +10.5% | [memory](2026-12-26-overhead-memory.json) |
-| CPU time of those transactions | +5.7% | +1.4% to +16.6% | [memory](2026-12-26-overhead-memory.json) |
-| Write transactions, same setup | +2.0% | -1.6% to +6.7% | [memory](2026-12-26-overhead-memory.json) |
-| Scan of a whole table, same setup | +6.6% | +0.5% to +18.3% | [memory](2026-12-26-overhead-memory.json) |
-| Read transactions, data fits in `shared_buffers` | -0.7% | -4.1% to +1.1% | [disk](2026-12-26-overhead-disk.json) |
-| Write transactions, data fits in `shared_buffers` | -1.9% | -3.0% to +2.9% | [disk](2026-12-26-overhead-disk.json) |
-| Creating 300 tables | +15% | +10% to +50% | [disk](2026-12-26-overhead-disk.json) |
-| Checkpoint right after creating 300 tables, 5.6 s becomes 8.2 s | +43% | +40% to +48% | [disk](2026-12-26-overhead-disk.json) |
+| | In memory, against the map off | In memory, against PostgreSQL | On a disk, against the map off | On a disk, against PostgreSQL |
+| --- | --- | --- | --- | --- |
+| Read transactions | +0.4% (-0.3% to +1.7%) | +1.6% (+1.1% to +2.6%) | +0.0% (-1.3% to +0.7%) | +1.8% (-0.1% to +3.1%) |
+| CPU time of the server for one of them | +0.1% (-0.8% to +1.1%) | +2.8% (+1.7% to +4.1%) | -0.0% (-0.5% to +1.2%) | +4.2% (+2.6% to +5.1%) |
+| Write transactions | +1.4% (+0.1% to +2.4%) | -0.2% (-1.2% to +0.8%) | +1.5% (+0.4% to +3.7%) | +4.3% (+2.1% to +6.8%) |
+| CPU time of the server for one of them | +1.1% (-0.2% to +2.5%) | +3.0% (+2.2% to +3.7%) | +0.8% (-0.8% to +3.9%) | +7.2% (+6.1% to +9.4%) |
+| Scan of a whole table | +5.1% (+4.2% to +6.0%) | +5.6% (+5.1% to +7.3%) | +5.4% (+4.7% to +6.6%) | +6.1% (+4.5% to +7.1%) |
+| Loading 700,000 rows and an index | +1.2% (+0.6% to +1.4%) | -3.5% (-5.0% to -3.0%) | +4.9% (-2.5% to +7.2%) | -7.4% (-8.3% to -5.9%) |
+| Creating 300 tables | +2.7% (+2.2% to +3.2%) | +2.5% (+1.9% to +2.8%) | +4.0% (+3.4% to +4.6%) | +2.9% (+1.0% to +4.9%) |
+| Checkpoint right after that | +15.5% (+11.5% to +17.7%) | +8.0% (+6.1% to +11.1%) | +5.1% (+4.9% to +5.9%) | +0.1% (-0.1% to +0.1%) |
 
-The checkpoint syncs one extra file for each small table. The CPU time of write transactions on disk varied too much to
-say anything (-2% to +97%).
+With the data in memory the map adds time to write transactions, the scan of a table, loading a table, creating 300 tables
+and a checkpoint with 300 new tables. For the other 3 the interval includes zero. With the data on a disk the map adds time
+to write transactions, the scan of a table, creating 300 tables and a checkpoint with 300 new tables. For the other 4 the
+interval includes zero. The checkpoint on the disk took 1.29 s with the map, 1.23 s without it and 1.28 s with PostgreSQL.
+Raw data: [memory](2026-12-27-map-cost-memory.json), [disk](2026-12-27-map-cost-disk.json).
+
+Earlier versions of our build ran on the other processor at the same time, next to this one and all with the map on. The
+fifth patch keeps parts of the map in memory and gives small tables shared files. The seventh lets a background process make
+WAL files in advance. Without it a session that needs a new file makes it and waits, and `crash_recovery_margin` causes more
+of that than PostgreSQL has, because it keeps old files that PostgreSQL would use again.
+
+| | In memory, seven patches against four | In memory, seven against six | On a disk, seven against four | On a disk, seven against six |
+| --- | --- | --- | --- | --- |
+| Read transactions | -1.5% (-2.2% to +0.3%) | -1.5% (-2.7% to +0.1%) | -0.8% (-2.1% to +0.3%) | -1.0% (-2.1% to -0.6%) |
+| CPU time of the server for one of them | -2.8% (-3.6% to -1.2%) | -1.8% (-2.6% to -1.0%) | -1.1% (-2.5% to -0.2%) | -1.5% (-2.5% to -0.9%) |
+| Write transactions | -1.0% (-2.5% to +0.4%) | -0.4% (-1.6% to +0.0%) | -16.4% (-17.1% to -14.3%) | -15.4% (-16.6% to -12.8%) |
+| CPU time of the server for one of them | -1.9% (-2.8% to -0.5%) | -1.0% (-1.4% to +0.1%) | -2.6% (-3.4% to -1.1%) | -2.2% (-3.6% to -0.7%) |
+| Scan of a whole table | +0.8% (-0.3% to +2.1%) | -0.1% (-0.6% to +0.8%) | +5.2% (+3.8% to +6.6%) | +4.1% (+3.1% to +6.1%) |
+| Loading 700,000 rows and an index | -5.3% (-6.6% to -4.9%) | -5.0% (-5.6% to -4.7%) | -15.0% (-17.0% to -13.9%) | -14.8% (-16.0% to -13.0%) |
+| Creating 300 tables | -3.2% (-3.6% to -2.3%) | -0.1% (-0.6% to +0.3%) | -7.6% (-13.9% to -6.7%) | -1.3% (-9.6% to +0.1%) |
+| Checkpoint right after that | -0.4% (-3.9% to +1.4%) | -0.6% (-5.9% to +0.5%) | -18.5% (-19.4% to -18.2%) | -0.0% (-1.6% to -0.0%) |
+
+In memory the newest version is not slower than the older ones in anything. Loading a table takes 5.3% less time than with
+four patches and 5.0% less than with six, and creating 300 tables 3.2% less than with four.
+
+On a disk it saves more, because a session no longer makes WAL files itself. A write transaction takes 16.4% less time than
+with four patches and 15.4% less than with six, and loading a table 15.0% and 14.8% less. The checkpoint with 300 new tables
+takes 18.5% less than with four.
+
+One thing became slower there: the scan of a table takes 5.2% longer than with four patches and 4.1% longer than with six.
+It comes right after two seconds of writes, and the newest version finishes 19% more of them, so more pages have changed
+when the scan starts. In memory, where all versions finish the same number, the scans take the same time. We think that this
+is the reason, but have not tested it.
+
+Raw data: [memory](2026-12-27-map-cost-earlier-memory.json), [disk](2026-12-27-map-cost-earlier-disk.json).
+
+Files made in advance have a price too. With `synchronous_commit = off` a crash can take the commits of the last three
+`wal_writer_delay` (0.6 s), as in PostgreSQL, and in addition those from the time in which the WAL writer fills a new file.
+And a disk that is nearly full is full up to four files (64 MB) earlier.
+
+Two changes and a test came after this measurement ([difference](2026-12-27-after-the-cost.diff)). One change is about an
+error while a file gets its name, the other about how `pg_waldump` looks for a file.
+
+The first measurement, with four patches and on the machine that the tests above share with other work, is replaced by this
+one ([memory](2026-12-26-overhead-memory.json), [disk](2026-12-26-overhead-disk.json)). Its CPU times were wrong in single
+rounds, because the test missed processes that had just ended.
 
 What it costs not to trust the disk, compared with PostgreSQL 19.0. Both have a synchronous standby. 16 clients write, in
 slices of 3 seconds that run at the same moment for both. The difference is the median over these pairs of slices, so it is
@@ -283,10 +368,10 @@ whole table for most queries: 69 GB per run on average ([disk](2026-12-27-clickb
 only the columns that a query asks for.
 
 Our build is also slower than the PostgreSQL it comes from. A query took 1.20 times as long (95% interval 1.15 to 1.26) and
-1.06 times the CPU time (1.03 to 1.10). The extra CPU time is about what the integrity map costs in
-[What it costs](#what-it-costs). This test cannot tell whether the rest comes from our build or from other work on the same
-disk: an [earlier run](2026-12-26-clickbench-postgresql-earlier.json) of PostgreSQL took 0.96 to 1.74 times as long as this
-one for the six queries in it that write nothing. The comparison has to be repeated with both databases in turns.
+1.06 times the CPU time (1.03 to 1.10). The extra CPU time is about what the integrity map adds to the scan of a whole table
+in [What it costs](#what-it-costs). This test cannot tell whether the rest comes from our build or from other work on the
+same disk: an [earlier run](2026-12-26-clickbench-postgresql-earlier.json) of PostgreSQL took 0.96 to 1.74 times as long as
+this one for the six queries in it that write nothing. The comparison has to be repeated with both databases in turns.
 
 What to know about these numbers:
 
@@ -318,8 +403,9 @@ What to know about these numbers:
 
 ## Not proven
 
-- Speed. Nothing here shows that we are faster than PostgreSQL or pgrust. The map makes us a little slower, and ClickBench
-  took 18% longer in total. How much of that is the shared disk is not known.
+- Speed. Only the loading of a table took less time than with PostgreSQL. The map makes reads, writes on a disk and scans a
+  little slower, and ClickBench took 18% longer in total. How much of that is the shared disk is not known. pgrust was not
+  part of these measurements.
 - A disk that forgets, without a synchronous standby. Nobody else has the missing transactions then.
   In 100 cuts for each database confirmed transactions were gone in 67 with our build and in 71 with PostgreSQL. In 67 and
   45 of them no query gave an error. In 4 other cuts our build refused to start, because it could see that WAL was missing.
@@ -368,7 +454,17 @@ sh $T/sandbox.sh $T/run.py $W/run/damage --client $I/pg19/bin \
 sh $T/sandbox.sh $T/crash.py $W/run/crash --engine $I/ours/bin --client $I/pg19/bin
 CPUS=12 MEMORY=20 LIMIT=290 sh $T/sandbox.sh $T/powercut.py $W/run/powercut --name ours --engine $I/ours/bin --client $I/pg19/bin --seed 11
 sh $T/sandbox.sh $T/swap.py $W/run/swap --vanilla $I/pg19/bin --ours $I/ours/bin --client $I/pg19/bin
+sh $T/sandbox.sh $T/newname.py $W/run/newname --vanilla $I/pg19/bin --ours $I/ours/bin --client $I/pg19/bin   # row 18
+python3 $T/ext4name.py $W/run/ext4name                                                                      # needs root
 CPUS=20 MEMORY=24 sh $T/sandbox.sh $T/overhead.py $W/run/overhead --vanilla $I/pg19/bin --ours $I/ours/bin --client $I/pg19/bin
+```
+
+`bench/machine.sh` sets up an empty server with Ubuntu 24.04 or Debian 12 and two processors, and runs the speed tests on
+it. DISK is formatted. The transactions and analytics that it knows too have not been measured there yet:
+
+```sh
+bench/machine.sh prepare DISK
+bench/machine.sh cost
 ```
 
 Rows 11 to 17, and the cost of not trusting the disk. `$MYSQL` is the folder of the unpacked MySQL. `rivals.py --help` names

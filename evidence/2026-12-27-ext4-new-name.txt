@@ -1,0 +1,4 @@
+Linux 6.12.117, ext4. After the power cut the file has:
+  synced with fdatasync(): the old name
+  synced with fsync(): the new name
+  synced with fdatasync() and the directory: the new name

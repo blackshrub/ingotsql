@@ -1,0 +1,213 @@
+diff --git a/src/backend/access/transam/xlog.c b/src/backend/access/transam/xlog.c
+index 7db41f8..fde0383 100644
+--- a/src/backend/access/transam/xlog.c
++++ b/src/backend/access/transam/xlog.c
+@@ -3305,7 +3305,11 @@ XLogFileInitInternal(XLogSegNo logsegno, TimeLineID logtli,
+ 		while (pg_atomic_read_membarrier_u64(&XLogCtl->installingSegNo) == logsegno)
+ 		{
+ 			if (LWLockAcquireOrWait(ControlFileLock, LW_EXCLUSIVE))
++			{
++				/* Nobody is giving names now, so the number is an old one. */
+ 				LWLockRelease(ControlFileLock);
++				break;
++			}
+ 		}
+ 		return fd;
+ 	}
+@@ -3704,6 +3708,7 @@ InstallXLogFileSegment(XLogSegNo *segno, char *tmppath,
+ 	Assert(access(path, F_OK) != 0 && errno == ENOENT);
+ 	pg_atomic_write_membarrier_u64(&XLogCtl->installingSegNo, *segno);
+ 	result = durable_rename(tmppath, path, LOG);
++	INJECTION_POINT("wal-file-named", NULL);
+ 	pg_atomic_write_membarrier_u64(&XLogCtl->installingSegNo, 0);
+ 
+ 	LWLockRelease(ControlFileLock);
+diff --git a/src/bin/pg_waldump/pg_waldump.c b/src/bin/pg_waldump/pg_waldump.c
+index b97b53e..b4a0129 100644
+--- a/src/bin/pg_waldump/pg_waldump.c
++++ b/src/bin/pg_waldump/pg_waldump.c
+@@ -219,7 +219,9 @@ search_directory(const char *directory, const char *fname, int *WalSegSz)
+ 	 */
+ 	else
+ 	{
+-		do
++		const char *tried = NULL;
++
++		while (fd < 0)
+ 		{
+ 			struct dirent *xlde;
+ 
+@@ -234,9 +236,11 @@ search_directory(const char *directory, const char *fname, int *WalSegSz)
+ 			}
+ 			closedir(xldir);
+ 
+-			if (fname != NULL)
+-				fd = open_file_in_directory(directory, fname);
+-		} while (fname != NULL && fd < 0);
++			if (fname == NULL || (tried != NULL && strcmp(fname, tried) == 0))
++				break;
++			fd = open_file_in_directory(directory, fname);
++			tried = fname;
++		}
+ 	}
+ 
+ 	/* set WalSegSz if file is successfully opened */
+diff --git a/src/test/recovery/meson.build b/src/test/recovery/meson.build
+index 87dbdb6..9dd6cf4 100644
+--- a/src/test/recovery/meson.build
++++ b/src/test/recovery/meson.build
+@@ -68,6 +68,7 @@ tests += {
+       't/057_snapshot_commit_race.pl',
+       't/059_remote_apply_status_interval.pl',
+       't/060_multixact_crashed_updater.pl',
++      't/061_new_wal_file_name.pl',
+     ],
+   },
+ }
+diff --git a/src/test/recovery/t/061_new_wal_file_name.pl b/src/test/recovery/t/061_new_wal_file_name.pl
+new file mode 100644
+index 0000000..c9e895d
+--- /dev/null
++++ b/src/test/recovery/t/061_new_wal_file_name.pl
+@@ -0,0 +1,141 @@
++# Copyright (c) 2026, PostgreSQL Global Development Group
++
++# Other processes can see and open a new WAL file a moment before its name is
++# safe on disk.  A power cut in that moment can take the name back, and
++# syncing the file does not prevent that.  So a commit in that file must not
++# be confirmed before the name is safe.  Test this for a file that the WAL
++# writer makes in advance, and for an old file that a checkpoint uses again.
++
++use strict;
++use warnings FATAL => 'all';
++use PostgreSQL::Test::Cluster;
++use PostgreSQL::Test::Utils;
++use Test::More;
++
++if ($ENV{enable_injection_points} ne 'yes')
++{
++	plan skip_all => 'Injection points not supported by this build';
++}
++
++# With the smallest min_wal_size the WAL writer keeps one file ready.  Without
++# the margin a checkpoint can use the files before it again at once.
++my $node = PostgreSQL::Test::Cluster->new('main');
++$node->init(extra => ['--wal-segsize=1']);
++$node->append_conf(
++	'postgresql.conf', q[
++autovacuum = off
++checkpoint_timeout = 1h
++min_wal_size = 2MB
++wal_writer_delay = 10ms
++crash_recovery_margin = 0
++]);
++$node->start;
++
++# Check if the extension injection_points is available, as it may be
++# possible that this script is run with installcheck, where the module
++# would not be installed by default.
++if (!$node->check_extension('injection_points'))
++{
++	plan skip_all => 'Extension injection_points not installed';
++}
++$node->safe_psql('postgres', 'CREATE EXTENSION injection_points');
++$node->safe_psql('postgres', 'CREATE TABLE t (id int)');
++
++my $current = 'pg_walfile_name(pg_current_wal_lsn())';
++my $newest =
++  q[(SELECT max(name) FROM pg_ls_waldir() WHERE name ~ '^[0-9A-F]{24}$')];
++
++# Go on to the next WAL file, with a commit in it.
++sub next_file
++{
++	$node->safe_psql('postgres',
++		'SELECT pg_switch_wal(); INSERT INTO t VALUES (0)');
++}
++
++# Wait until the WAL writer has made the file after the current one.  Reading
++# pg_control takes the lock that is held until the name is safe.
++sub wait_for_next_file
++{
++	$node->poll_query_until('postgres', "SELECT $newest > $current")
++	  or die "timed out while waiting for the next WAL file";
++	$node->safe_psql('postgres', 'SELECT FROM pg_control_checkpoint()');
++}
++
++# Stop $process when it has given a file its name.  Then let a session write
++# until it needs that file.
++sub test_name
++{
++	my ($process, $id) = @_;
++	my $checkpoint;
++
++	$node->safe_psql('postgres',
++		q[SELECT injection_points_attach('wal-file-named', 'wait')]);
++	if ($process eq 'checkpointer')
++	{
++		$checkpoint = $node->background_psql('postgres');
++		$checkpoint->query_until(
++			qr/starting/, q[\echo starting
++CHECKPOINT;
++]);
++	}
++	else
++	{
++		next_file();
++	}
++	$node->wait_for_event($process, 'wal-file-named');
++
++	# The files before that one are ready.
++	my $file = $node->safe_psql('postgres', "SELECT $newest");
++	my $between = $node->safe_psql(
++		'postgres', qq[
++SELECT (pg_split_walfile_name('$file')).segment_number
++     - (pg_split_walfile_name($current)).segment_number - 1]);
++	next_file() foreach (1 .. $between);
++
++	my $session = $node->background_psql('postgres');
++	my $pid = $session->query_safe('SELECT pg_backend_pid()');
++	$session->query_until(
++		qr/starting/, qq[\\echo starting
++SELECT pg_switch_wal();
++INSERT INTO t VALUES ($id);
++]);
++	$node->poll_query_until(
++		'postgres', qq[
++SELECT query ~ '^INSERT' AND (state = 'idle' OR wait_event = 'ControlFile')
++FROM pg_stat_activity WHERE pid = $pid])
++	  or die "timed out while waiting for the commit";
++	is( $node->safe_psql(
++			'postgres',
++			"SELECT state, wait_event FROM pg_stat_activity WHERE pid = $pid"),
++		'active|ControlFile',
++		"$process: a commit in the new file waits until its name is safe");
++	is( $node->safe_psql(
++			'postgres', "SELECT count(*) FROM t WHERE id = $id"),
++		'0',
++		"$process: nobody can see that commit yet");
++
++	$node->safe_psql('postgres',
++		q[SELECT injection_points_detach('wal-file-named')]);
++	$node->safe_psql('postgres',
++		q[SELECT injection_points_wakeup('wal-file-named')]);
++	$session->quit;
++	$checkpoint->quit if defined $checkpoint;
++	is( $node->safe_psql(
++			'postgres', "SELECT count(*), $current FROM t WHERE id = $id"),
++		"1|$file",
++		"$process: the commit is in that file afterwards");
++}
++
++# The WAL writer makes files in advance once it has seen that WAL has filled
++# one.
++$node->wait_for_event('walwriter', 'WalWriterMain');
++next_file();
++wait_for_next_file();
++test_name('walwriter', 1);
++
++wait_for_next_file();
++test_name('checkpointer', 2);
++
++$node->stop;
++
++done_testing();

@@ -1,0 +1,143 @@
+{
+ "seed": 20261226,
+ "seconds": 40,
+ "pairs": [
+  {
+   "fsync": true,
+   "rounds": 13,
+   "kills": {
+    "primary": 4,
+    "primary, twice during recovery": 2,
+    "one process of the primary": 4,
+    "primary, then standby": 2,
+    "standby, then primary": 1
+   },
+   "confirmed": 1525,
+   "lost": 0,
+   "problems": [],
+   "pages_read": 22611,
+   "standby_same": true,
+   "map_kept": true,
+   "false_alarms": [],
+   "zeroed": 100,
+   "zeroed_served_alone": 0,
+   "zeroed_healed_with_standby": 100,
+   "content_back": true,
+   "passed": true
+  },
+  {
+   "fsync": false,
+   "rounds": 12,
+   "kills": {
+    "primary": 1,
+    "standby, then primary": 5,
+    "primary, then standby": 2,
+    "primary, twice during recovery": 2,
+    "one process of the primary": 2
+   },
+   "confirmed": 1669,
+   "lost": 0,
+   "problems": [],
+   "pages_read": 22717,
+   "standby_same": true,
+   "map_kept": true,
+   "false_alarms": [],
+   "zeroed": 100,
+   "zeroed_served_alone": 0,
+   "zeroed_healed_with_standby": 100,
+   "content_back": true,
+   "passed": true
+  },
+  {
+   "fsync": false,
+   "rounds": 12,
+   "kills": {
+    "primary, twice during recovery": 2,
+    "one process of the primary": 1,
+    "primary, then standby": 4,
+    "primary": 3,
+    "standby, then primary": 2
+   },
+   "confirmed": 1117,
+   "lost": 0,
+   "problems": [],
+   "pages_read": 21882,
+   "standby_same": true,
+   "map_kept": true,
+   "false_alarms": [],
+   "zeroed": 100,
+   "zeroed_served_alone": 0,
+   "zeroed_healed_with_standby": 100,
+   "content_back": true,
+   "passed": true
+  },
+  {
+   "fsync": false,
+   "rounds": 12,
+   "kills": {
+    "primary, then standby": 2,
+    "standby, then primary": 3,
+    "primary, twice during recovery": 1,
+    "one process of the primary": 3,
+    "primary": 3
+   },
+   "confirmed": 1501,
+   "lost": 0,
+   "problems": [],
+   "pages_read": 19552,
+   "standby_same": true,
+   "map_kept": true,
+   "false_alarms": [],
+   "zeroed": 100,
+   "zeroed_served_alone": 0,
+   "zeroed_healed_with_standby": 100,
+   "content_back": true,
+   "passed": true
+  },
+  {
+   "fsync": false,
+   "rounds": 11,
+   "kills": {
+    "primary, twice during recovery": 3,
+    "primary, then standby": 2,
+    "one process of the primary": 2,
+    "standby, then primary": 3,
+    "primary": 1
+   },
+   "confirmed": 1424,
+   "lost": 0,
+   "problems": [],
+   "pages_read": 17994,
+   "standby_same": true,
+   "map_kept": true,
+   "false_alarms": [],
+   "zeroed": 100,
+   "zeroed_served_alone": 0,
+   "zeroed_healed_with_standby": 100,
+   "content_back": true,
+   "passed": true
+  },
+  {
+   "fsync": false,
+   "rounds": 11,
+   "kills": {
+    "standby, then primary": 5,
+    "primary": 3,
+    "primary, then standby": 2,
+    "primary, twice during recovery": 1
+   },
+   "confirmed": 1639,
+   "lost": 0,
+   "problems": [],
+   "pages_read": 18024,
+   "standby_same": true,
+   "map_kept": true,
+   "false_alarms": [],
+   "zeroed": 100,
+   "zeroed_served_alone": 0,
+   "zeroed_healed_with_standby": 100,
+   "content_back": true,
+   "passed": true
+  }
+ ]
+}

@@ -22,12 +22,15 @@ IngotSQL is a series of patches on PostgreSQL 19.0. A PostgreSQL 19 data directo
 | Read 600 damaged pages, no standby | 600 errors, 0 wrong answers | 300 errors, 300 wrong answers |
 | Read 600 damaged pages, with a standby | 600 right answers | 300 errors, 300 wrong answers |
 | Cut the power at 400 random moments | 0 confirmed transactions lost | 0 confirmed transactions lost |
-| The same with a synchronous standby, on a disk that forgets its last 20 flushes | 0 of 16,772 confirmed transactions lost. After 1 of 400 cuts the server asked for a decision before it started | 2,174 of 19,093 lost. 206 of 400 cuts gave wrong answers without an error |
+| The same with a synchronous standby, on a disk that forgets its last 20 flushes | 0 confirmed transactions lost. After 1 of 400 cuts the server asked for a decision before it started | 11% of the confirmed transactions lost, counted over all cuts. 206 of 400 cuts gave wrong answers without an error |
+| Cut the power, staged, in the moment in which a WAL file gets its name | 0 confirmed transactions lost | 3 of 74 lost |
 | Damage a page of the standby in 22 staged situations | 22 end as they should | 3 end as they should. In 14 the standby stops |
 | Damage one block of a table's files, 600 times, no standby | 0 wrong answers | 196 wrong answers |
 | PostgreSQL's core, isolation and contrib tests | 600 of 600 pass | 600 of 600 pass |
 
-These protections cost some speed, and a start after a power cut takes two to three times as long as with PostgreSQL.
+These protections cost some speed. On a rented server that did nothing else, the scan of a whole table took 6% longer than
+with PostgreSQL 19, a write transaction on a disk 4% and a read transaction 2%. Loading a table took 3.5% to 7.4% less time.
+A start after a power cut takes two to three times as long.
 [evidence/claims.md](evidence/claims.md) lists every claim with its test and raw data, the costs, and what is not proven.
 
 ## Build

@@ -1,0 +1,26 @@
+Ubuntu 24.04.5 LTS, Linux 6.8.0-139-generic, gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+CPU(s):                                  96
+Model name:                              Intel(R) Xeon(R) Gold 6336Y CPU @ 2.40GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      24
+Socket(s):                               2
+CPU(s) scaling MHz:                      39%
+CPU max MHz:                             3600.0000
+L3 cache:                                72 MiB (2 instances)
+NUMA node(s):                            2
+NUMA node0 CPU(s):                       0-23,48-71
+NUMA node1 CPU(s):                       24-47,72-95
+MemTotal:       131614164 kB
+nvme1n1 INTEL SSDPE2KX010T8 931.5G
+nvme0n1 INTEL SSDPE2KX010T8 931.5G
+lane 0: CPUs 0,1,2,3,4,5,6,7,48,49,50,51,52,53,54,55, /dev/nvme1n1 ext4   rw,relatime
+lane 1: CPUs 24,25,26,27,28,29,30,31,72,73,74,75,76,77,78,79, /dev/mapper/vgroot-lvroot ext4   rw,relatime
+governor:      96 performance
+huge pages: always [madvise] never
+kernel.numa_balancing = 0
+kernel.nmi_watchdog = 1
+net.core.somaxconn = 16384
+vm.dirty_ratio = 20
+vm.dirty_background_ratio = 10
+vm.swappiness = 60
+kernel work may run on: ffffffff,ffffffff,ffffffff
