@@ -1,0 +1,225 @@
+[
+ {
+  "engine": "postgresql",
+  "version": "postgres (PostgreSQL) 19.0",
+  "certificates": {
+   "rsa:2048": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "x25519"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "x25519"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "x25519"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": true,
+     "protocol": "TLSv1.3"
+    }
+   },
+   "ed25519": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "could not find digest for NID UNDEF"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "x25519"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "could not find digest for NID UNDEF"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": true,
+     "protocol": "TLSv1.3"
+    }
+   },
+   "ML-DSA-65": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "could not find digest for NID UNDEF"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "x25519"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "could not find digest for NID UNDEF"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": false,
+     "error": "SSL error: sslv3 alert handshake failure"
+    }
+   },
+   "ML-DSA-87": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "could not find digest for NID UNDEF"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "x25519"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "could not find digest for NID UNDEF"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": false,
+     "error": "SSL error: sslv3 alert handshake failure"
+    }
+   }
+  },
+  "ssl_groups": "X25519:prime256v1",
+  "group": "x25519",
+  "log": "SSL enabled (protocol=TLSv1.3, cipher=TLS_AES_256_GCM_SHA384, bits=256)",
+  "group_after_x25519_first": "X25519",
+  "logins_with_defaults": {
+   "rsa:2048": true,
+   "ed25519": false,
+   "ML-DSA-65": false,
+   "ML-DSA-87": false
+  }
+ },
+ {
+  "engine": "ours",
+  "version": "postgres (PostgreSQL) 19.0",
+  "certificates": {
+   "rsa:2048": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": true,
+     "protocol": "TLSv1.3"
+    }
+   },
+   "ed25519": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "channel binding is required, but server did not offer an authentication method that supports channel binding"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": true,
+     "protocol": "TLSv1.3"
+    }
+   },
+   "ML-DSA-65": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "channel binding is required, but server did not offer an authentication method that supports channel binding"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": false,
+     "error": "SSL error: sslv3 alert handshake failure"
+    }
+   },
+   "ML-DSA-87": {
+    "prefer": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "disable": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": true,
+     "protocol": "TLSv1.3",
+     "group": "X25519MLKEM768"
+    },
+    "require": {
+     "client": "OpenSSL 3.5.10 1 Dec 2026",
+     "connected": false,
+     "error": "channel binding is required, but server did not offer an authentication method that supports channel binding"
+    },
+    "older client": {
+     "client": "OpenSSL 3.0.22 25 Aug 2026",
+     "connected": false,
+     "error": "SSL error: sslv3 alert handshake failure"
+    }
+   }
+  },
+  "ssl_groups": "?X25519MLKEM768/X25519:prime256v1",
+  "group": "X25519MLKEM768",
+  "log": "SSL enabled (protocol=TLSv1.3, cipher=TLS_AES_256_GCM_SHA384, bits=256, key exchange=X25519MLKEM768)",
+  "group_after_x25519_first": "X25519MLKEM768",
+  "logins_with_defaults": {
+   "rsa:2048": true,
+   "ed25519": true,
+   "ML-DSA-65": true,
+   "ML-DSA-87": true
+  }
+ }
+]

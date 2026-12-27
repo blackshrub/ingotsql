@@ -1,0 +1,11 @@
+PostgreSQL's tests in src/test/ssl on 2026-12-27 with all eight patches, among them the new file 005_quantum_safe.pl. Server and
+client were built with the TLS library in the first column. Each line: library, exit code, number of checks.
+
+OpenSSL 3.5.10    0   486
+OpenSSL 3.3.2     0   477
+OpenSSL 3.0.22    0   477
+OpenSSL 1.1.1w    0   477
+LibreSSL 4.0.0    0   300
+
+With an older OpenSSL than 3.5 the checks that need ML-KEM or ML-DSA are skipped. LibreSSL has no Ed25519 certificates for TLS and
+no server name indication, so two files are skipped there.

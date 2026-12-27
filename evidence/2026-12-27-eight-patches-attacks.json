@@ -1,0 +1,114 @@
+[
+ {
+  "engine": "postgresql",
+  "cases": [
+   {
+    "hosts": "RSA",
+    "client_wants": "rsa.test",
+    "attacker_asks_for": "rsa.test",
+    "trick": "pass on",
+    "server_offered": [
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding check failed"
+   },
+   {
+    "hosts": "RSA",
+    "client_wants": "rsa.test",
+    "attacker_asks_for": "rsa.test",
+    "trick": "hide",
+    "server_offered": [
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding negotiation error"
+   },
+   {
+    "hosts": "RSA and Ed25519",
+    "client_wants": "rsa.test",
+    "attacker_asks_for": "ed25519.test",
+    "trick": "other host",
+    "server_offered": [
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding negotiation error"
+   },
+   {
+    "hosts": "Ed25519",
+    "client_wants": "ed25519.test",
+    "attacker_asks_for": "ed25519.test",
+    "trick": "hide",
+    "server_offered": [
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": false,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding negotiation error"
+   }
+  ]
+ },
+ {
+  "engine": "ours",
+  "cases": [
+   {
+    "hosts": "RSA",
+    "client_wants": "rsa.test",
+    "attacker_asks_for": "rsa.test",
+    "trick": "pass on",
+    "server_offered": [
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding check failed"
+   },
+   {
+    "hosts": "RSA",
+    "client_wants": "rsa.test",
+    "attacker_asks_for": "rsa.test",
+    "trick": "hide",
+    "server_offered": [
+     "SCRAM-SHA-256-PLUS",
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding negotiation error"
+   },
+   {
+    "hosts": "RSA and Ed25519",
+    "client_wants": "rsa.test",
+    "attacker_asks_for": "ed25519.test",
+    "trick": "other host",
+    "server_offered": [
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": true,
+    "client_says": "FATAL:  SCRAM channel binding negotiation error"
+   },
+   {
+    "hosts": "Ed25519",
+    "client_wants": "ed25519.test",
+    "attacker_asks_for": "ed25519.test",
+    "trick": "hide",
+    "server_offered": [
+     "SCRAM-SHA-256"
+    ],
+    "login_without_attacker": true,
+    "attack_noticed": false,
+    "client_says": ""
+   }
+  ]
+ }
+]

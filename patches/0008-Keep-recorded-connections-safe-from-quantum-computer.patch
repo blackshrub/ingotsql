@@ -1,0 +1,535 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 15:07:17 +0000
+Subject: [PATCH 8/8] Keep recorded connections safe from quantum computers
+
+Whoever records a connection can decrypt it once a large quantum computer
+exists, unless the key exchange uses ML-KEM. OpenSSL 3.5 offers such a group
+by itself, but the default of ssl_groups switched it off. Now the hybrid
+group X25519MLKEM768 comes first where OpenSSL has it, and all other clients
+get the same groups as before. log_connections shows the group.
+
+A server certificate with an ML-DSA or Ed25519 signature made every password
+login fail: the server offered SCRAM-SHA-256-PLUS, the client chose it, and
+then there was no hash function to bind the certificate with. The server no
+longer offers it for such a certificate, so clients of PostgreSQL 19 can log
+in as they are. channel_binding=require still refuses.
+
+A server can have several certificates, and whoever connects chooses one of
+them with the host name. So as long as one of them can be bound, the server
+goes on refusing clients that say that it does not support channel binding.
+Otherwise somebody in the middle could ask for the other host.
+---
+ doc/src/sgml/config.sgml                      |  23 ++-
+ doc/src/sgml/libpq.sgml                       |   8 +
+ doc/src/sgml/protocol.sgml                    |   5 +-
+ src/backend/libpq/auth-scram.c                |  12 +-
+ src/backend/libpq/be-secure-openssl.c         | 109 ++++++++----
+ src/backend/utils/init/postinit.c             |   5 +-
+ src/backend/utils/misc/postgresql.conf.sample |   2 +-
+ src/include/libpq/libpq-be.h                  |  15 ++
+ src/include/libpq/libpq.h                     |  14 ++
+ src/test/ssl/meson.build                      |   1 +
+ src/test/ssl/t/005_quantum_safe.pl            | 157 ++++++++++++++++++
+ 11 files changed, 307 insertions(+), 44 deletions(-)
+ create mode 100644 src/test/ssl/t/005_quantum_safe.pl
+
+diff --git a/doc/src/sgml/config.sgml b/doc/src/sgml/config.sgml
+index 2d6e601..a92291d 100644
+--- a/doc/src/sgml/config.sgml
++++ b/doc/src/sgml/config.sgml
+@@ -1593,7 +1593,28 @@ include_dir 'conf.d'
+         list.  It does not need to match the key type used by the server
+         certificate.  This parameter can only be set in the
+         <filename>postgresql.conf</filename> file or on the server command line.
+-        The default is <literal>X25519:prime256v1</literal>.
++        The default is <literal>?X25519MLKEM768/X25519:prime256v1</literal> if
++        the server was built with <productname>OpenSSL</productname> 3.5 or
++        later, <literal>?X25519MLKEM768:X25519:prime256v1</literal> with 3.3 or
++        3.4, and <literal>X25519:prime256v1</literal> with older versions.
++       </para>
++
++       <para>
++        <literal>X25519MLKEM768</literal> combines <literal>X25519</literal>
++        with ML-KEM (FIPS 203).  Somebody who records such a connection cannot
++        decrypt it later with a quantum computer.  The server needs
++        <productname>OpenSSL</productname> 3.5 or later for it, and the client
++        a TLS library that has the group.  Other clients get a group from the
++        rest of the list.  The question mark tells
++        <productname>OpenSSL</productname> to skip a group that it does not
++        have, and the slash to ask every client that has the first group for
++        it.  To refuse all connections without this protection, set
++        <literal>X25519MLKEM768</literal> alone and
++        <xref linkend="guc-ssl-min-protocol-version"/> to
++        <literal>TLSv1.3</literal>, because older protocols also know key
++        exchanges without a group.  With
++        <xref linkend="guc-log-connections"/> the server log shows the group of
++        every connection.
+        </para>
+ 
+        <note>
+diff --git a/doc/src/sgml/libpq.sgml b/doc/src/sgml/libpq.sgml
+index e17f18b..b7366bc 100644
+--- a/doc/src/sgml/libpq.sgml
++++ b/doc/src/sgml/libpq.sgml
+@@ -1427,6 +1427,14 @@ postgresql://%2Fvar%2Flib%2Fpostgresql/dbname
+         the client. It is only supported over SSL connections
+         with <productname>PostgreSQL</productname> 11 or later servers using
+         the <literal>SCRAM</literal> authentication method.
++        It is not available when the signature of the server's certificate has
++        no hash function of its own, as with Ed25519 and ML-DSA.  Then
++        <literal>prefer</literal> logs in without channel binding, and only
++        <literal>sslmode=verify-full</literal> protects against somebody in
++        the middle.  If the server has such a certificate for some hosts and
++        another kind for others (see <xref linkend="guc-ssl-sni"/>), clients of
++        the former have to set <literal>disable</literal>, because the server
++        cannot tell them from an attack on clients of the latter.
+       </para>
+       </listitem>
+      </varlistentry>
+diff --git a/doc/src/sgml/protocol.sgml b/doc/src/sgml/protocol.sgml
+index 541673e..c5f2350 100644
+--- a/doc/src/sgml/protocol.sgml
++++ b/doc/src/sgml/protocol.sgml
+@@ -2011,8 +2011,9 @@ SELCT 1/0;<!-- this typo is intentional -->
+       The server sends an AuthenticationSASL message. It includes a list of
+       SASL authentication mechanisms that the server can accept.
+       This will be <literal>SCRAM-SHA-256-PLUS</literal>
+-      and <literal>SCRAM-SHA-256</literal> if the server is built with SSL
+-      support, or else just the latter.
++      and <literal>SCRAM-SHA-256</literal> if the connection uses SSL and the
++      server's certificate can be used for channel binding, or else just the
++      latter.
+      </para>
+     </step>
+ 
+diff --git a/src/backend/libpq/auth-scram.c b/src/backend/libpq/auth-scram.c
+index e8c8352..43c3b27 100644
+--- a/src/backend/libpq/auth-scram.c
++++ b/src/backend/libpq/auth-scram.c
+@@ -206,10 +206,12 @@ scram_get_mechanisms(Port *port, StringInfo buf)
+ 	/*
+ 	 * Advertise the mechanisms in decreasing order of importance.  So the
+ 	 * channel-binding variants go first, if they are supported.  Channel
+-	 * binding is only supported with SSL.
++	 * binding is only supported with SSL, and not with every certificate. If
++	 * we offered it with one that cannot be bound, the client would choose it
++	 * and fail.
+ 	 */
+ #ifdef USE_SSL
+-	if (port->ssl_in_use)
++	if (port->ssl_in_use && be_tls_can_bind(port))
+ 	{
+ 		appendStringInfoString(buf, SCRAM_SHA_256_PLUS_NAME);
+ 		appendStringInfoChar(buf, '\0');
+@@ -1007,7 +1009,9 @@ read_client_first_message(scram_state *state, const char *input)
+ 			/*
+ 			 * The client supports channel binding and thinks that the server
+ 			 * does not.  In this case, the server must fail authentication if
+-			 * it supports channel binding.
++			 * it supports channel binding.  It does if a certificate of any
++			 * host can be bound: somebody in the middle can ask for another
++			 * host than the client did, and so choose the certificate.
+ 			 */
+ 			if (state->channel_binding_in_use)
+ 				ereport(ERROR,
+@@ -1016,7 +1020,7 @@ read_client_first_message(scram_state *state, const char *input)
+ 						 errdetail("The client selected SCRAM-SHA-256-PLUS, but the SCRAM message does not include channel binding data.")));
+ 
+ #ifdef USE_SSL
+-			if (state->port->ssl_in_use)
++			if (state->port->ssl_in_use && be_tls_any_host_can_bind())
+ 				ereport(ERROR,
+ 						(errcode(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+ 						 errmsg("SCRAM channel binding negotiation error"),
+diff --git a/src/backend/libpq/be-secure-openssl.c b/src/backend/libpq/be-secure-openssl.c
+index 694cd8b..ed32eb7 100644
+--- a/src/backend/libpq/be-secure-openssl.c
++++ b/src/backend/libpq/be-secure-openssl.c
+@@ -2327,53 +2327,94 @@ be_tls_get_peer_serial(Port *port, char *ptr, size_t len)
+ 		ptr[0] = '\0';
+ }
+ 
++const char *
++be_tls_get_key_exchange(Port *port)
++{
++	const char *name = NULL;
++
++	if (port->ssl)
++	{
++#if OPENSSL_VERSION_NUMBER >= 0x30200000L
++		name = SSL_get0_group_name(port->ssl);
++#elif OPENSSL_VERSION_NUMBER >= 0x30000000L
++		name = SSL_group_to_name(port->ssl, SSL_get_negotiated_group(port->ssl));
++#endif
++	}
++	return name ? name : "unknown";
++}
++
++/*
++ * The hash function for binding to this certificate, or NULL if there is none.
++ * RFC 5929 (https://tools.ietf.org/html/rfc5929#section-4.1) takes the one of
++ * its signature, and SHA-256 instead of MD5 and SHA-1.  Signatures like
++ * Ed25519 and ML-DSA have no hash function of their own, and the RFC defines
++ * nothing for them.  X509_get_signature_info(), introduced in OpenSSL 1.1.1,
++ * can handle RSA-PSS signatures.
++ */
++static const EVP_MD *
++certificate_hash_function(X509 *cert)
++{
++	int			algo_nid;
++
++#if HAVE_X509_GET_SIGNATURE_INFO
++	if (!X509_get_signature_info(cert, &algo_nid, NULL, NULL, NULL))
++#else
++	if (!OBJ_find_sigid_algs(X509_get_signature_nid(cert), &algo_nid, NULL))
++#endif
++		return NULL;
++
++	if (algo_nid == NID_md5 || algo_nid == NID_sha1)
++		return EVP_sha256();
++	return EVP_get_digestbynid(algo_nid);
++}
++
++bool
++be_tls_can_bind(Port *port)
++{
++	X509	   *cert = SSL_get_certificate(port->ssl);
++
++	return cert != NULL && certificate_hash_function(cert) != NULL;
++}
++
++static bool
++host_can_bind(HostsLine *host)
++{
++	X509	   *cert;
++
++	if (host == NULL || host->ssl_ctx == NULL)
++		return false;
++	cert = SSL_CTX_get0_certificate(host->ssl_ctx);
++	return cert != NULL && certificate_hash_function(cert) != NULL;
++}
++
++bool
++be_tls_any_host_can_bind(void)
++{
++	foreach_ptr(HostsLine, host, SSL_hosts->sni)
++	{
++		if (host_can_bind(host))
++			return true;
++	}
++	return host_can_bind(SSL_hosts->no_sni) || host_can_bind(SSL_hosts->default_host);
++}
++
+ char *
+ be_tls_get_certificate_hash(Port *port, size_t *len)
+ {
+ 	X509	   *server_cert;
+ 	char	   *cert_hash;
+-	const EVP_MD *algo_type = NULL;
++	const EVP_MD *algo_type;
+ 	unsigned char hash[EVP_MAX_MD_SIZE];	/* size for SHA-512 */
+ 	unsigned int hash_size;
+-	int			algo_nid;
+ 
+ 	*len = 0;
+ 	server_cert = SSL_get_certificate(port->ssl);
+ 	if (server_cert == NULL)
+ 		return NULL;
+ 
+-	/*
+-	 * Get the signature algorithm of the certificate to determine the hash
+-	 * algorithm to use for the result.  Prefer X509_get_signature_info(),
+-	 * introduced in OpenSSL 1.1.1, which can handle RSA-PSS signatures.
+-	 */
+-#if HAVE_X509_GET_SIGNATURE_INFO
+-	if (!X509_get_signature_info(server_cert, &algo_nid, NULL, NULL, NULL))
+-#else
+-	if (!OBJ_find_sigid_algs(X509_get_signature_nid(server_cert),
+-							 &algo_nid, NULL))
+-#endif
+-		elog(ERROR, "could not determine server certificate signature algorithm");
+-
+-	/*
+-	 * The TLS server's certificate bytes need to be hashed with SHA-256 if
+-	 * its signature algorithm is MD5 or SHA-1 as per RFC 5929
+-	 * (https://tools.ietf.org/html/rfc5929#section-4.1).  If something else
+-	 * is used, the same hash as the signature algorithm is used.
+-	 */
+-	switch (algo_nid)
+-	{
+-		case NID_md5:
+-		case NID_sha1:
+-			algo_type = EVP_sha256();
+-			break;
+-		default:
+-			algo_type = EVP_get_digestbynid(algo_nid);
+-			if (algo_type == NULL)
+-				elog(ERROR, "could not find digest for NID %s",
+-					 OBJ_nid2sn(algo_nid));
+-			break;
+-	}
++	algo_type = certificate_hash_function(server_cert);
++	if (algo_type == NULL)
++		elog(ERROR, "could not find a hash function for the server certificate");
+ 
+ 	/* generate and save the certificate hash */
+ 	if (!X509_digest(server_cert, algo_type, hash, &hash_size))
+diff --git a/src/backend/utils/init/postinit.c b/src/backend/utils/init/postinit.c
+index 17f83a8..b17cbeb 100644
+--- a/src/backend/utils/init/postinit.c
++++ b/src/backend/utils/init/postinit.c
+@@ -295,10 +295,11 @@ PerformAuthentication(Port *port)
+ 
+ #ifdef USE_SSL
+ 		if (port->ssl_in_use)
+-			appendStringInfo(&logmsg, _(" SSL enabled (protocol=%s, cipher=%s, bits=%d)"),
++			appendStringInfo(&logmsg, _(" SSL enabled (protocol=%s, cipher=%s, bits=%d, key exchange=%s)"),
+ 							 be_tls_get_version(port),
+ 							 be_tls_get_cipher(port),
+-							 be_tls_get_cipher_bits(port));
++							 be_tls_get_cipher_bits(port),
++							 be_tls_get_key_exchange(port));
+ #endif
+ #ifdef ENABLE_GSS
+ 		if (port->gss)
+diff --git a/src/backend/utils/misc/postgresql.conf.sample b/src/backend/utils/misc/postgresql.conf.sample
+index 096dad7..437e18a 100644
+--- a/src/backend/utils/misc/postgresql.conf.sample
++++ b/src/backend/utils/misc/postgresql.conf.sample
+@@ -118,7 +118,7 @@
+ #ssl_ciphers = 'HIGH:MEDIUM:+3DES:!aNULL'       # allowed TLSv1.2 ciphers
+ #ssl_tls13_ciphers = '' # allowed TLSv1.3 cipher suites, blank for default
+ #ssl_prefer_server_ciphers = on
+-#ssl_groups = 'X25519:prime256v1'
++#ssl_groups = '?X25519MLKEM768/X25519:prime256v1'       # depends on the version of OpenSSL
+ #ssl_min_protocol_version = 'TLSv1.2'
+ #ssl_max_protocol_version = ''
+ #ssl_dh_params_file = ''
+diff --git a/src/include/libpq/libpq-be.h b/src/include/libpq/libpq-be.h
+index 921b2da..4fe3da3 100644
+--- a/src/include/libpq/libpq-be.h
++++ b/src/include/libpq/libpq-be.h
+@@ -330,6 +330,21 @@ extern void be_tls_get_peer_serial(Port *port, char *ptr, size_t len);
+  */
+ extern char *be_tls_get_certificate_hash(Port *port, size_t *len);
+ 
++/*
++ * Can SCRAM be bound to the certificate that the server uses on this
++ * connection, so that be_tls_get_certificate_hash() returns a hash?
++ */
++extern bool be_tls_can_bind(Port *port);
++
++/*
++ * The same for the certificates of all configured hosts.  Whoever connects
++ * chooses the host name, and with it the certificate of the connection.
++ */
++extern bool be_tls_any_host_can_bind(void);
++
++/* The name of the group of the key exchange, or "unknown" */
++extern const char *be_tls_get_key_exchange(Port *port);
++
+ /* init hook for SSL, the default sets the password callback if appropriate */
+ #ifdef USE_OPENSSL
+ typedef void (*openssl_tls_init_hook_typ) (SSL_CTX *context, bool isServerStart);
+diff --git a/src/include/libpq/libpq.h b/src/include/libpq/libpq.h
+index d15073a..eb94262 100644
+--- a/src/include/libpq/libpq.h
++++ b/src/include/libpq/libpq.h
+@@ -135,7 +135,21 @@ extern PGDLLIMPORT bool ssl_loaded_verify_locations;
+ #endif
+ 
+ #ifdef USE_SSL
++/*
++ * With the hybrid group, nobody can record a connection today and open it with
++ * a quantum computer later.  OpenSSL has the group since 3.5.  The question
++ * mark, which it knows since 3.3, means "if available".  The slash, which it
++ * knows since 3.5, means that a client that can use the hybrid group is asked
++ * for it, even if it did not send a key for it at first.
++ */
++#include <openssl/opensslv.h>
++#if OPENSSL_VERSION_NUMBER >= 0x30500000L
++#define DEFAULT_SSL_GROUPS "?X25519MLKEM768/X25519:prime256v1"
++#elif OPENSSL_VERSION_NUMBER >= 0x30300000L
++#define DEFAULT_SSL_GROUPS "?X25519MLKEM768:X25519:prime256v1"
++#else
+ #define DEFAULT_SSL_GROUPS "X25519:prime256v1"
++#endif
+ #else
+ #define DEFAULT_SSL_GROUPS "none"
+ #endif
+diff --git a/src/test/ssl/meson.build b/src/test/ssl/meson.build
+index d7e7ce2..9a50cd3 100644
+--- a/src/test/ssl/meson.build
++++ b/src/test/ssl/meson.build
+@@ -14,6 +14,7 @@ tests += {
+       't/002_scram.pl',
+       't/003_sslinfo.pl',
+       't/004_sni.pl',
++      't/005_quantum_safe.pl',
+     ],
+   },
+ }
+diff --git a/src/test/ssl/t/005_quantum_safe.pl b/src/test/ssl/t/005_quantum_safe.pl
+new file mode 100644
+index 0000000..88185be
+--- /dev/null
++++ b/src/test/ssl/t/005_quantum_safe.pl
+@@ -0,0 +1,157 @@
++
++# Copyright (c) 2026, PostgreSQL Global Development Group
++
++# Test connections that a quantum computer cannot open later: the key exchange
++# with the default settings, and logins with certificates whose signature has
++# no hash function of its own, like ML-DSA. Ed25519 is of the same kind, and
++# older versions of OpenSSL have it too. Such a certificate must not weaken
++# the logins of the other hosts of a server.
++
++use strict;
++use warnings FATAL => 'all';
++use PostgreSQL::Test::Cluster;
++use PostgreSQL::Test::Utils;
++use Test::More;
++
++use FindBin;
++use lib $FindBin::RealBin;
++
++use SSL::Server;
++
++if ($ENV{with_ssl} ne 'openssl')
++{
++	plan skip_all => 'OpenSSL not supported by this build';
++}
++if (!$ENV{PG_TEST_EXTRA} || $ENV{PG_TEST_EXTRA} !~ /\bssl\b/)
++{
++	plan skip_all =>
++	  'Potentially unsafe test SSL not enabled in PG_TEST_EXTRA';
++}
++
++my $ssl_server = SSL::Server->new();
++plan skip_all => 'no Ed25519 certificates with LibreSSL'
++  if $ssl_server->is_libressl;
++
++my $host = '127.0.0.1';
++my $node = PostgreSQL::Test::Cluster->new('primary');
++$node->init;
++$ENV{PGHOST} = $node->host;
++$ENV{PGPORT} = $node->port;
++$node->start;
++$ssl_server->configure_test_server_for_ssl(
++	$node, $host, "$host/32", 'scram-sha-256',
++	password => 'pass',
++	password_enc => 'scram-sha-256');
++$ENV{PGPASSWORD} = 'pass';
++my $connstr =
++  "dbname=trustdb user=ssltestuser sslmode=require sslcert=invalid sslrootcert=invalid hostaddr=$host host=localhost";
++
++my $default = $node->safe_psql('postgres',
++	"SELECT boot_val FROM pg_settings WHERE name = 'ssl_groups'");
++
++# Restart with another certificate, and with the default for ssl_groups, which
++# the common configuration of these tests changes.
++sub use_cert
++{
++	my ($name) = @_;
++
++	$ssl_server->switch_server_cert($node, certfile => $name, restart => 'no');
++	$node->append_conf('sslconfig.conf', "ssl_groups='$default'");
++	$node->append_conf('sslconfig.conf', "log_connections=all");
++	$node->restart;
++}
++
++# Make a certificate that signs itself. False if OpenSSL does not know the algorithm.
++sub make_cert
++{
++	my ($name, $algorithm) = @_;
++	my $path = $node->data_dir . "/$name";
++	my ($stdout, $stderr);
++
++	return 0
++	  unless IPC::Run::run(
++		[
++			$ENV{OPENSSL}, 'req', '-new', '-x509', '-nodes', '-newkey',
++			$algorithm, '-subj', '/CN=localhost', '-days', '9', '-keyout',
++			"$path.key", '-out', "$path.crt"
++		],
++		'>' => \$stdout,
++		'2>' => \$stderr);
++	chmod 0600, "$path.key" or die "could not change the mode of $path.key: $!";
++	return 1;
++}
++
++# Which group do two sides with the default settings agree on? Tests and
++# server use the same library.
++my $hybrid =
++  IPC::Run::run([ $ENV{OPENSSL}, 'version' ], '|', [ 'grep', '-qE', ' (3\.[5-9]|3\.[1-9][0-9]|[4-9])\.' ]);
++my $group = $hybrid ? 'X25519MLKEM768' : '(x25519|unknown)';	# OpenSSL 1.1.1 has no name for it
++
++use_cert('server-cn-only');
++$node->connect_ok(
++	"$connstr channel_binding=require",
++	"key exchange with the default settings is $group",
++	log_like => [qr/SSL enabled \(.*key exchange=$group\)/i]);
++
++foreach my $algorithm ('ed25519', 'ML-DSA-65')
++{
++  SKIP:
++	{
++		skip "no $algorithm in this OpenSSL", 1
++		  unless make_cert("server-$algorithm", $algorithm);
++		use_cert("server-$algorithm");
++
++		$node->connect_ok($connstr, "password login with $algorithm");
++		$node->connect_ok("$connstr channel_binding=disable",
++			"password login with $algorithm and channel_binding=disable");
++		$node->connect_fails(
++			"$connstr channel_binding=require",
++			"nothing to bind to with $algorithm",
++			expected_stderr =>
++			  qr/channel binding is required, but server did not offer an authentication method that supports channel binding/
++		);
++	}
++}
++
++# Whoever connects chooses the host name, and with it the certificate. So a
++# server that has one certificate that can be bound must not believe a client
++# that says that the server does not support channel binding.
++use_cert('server-cn-only');
++$node->append_conf(
++	'pg_hosts.conf', qq{
++rsa.test server-cn-only.crt server-cn-only.key
++ed25519.test server-ed25519.crt server-ed25519.key
++});
++$node->append_conf('postgresql.conf', 'ssl_sni = on');
++$node->restart;
++$node->connect_ok(
++	"$connstr host=rsa.test channel_binding=require",
++	"channel binding with RSA next to a host with ed25519");
++$node->connect_fails(
++	"$connstr host=ed25519.test",
++	"no way around channel binding through the host with ed25519",
++	expected_stderr => qr/SCRAM channel binding negotiation error/);
++$node->connect_ok(
++	"$connstr host=ed25519.test channel_binding=disable",
++	"login without channel binding with ed25519 next to RSA");
++
++# Only the hybrid group, and no protocol that can do without a group.
++SKIP:
++{
++	skip "no X25519MLKEM768 in this OpenSSL", 1 unless $hybrid;
++
++	$node->append_conf('sslconfig.conf', "ssl_groups='X25519MLKEM768'");
++	$node->append_conf('sslconfig.conf',
++		"ssl_min_protocol_version='TLSv1.3'");
++	$node->restart;
++	$node->connect_ok(
++		"$connstr host=rsa.test",
++		"the hybrid group alone",
++		log_like => [qr/SSL enabled \(.*key exchange=X25519MLKEM768\)/]);
++	$node->connect_fails(
++		"$connstr host=rsa.test ssl_max_protocol_version=TLSv1.2",
++		"the hybrid group alone refuses TLSv1.2");
++}
++
++$node->stop;
++done_testing();

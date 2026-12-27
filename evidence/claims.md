@@ -18,32 +18,33 @@ started again, and every row on those pages was asked for by primary key.
 | 5 | After those kills the map still works: 600 zeroed pages | 600 caught, 600 healed | not run | not run | [crash](2026-12-26-crash.json) |
 | 6 | A PostgreSQL 19 data directory opens in our build and goes back, also after a kill, and `pg_upgrade` works with copy, link and swap | 10 starts and 3 upgrades, same content, 0 false alarms | is the other half of the test | not run | [swap](2026-12-26-swap.json) |
 | 7 | Passes the core, isolation and contrib tests of PostgreSQL 19.0 | 600 of 600 | 600 of 600 | not run | [regress](2026-12-26-regress.txt) |
-| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-seven-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
+| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-eight-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
 | 9 | A power cut at a random moment loses no confirmed transaction | 400 cuts, 0 lost | 400 cuts, 0 lost | 194 cuts, 0 lost | ours [1](2026-12-26-powercut-ours-1.json) [2](2026-12-26-powercut-ours-2.json), PostgreSQL [1](2026-12-26-powercut-postgresql-1.json) [2](2026-12-26-powercut-postgresql-2.json), [pgrust](2026-12-26-powercut-pgrust.json) |
 | 10 | After a power cut no healthy page is called damaged | 0 of 400 cuts | 6 of 400 cuts | 4 of 194 cuts | the same files |
 
-Row 8 was measured with all seven patches. With [four](2026-12-26-tap-repeat.txt), [five](2026-12-27-tap.txt) and
-[six](2026-12-27-six-patches-tap.txt) it gave the same. With the default settings 12 checks in 6 of the 58 files of
-`src/test/recovery` fail, and 33 checks did not run because two of those files stop at a failure. All 12 expect that old WAL
-is removed at once, or that a replication slot becomes invalid because its WAL is gone. `crash_recovery_margin` keeps that
-WAL a minute longer.
+Row 8 was measured with all eight patches. With [four](2026-12-26-tap-repeat.txt), [five](2026-12-27-tap.txt),
+[six](2026-12-27-six-patches-tap.txt) and [seven](2026-12-27-seven-patches-tap.txt) it gave the same. With the default
+settings 12 checks in 6 of the 59 files of `src/test/recovery` fail, and 33 checks did not run because two of those files stop
+at a failure. All 12 expect that old WAL is removed at once, or that a replication slot becomes invalid because its WAL is
+gone. `crash_recovery_margin` keeps that WAL a minute longer.
 
 The other rows show the first measurements: rows 1 to 7 with one patch, rows 9 and 10 with three, rows 11 to 15 with four.
 The tests ran again with every later patch. The files of row 7 hold only names and results, so they are the same for every
 version.
 
-| Test | Four patches | Five patches | Six patches | Seven patches |
-| --- | --- | --- | --- | --- |
-| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) | [0 wrong answers](2026-12-27-seven-patches-damage.json) |
-| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) | 71 kills, [0 of 8,875 lost](2026-12-27-seven-patches-crash.json) |
-| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) | [same content](2026-12-27-seven-patches-swap.json) |
-| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) | [same content](2026-12-27-seven-patches-swap-six-patches.json) |
-| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) | [600 pass](2026-12-27-seven-patches-regress.txt) |
-| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) | [0 of 24,419 lost](2026-12-27-seven-patches-powercut.json) |
-| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) | 0 of 14,752 lost, 399 starts right: [1](2026-12-27-seven-patches-forgetful-disk-1.json) [2](2026-12-27-seven-patches-forgetful-disk-2.json) [3](2026-12-27-seven-patches-forgetful-disk-3.json) [4](2026-12-27-seven-patches-forgetful-disk-4.json) |
-| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) | [60 right](2026-12-27-seven-patches-staged-failures.json) |
+| Test | Four patches | Five patches | Six patches | Seven patches | Eight patches |
+| --- | --- | --- | --- | --- | --- |
+| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) | [0 wrong answers](2026-12-27-seven-patches-damage.json) | [0 wrong answers](2026-12-27-eight-patches-damage.json) |
+| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) | 71 kills, [0 of 8,875 lost](2026-12-27-seven-patches-crash.json) | 64 kills, [0 of 9,455 lost](2026-12-27-eight-patches-crash.json) |
+| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) | [same content](2026-12-27-seven-patches-swap.json) | [same content](2026-12-27-eight-patches-swap.json) |
+| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) | [same content](2026-12-27-seven-patches-swap-six-patches.json) | [same content](2026-12-27-eight-patches-swap-seven-patches.json) |
+| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) | [600 pass](2026-12-27-seven-patches-regress.txt) | [600 pass](2026-12-27-eight-patches-regress.txt) |
+| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) | [0 of 24,419 lost](2026-12-27-seven-patches-powercut.json) | [0 of 23,717 lost](2026-12-27-eight-patches-powercut.json) |
+| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) | 0 of 14,752 lost, 399 starts right: [1](2026-12-27-seven-patches-forgetful-disk-1.json) [2](2026-12-27-seven-patches-forgetful-disk-2.json) [3](2026-12-27-seven-patches-forgetful-disk-3.json) [4](2026-12-27-seven-patches-forgetful-disk-4.json) | 0 of 19,065 lost, 400 starts right: [1](2026-12-27-eight-patches-forgetful-disk-1.json) [2](2026-12-27-eight-patches-forgetful-disk-2.json) [3](2026-12-27-eight-patches-forgetful-disk-3.json) [4](2026-12-27-eight-patches-forgetful-disk-4.json) |
+| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) | [60 right](2026-12-27-seven-patches-staged-failures.json) | [60 right](2026-12-27-eight-patches-staged-failures.json) |
 
-None of these runs called a healthy page damaged. In the 1 start with five patches, the 3 with six and the 1 with seven that
+None of these runs called a healthy page damaged. The 200 power cuts with eight patches are the second try. In the [first](2026-12-27-eight-patches-powercut-first-try.json) the kernel
+of the test machine itself crashed, so 2 of its 200 cuts have no result. The other 198 were right, with 0 of 25,118 lost. In the 1 start with five patches, the 3 with six and the 1 with seven that
 were not right, the server asked for a decision first, for the reason given under "Not proven". When row 9 was repeated,
 PostgreSQL lost 0 of 25,622 in 200 cuts and had no false alarm this time ([power
 cut](2026-12-26-powercut-postgresql-repeat.json)). pgrust was not part of the repeats.
@@ -237,6 +238,27 @@ again ([raw data](2026-12-27-new-wal-name.json)).
 
 The moment is staged. On a real machine it lasts as long as one or two syncs, and none of the cuts in row 9 hit it. The
 seventh patch closes the gap. Before it our build lost 3 of 39 like PostgreSQL.
+
+### Connections that somebody records today
+
+Whoever records an encrypted connection can decrypt it once there is a large quantum computer, unless both sides agreed on
+their key with ML-KEM (FIPS 203). OpenSSL 3.5 does this by itself. The default of `ssl_groups` in PostgreSQL 19 switches it
+off, and our eighth patch switches it on. All cryptography comes from OpenSSL. Both servers ran with the settings that
+`initdb` leaves, and with OpenSSL 3.5.10 on both sides.
+
+| # | Claim | Ours | PostgreSQL 19.0 | Raw data |
+| --- | --- | --- | --- | --- |
+| 19 | The key exchange uses ML-KEM without any setting | X25519MLKEM768, also when the client offers it only as its second choice | X25519 | [connections](2026-12-27-eight-patches-connections.json) |
+| 20 | Password logins work with every kind of server certificate | 4 of 4: RSA, Ed25519, ML-DSA-65, ML-DSA-87 | 1 of 4: RSA. The others end with "could not find digest for NID UNDEF" | the same file |
+| 21 | Somebody in the middle is noticed when a certificate of the server can be bound to the login, and the client checks no certificate | 3 of 3 attacks | 3 of 3 attacks | [attacks](2026-12-27-eight-patches-attacks.json) |
+
+ML-KEM needs OpenSSL 3.5 on both sides. Ubuntu 24.04 and Debian 12 have older versions, so there the key exchange stays as it
+was. A client with OpenSSL 3.0 still gets in with an RSA certificate. PostgreSQL's own TLS tests and the new ones pass with
+OpenSSL 3.5.10, 3.3.2, 3.0 and 1.1.1w and with LibreSSL 4.0.0 ([counts](2026-12-27-eight-patches-tls.txt)). Not tested: OpenSSL in FIPS mode.
+
+If all certificates of a server are Ed25519 or ML-DSA, a login cannot be bound to them. Then a client that checks no certificate
+does not notice somebody in the middle, as the fourth attack in the file shows. Use `sslmode=verify-full` with them. In
+PostgreSQL 19 no password login works with such a server unless the client switches channel binding off.
 
 ## What it costs
 

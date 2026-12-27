@@ -130,7 +130,8 @@ We sell no edition with more in it. Features that other databases keep for payin
 2. An audit log. Not built yet. S2 measures it.
 3. Limits for each user. Not built yet.
 
-Connections and files that a quantum computer cannot open are planned too. Not started.
+Connections that somebody records today stay closed to a quantum computer: [done](evidence/claims.md#connections-that-somebody-records-today)
+with the eighth patch, for servers and clients with OpenSSL 3.5. Backups and receipts for the content of tables come next.
 
 ## Switch from Oracle and others
 

@@ -30,7 +30,7 @@ def probe(lib):
         r["protocol"] = pq.PQsslAttribute(conn, b"protocol").decode()
         try:
             pq.SSL_get0_group_name.restype = ctypes.c_char_p
-            r["key_exchange"] = pq.SSL_get0_group_name(ctypes.c_void_p(pq.PQsslStruct(conn, b"OpenSSL"))).decode()
+            r["group"] = pq.SSL_get0_group_name(ctypes.c_void_p(pq.PQsslStruct(conn, b"OpenSSL"))).decode()
         except AttributeError:      # OpenSSL before 3.2 cannot say it
             pass
     print(json.dumps(r))
@@ -67,11 +67,11 @@ def test(a, name, bindir, port):
         seen = {binding: connect(b.parent / "lib", binding) for binding in BINDINGS}
         if kind == KINDS[0]:
             r["ssl_groups"] = cmd(*psql, "SHOW ssl_groups")
-            r["key_exchange"] = seen["prefer"].get("key_exchange")
+            r["group"] = seen["prefer"].get("group")
             r["log"] = re.search(r"SSL enabled \(.*\)", log.read_text())[0]
             said = subprocess.run([a.openssl, "s_client", "-starttls", "postgres", "-connect", f"127.0.0.1:{port}", "-groups", "*X25519:X25519MLKEM768"],
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, timeout=60).stdout
-            r["key_for_x25519_first"] = re.search(r"(?:Negotiated TLS1.3 group|Peer Temp Key): (\w+)", said)[1]
+            r["group_after_x25519_first"] = re.search(r"(?:Negotiated TLS1.3 group|Peer Temp Key): (\w+)", said)[1]
         r["certificates"][kind] = {**seen, "older client": connect(a.older, "disable")}
         cmd(b / "pg_ctl", "-s", "-w", "-m", "fast", "-D", data, "stop")
     r["logins_with_defaults"] = {k: v["prefer"]["connected"] for k, v in r["certificates"].items()}
@@ -90,12 +90,12 @@ def main():
         results = list(pool.map(lambda x: test(a, *x), [("postgresql", a.vanilla, 5599), ("ours", a.ours, 5600)]))
     (Path(a.work) / "quantum.json").write_text(json.dumps(results, indent=1))
     for r in results:
-        print(f"{r['engine']}: {r['version']}\n  ssl_groups {r['ssl_groups']}, key exchange {r['key_exchange']}, with a key for X25519 at first {r['key_for_x25519_first']}\n  the log says: {r['log']}")
+        print(f"{r['engine']}: {r['version']}\n  ssl_groups {r['ssl_groups']}, key exchange {r['group']}, with a key for X25519 at first {r['group_after_x25519_first']}\n  the log says: {r['log']}")
         for kind, seen in r["certificates"].items():
             print(f"  {kind:<10}" + ", ".join(f"{k}: {'ok' if v['connected'] else v['error']}" for k, v in seen.items()))
     ours, version = results[1], lambda v: tuple(int(x) for x in re.search(r"(\d+)\.(\d+)", v["client"]).groups())
     rsa, others = ours["certificates"][KINDS[0]], [ours["certificates"][k] for k in KINDS[1:]]
-    ok = {"both sides use ML-KEM": "MLKEM" in ours["key_exchange"] and "MLKEM" in ours["key_for_x25519_first"] and "MLKEM" in ours["log"],
+    ok = {"both sides use ML-KEM": "MLKEM" in ours["group"] and "MLKEM" in ours["group_after_x25519_first"] and "MLKEM" in ours["log"],
           "every certificate allows logins with the defaults": all(ours["logins_with_defaults"].values()),
           "channel binding still works with RSA": rsa["require"]["connected"],
           "and is refused where there is nothing to bind to": all(REFUSAL in x["require"].get("error", "") for x in others),
