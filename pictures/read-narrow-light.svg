@@ -1,39 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="360" height="521" viewBox="0 0 360 521" role="img" aria-labelledby="title about">
+<svg xmlns="http://www.w3.org/2000/svg" width="450" height="656.25" viewBox="0 0 360 525" role="img" aria-labelledby="title about">
 <title id="title">One read of a page whose last write was lost</title>
 <desc id="about">A page comes from the disk and does not fit its fingerprint, which is kept outside the page. The right copy comes from the standby, the query gets the right answer, and the page on the disk is repaired.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#1f2328}.b{font-weight:600}.m{fill:#59636e}.s,.wrong{fill:#cf2e0e}.right,.page{fill:#6f7a87;fill-rule:evenodd}.empty{fill:none;stroke:#818b98}.on{fill:#ffffff}.stamp{fill:#ffffff;stroke:#1f2328;stroke-width:1.5}.old{fill:none;stroke:#818b98;stroke-width:1.5;stroke-linejoin:round}.thin{fill:none;stroke:#d1d9e0}.tick{fill:none;stroke:#818b98}.way{fill:none;stroke:#1f2328;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:4}.dot{fill:#1f2328;stroke:#1f2328;stroke-width:2}.ring{fill:#ffffff;stroke:#1f2328;stroke-width:2}</style>
-<text x="0" y="17" font-size="18" class="b">One read of a page</text>
-<text x="0" y="40" font-size="18" class="b">whose last write was lost</text>
+<text x="0" y="16" font-size="16" class="b">One read of a page</text>
+<text x="0" y="37" font-size="16" class="b">whose last write was lost</text>
 <path class="old" d="M38 62H180L194 140H24Z"/>
-<text x="48" y="88" font-size="14">balance</text>
-<text x="48" y="118" font-size="26" class="b">500</text>
+<text x="43" y="89" font-size="16">balance</text>
+<text x="43" y="119" font-size="26" class="b">100</text>
 <path class="stamp" d="M121 94H167L174 108L167 122H121L114 108Z"/>
-<text x="144" y="113" font-size="14" class="b" text-anchor="middle">1fa5</text>
+<text x="144" y="113.5" font-size="16" class="b" text-anchor="middle">b779</text>
 <path class="way sign" d="M98 160H120M98 170H120M103 179L115 151"/>
-<text x="134" y="170" font-size="14">do not fit</text>
+<text x="134" y="170" font-size="16">do not fit</text>
 <path class="thin" d="M86 190H132L139 204L132 218H86L79 204Z"/>
-<text x="109" y="209" font-size="14" class="m" text-anchor="middle">5b55</text>
+<text x="109" y="209.5" font-size="16" class="m" text-anchor="middle">5b55</text>
 <path class="stamp" d="M86 222H132L139 236L132 250H86L79 236Z"/>
-<text x="109" y="241" font-size="14" class="b" text-anchor="middle">d5fb</text>
+<text x="109" y="241.5" font-size="16" class="b" text-anchor="middle">250e</text>
 <path class="thin" d="M86 254H132L139 268L132 282H86L79 268Z"/>
-<text x="109" y="273" font-size="14" class="m" text-anchor="middle">0aef</text>
+<text x="109" y="273.5" font-size="16" class="m" text-anchor="middle">0aef</text>
 <path class="way sign" d="M98 298H120M98 308H120"/>
-<text x="134" y="308" font-size="14">fit</text>
+<text x="134" y="308" font-size="16">fit</text>
 <path class="page" d="M38 324H180L194 402H24Z"/>
-<text x="48" y="350" font-size="14" class="on">balance</text>
-<text x="48" y="380" font-size="26" class="b on">120</text>
+<text x="43" y="351" font-size="16" class="on">balance</text>
+<text x="43" y="381" font-size="26" class="b on">1000</text>
 <path class="stamp" d="M121 356H167L174 370L167 384H121L114 370Z"/>
-<text x="144" y="375" font-size="14" class="b" text-anchor="middle">d5fb</text>
+<text x="144" y="375.5" font-size="16" class="b" text-anchor="middle">250e</text>
 <path class="way" d="M109 410V446M103 440L109 446L115 440"/>
-<text x="109" y="482" font-size="32" class="b" text-anchor="middle">120</text>
+<text x="109" y="482" font-size="32" class="b" text-anchor="middle">1000</text>
 <path class="way" d="M20 363H4V101H26M20 95L26 101L20 107"/>
-<text x="206" y="96" font-size="14">The page comes</text>
-<text x="206" y="114" font-size="14">from the disk.</text>
-<text x="206" y="232" font-size="14">Its fingerprint is kept</text>
-<text x="206" y="250" font-size="14">outside the page.</text>
-<text x="206" y="358" font-size="14">The right copy comes</text>
-<text x="206" y="376" font-size="14">from the standby.</text>
-<text x="206" y="466" font-size="14">The query gets</text>
-<text x="206" y="484" font-size="14">the right answer.</text>
-<text x="24" y="516" font-size="14">Then the page on the disk is repaired.</text>
+<text x="208" y="96.5" font-size="16">The page comes</text>
+<text x="208" y="117.5" font-size="16">from the disk.</text>
+<text x="208" y="221" font-size="16">Its fingerprint</text>
+<text x="208" y="242" font-size="16">is kept outside</text>
+<text x="208" y="263" font-size="16">the page.</text>
+<text x="208" y="348" font-size="16">The right copy</text>
+<text x="208" y="369" font-size="16">comes from the</text>
+<text x="208" y="390" font-size="16">standby.</text>
+<text x="208" y="466.5" font-size="16">The query gets</text>
+<text x="208" y="487.5" font-size="16">the right answer.</text>
+<text x="24" y="519" font-size="16">Then the page on the disk is repaired.</text>
 </svg>

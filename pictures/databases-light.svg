@@ -2,7 +2,7 @@
 <title id="title">Wrong answers without an error, out of 600 damaged blocks</title>
 <desc id="about">Wrong answers without an error, out of 600 damaged blocks: none from IngotSQL, CockroachDB, YugabyteDB and TiDB, 1 from ClickHouse, 56 from DuckDB, 196 from PostgreSQL and 200 from MySQL.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#1f2328}.b{font-weight:600}.m{fill:#59636e}.s,.wrong{fill:#cf2e0e}.right,.page{fill:#6f7a87;fill-rule:evenodd}.empty{fill:none;stroke:#818b98}.on{fill:#ffffff}.stamp{fill:#ffffff;stroke:#1f2328;stroke-width:1.5}.old{fill:none;stroke:#818b98;stroke-width:1.5;stroke-linejoin:round}.thin{fill:none;stroke:#d1d9e0}.tick{fill:none;stroke:#818b98}.way{fill:none;stroke:#1f2328;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:4}.dot{fill:#1f2328;stroke:#1f2328;stroke-width:2}.ring{fill:#ffffff;stroke:#1f2328;stroke-width:2}</style>
-<text x="0" y="20" font-size="20" class="b">Wrong answers without an error, out of 600 damaged blocks</text>
+<text x="0" y="18" font-size="16" class="b">Wrong answers without an error, out of 600 damaged blocks</text>
 <text x="840" y="52" font-size="14" class="m" text-anchor="end">600 blocks</text>
 <text x="0" y="76" font-size="16">IngotSQL</text>
 <text x="185" y="76" font-size="18" class="b" text-anchor="end">0</text>
