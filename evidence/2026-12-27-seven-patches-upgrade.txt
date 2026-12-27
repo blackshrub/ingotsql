@@ -1,0 +1,86 @@
+PostgreSQL 15.20, 16.16, 17.12 and 18.7 to IngotSQL with seven patches, 27 December 2026.
+The same 30 to 34 tables of all types are filled on both, compared by one number per table, and then the old server is upgraded with pg_upgrade.
+
+== from 15
+ok: equal after VACUUM FULL
+ok: equal with the rows in another order
+ok: equal after pg_dump and restore
+ok: equal on a physical standby
+ok: equal after a logical copy with changes
+ok: different from before these changes
+ok: equal with parallel workers (5 scans had some)
+ok: equal without the virtual generated column
+ok: refuses a table that was truncated after the snapshot
+ok: different with one row missing
+ok: different with one row twice
+ok: different with NULL instead of an empty text
+ok: different with two columns swapped in one row
+ok: different with one partition row changed
+ok: equal after taking the changes back
+ok: equal after pg_upgrade
+ok: different after one changed bit in the file
+ok: equal in all other tables
+all as it should be: postgres (PostgreSQL) 15.20 to postgres (PostgreSQL) 19.0
+
+== from 16
+ok: equal after VACUUM FULL
+ok: equal with the rows in another order
+ok: equal after pg_dump and restore
+ok: equal on a physical standby
+ok: equal after a logical copy with changes
+ok: different from before these changes
+ok: equal with parallel workers (5 scans had some)
+ok: equal without the virtual generated column
+ok: refuses a table that was truncated after the snapshot
+ok: different with one row missing
+ok: different with one row twice
+ok: different with NULL instead of an empty text
+ok: different with two columns swapped in one row
+ok: different with one partition row changed
+ok: equal after taking the changes back
+ok: equal after pg_upgrade
+ok: different after one changed bit in the file
+ok: equal in all other tables
+all as it should be: postgres (PostgreSQL) 16.16 to postgres (PostgreSQL) 19.0
+
+== from 17
+ok: equal after VACUUM FULL
+ok: equal with the rows in another order
+ok: equal after pg_dump and restore
+ok: equal on a physical standby
+ok: equal after a logical copy with changes
+ok: different from before these changes
+ok: equal with parallel workers (5 scans had some)
+ok: equal without the virtual generated column
+ok: refuses a table that was truncated after the snapshot
+ok: different with one row missing
+ok: different with one row twice
+ok: different with NULL instead of an empty text
+ok: different with two columns swapped in one row
+ok: different with one partition row changed
+ok: equal after taking the changes back
+ok: equal after pg_upgrade
+ok: different after one changed bit in the file
+ok: equal in all other tables
+all as it should be: postgres (PostgreSQL) 17.12 to postgres (PostgreSQL) 19.0
+
+== from 18
+ok: equal after VACUUM FULL
+ok: equal with the rows in another order
+ok: equal after pg_dump and restore
+ok: equal on a physical standby
+ok: equal after a logical copy with changes
+ok: different from before these changes
+ok: equal with parallel workers (5 scans had some)
+ok: equal without the virtual generated column
+ok: refuses a table that was truncated after the snapshot
+ok: different with one row missing
+ok: different with one row twice
+ok: different with NULL instead of an empty text
+ok: different with two columns swapped in one row
+ok: different with one partition row changed
+ok: equal after taking the changes back
+ok: equal after pg_upgrade
+ok: different after one changed bit in the file
+ok: equal in all other tables
+all as it should be: postgres (PostgreSQL) 18.7 to postgres (PostgreSQL) 19.0

@@ -63,8 +63,8 @@ To go back, exchange `old` and `new`, with IngotSQL's settings taken out of `pos
 If your server was built `--with-lz4`, add that to [build.sh](build.sh), or IngotSQL cannot read its compressed values.
 
 `pg_upgrade` works with copy, link and swap from PostgreSQL 19 ([raw data](evidence/2026-12-27-seven-patches-swap.json)),
-and passed from 15, 16, 17 and 18. For Oracle, SQL Server, MySQL and Db2 there is nothing yet
-([roadmap](ROADMAP.md#switch-from-oracle-and-others)).
+and from 15, 16, 17 and 18 ([raw data](evidence/2026-12-27-seven-patches-upgrade.txt)). For Oracle, SQL Server, MySQL and
+Db2 there is nothing yet ([roadmap](ROADMAP.md#switch-from-oracle-and-others)).
 
 ## What we measured
 
