@@ -47,7 +47,7 @@ export PATH=/opt/ingotsql/inst/ours/bin:$PATH
   <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/switch-narrow-dark.svg">
   <source media="(max-width: 1279px)" srcset="pictures/switch-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/switch-dark.svg">
-  <img src="pictures/switch-light.svg" alt="Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. 2, compare: it checks every table, and writers pause briefly. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. 4, follow: PostgreSQL 19 follows IngotSQL and is the way back.">
+  <img src="pictures/switch-light.svg" alt="Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. 2, compare: it checks every table while people write. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. 4, follow: PostgreSQL 19 follows IngotSQL and is the way back.">
 </picture>
 </p>
 
@@ -60,15 +60,15 @@ ingotsql-switch take-over /data/ingotsql
 ingotsql-switch follow /var/lib/postgresql/19/main "host=db2 user=postgres"
 ```
 
-In our test eight clients wrote all the while, there and back: 329,178 confirmed transactions, none lost, none done twice
+In our test eight clients wrote all the while, there and back: 787,087 confirmed transactions, none lost, none done twice
 ([raw data](evidence/2026-12-27-eight-patches-switch.json)). At step 3 the old server closes every connection, as in any
 restart, so an application has to connect again and ask whether its last transaction arrived.
 [The guide](docs/switch.md) has every step.
 
 - **Do my applications change?** Only the connection string, which names both servers. The JavaScript driver `pg` takes one
   address, and the guide says what to do. Other drivers and extensions are not tested yet.
-- **Could data differ, and nobody notices?** Step 2 compares the tables while people write. Unlogged tables are the exception:
-  PostgreSQL never sends their rows, so they arrive empty. `join` names them.
+- **Could data differ, and nobody notices?** Step 2 compares the tables while people write, and nobody waits. Unlogged tables
+  arrive empty, because PostgreSQL never sends their rows. `join` names them.
 - **What if I stop halfway?** Before step 3 the old server still does all the work: stop IngotSQL and delete the copy. Between
   steps 3 and 4 do not start the old server, or two servers accept changes. After step 4 it gets every new change.
 
@@ -212,8 +212,8 @@ edition with more in it. What others keep for paying customers is [on our roadma
 
 - No outside review, and no production data so far.
 - No failover of its own: your tools have to switch to the standby.
-- Thousands of connections need a pooler. With 10,000 direct ones PostgreSQL and IngotSQL ran out of 32 GB of memory, and
-  Vitess needed [11.4 GB at most](evidence/claims.md#transactions-on-one-server).
+- Thousands of connections need a pooler. With 10,000 direct ones, without huge pages, PostgreSQL and IngotSQL ran out of
+  32 GB of memory. Vitess needed [11.4 GB](evidence/claims.md#transactions-on-one-server).
 - Analytics are slow. ClickBench takes [3,488 s](evidence/2026-12-27-clickbench.json), against 2,967 s with PostgreSQL, 34.0
   s with DuckDB and 15.8 s with ClickHouse.
 - The map does not cover WAL, the control file, the commit log and the free space map. Pages not written since the switch

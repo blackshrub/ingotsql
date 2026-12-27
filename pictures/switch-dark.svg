@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="301" viewBox="0 0 840 301" role="img" aria-labelledby="title about">
 <title id="title">One restart to switch, one to go back</title>
-<desc id="about">Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. 2, compare: it checks every table, and writers pause briefly. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. 4, follow: PostgreSQL 19 follows IngotSQL and is the way back.</desc>
+<desc id="about">Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. 2, compare: it checks every table while people write. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. 4, follow: PostgreSQL 19 follows IngotSQL and is the way back.</desc>
 <style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums;fill:#f0f6fc}.b{font-weight:600}.m{fill:#9198a1}.s,.wrong{fill:#ff6b4a}.right,.page{fill:#8b949e;fill-rule:evenodd}.empty{fill:none;stroke:#7d8590}.on{fill:#0d1117}.stamp{fill:#0d1117;stroke:#f0f6fc;stroke-width:1.5}.old{fill:none;stroke:#7d8590;stroke-width:1.5;stroke-linejoin:round}.thin{fill:none;stroke:#3d444d}.tick{fill:none;stroke:#7d8590}.way{fill:none;stroke:#f0f6fc;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.sign{stroke-width:4}.dot{fill:#f0f6fc;stroke:#f0f6fc;stroke-width:2}.ring{fill:#0d1117;stroke:#f0f6fc;stroke-width:2}</style>
 <text x="0" y="18" font-size="16" class="b">One restart to switch, one to go back</text>
 <text x="0" y="67" font-size="14">Your application</text>
@@ -24,8 +24,8 @@
 <text x="160" y="260" font-size="14">IngotSQL copies your</text>
 <text x="160" y="278" font-size="14">server and follows it</text>
 <text x="335" y="238" font-size="16" class="b">2  compare</text>
-<text x="335" y="260" font-size="14">checks every table,</text>
-<text x="335" y="278" font-size="14">writers pause briefly</text>
+<text x="335" y="260" font-size="14">checks every table</text>
+<text x="335" y="278" font-size="14">while people write</text>
 <text x="515" y="238" font-size="16" class="b">3  take-over</text>
 <text x="515" y="260" font-size="14">you stop the old</text>
 <text x="515" y="278" font-size="14">server, IngotSQL</text>

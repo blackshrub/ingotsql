@@ -116,8 +116,9 @@ lost.
    says how much time each of them saves.
 4. **Failover without loss** (R4, U1 to U3, D1, D2). It has to be faster than the elections of the distributed databases.
 5. **Transactions on one server** (T1, T2). Today [level with PostgreSQL](evidence/claims.md#transactions-on-one-server).
-   Next are thousands of direct connections: with 10,000 of them PostgreSQL and we run out of 32 GB of memory, because each
-   one is a process. They have to share processes, without a pooler in front and without losing what a session holds.
+   Next are thousands of direct connections: with 10,000 of them, without huge pages, PostgreSQL and we run out of 32 GB of
+   memory, because each one is a process. The same with huge pages is measured next. Then connections have to share
+   processes, without a pooler in front and without losing what a session holds.
 6. **Analytics** (A1 to A4). ClickHouse and DuckDB store columns and PostgreSQL stores rows, so this needs a second storage
    format next to the first, and a query engine that works on batches.
 7. **Many servers** (T3, T4). Tables spread over servers, with transactions across them.

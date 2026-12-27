@@ -5,7 +5,7 @@
    "step": "refuses another major version",
    "command": "join",
    "exit": 1,
-   "seconds": 0.16,
+   "seconds": 0.15,
    "ok": true,
    "said": [
     "ingotsql-switch: the old server is version 17, and this command needs version 19. For older ones use pg_upgrade, see docs/switch.md"
@@ -15,7 +15,7 @@
    "step": "refuses when an extension is missing here",
    "command": "join",
    "exit": 1,
-   "seconds": 0.22,
+   "seconds": 0.18,
    "ok": true,
    "said": [
     "ingotsql-switch: the old server uses these, and they are not installed here: extension only_there in database Books of 'two' \\ \"three\""
@@ -25,7 +25,7 @@
    "step": "our build joins",
    "command": "join",
    "exit": 0,
-   "seconds": 0.81,
+   "seconds": 0.87,
    "ok": true,
    "said": [
     "CAREFUL: table public.scratch in database Books of 'two' \\ \"three\" is UNLOGGED. PostgreSQL never sends its rows to another server, so it is empty here. If you need them, run ALTER TABLE ... SET LOGGED on the old server before take-over.",
@@ -37,10 +37,21 @@
    "step": "numbers, PostgreSQL writes",
    "command": "compare",
    "exit": 0,
-   "seconds": 0.52,
+   "seconds": 0.61,
    "ok": true,
    "said": [
-    "Equal: 5 tables with 137587 rows in 2 databases. Writers waited 31 ms at most.",
+    "Equal: 5 tables with 275476 rows in 2 databases. Writers waited 4 ms at most.",
+    "Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
+   ]
+  },
+  {
+   "step": "numbers, nobody waits",
+   "command": "compare",
+   "exit": 0,
+   "seconds": 1.17,
+   "ok": true,
+   "said": [
+    "Equal: 5 tables with 317385 rows in 2 databases. Nobody had to wait.",
     "Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
    ]
   },
@@ -48,7 +59,7 @@
    "step": "refuses while PostgreSQL still runs",
    "command": "take-over",
    "exit": 1,
-   "seconds": 1.14,
+   "seconds": 1.16,
    "ok": true,
    "said": [
     "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
@@ -59,7 +70,7 @@
    "step": "refuses after a kill",
    "command": "take-over",
    "exit": 1,
-   "seconds": 0.18,
+   "seconds": 0.27,
    "ok": true,
    "said": [
     "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
@@ -70,7 +81,7 @@
    "step": "our build takes over",
    "command": "take-over",
    "exit": 0,
-   "seconds": 0.47,
+   "seconds": 0.53,
    "ok": true,
    "said": [
     "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
@@ -82,7 +93,7 @@
    "step": "PostgreSQL follows",
    "command": "follow",
    "exit": 0,
-   "seconds": 0.33,
+   "seconds": 0.34,
    "ok": true,
    "said": [
     "Start this server now, the way you always do, for example: systemctl start postgresql",
@@ -93,10 +104,10 @@
    "step": "numbers, our build writes",
    "command": "compare",
    "exit": 0,
-   "seconds": 0.84,
+   "seconds": 0.85,
    "ok": true,
    "said": [
-    "Equal: 5 tables with 307561 rows in 2 databases. Writers waited 14 ms at most.",
+    "Equal: 5 tables with 670232 rows in 2 databases. Nobody had to wait.",
     "Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
    ]
   },
@@ -104,11 +115,11 @@
    "step": "PostgreSQL takes over again",
    "command": "take-over",
    "exit": 0,
-   "seconds": 0.5,
+   "seconds": 0.62,
    "ok": true,
    "said": [
     "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
-    "This server accepts changes, 0.1 seconds after the old one stopped, and it has everything that the old one had.",
+    "This server accepts changes, 0.2 seconds after the old one stopped, and it has everything that the old one had.",
     "Do not start the old one as it is, or two servers accept changes. Run 'follow' there first."
    ]
   },
@@ -116,7 +127,7 @@
    "step": "our build follows",
    "command": "follow",
    "exit": 0,
-   "seconds": 0.3,
+   "seconds": 0.39,
    "ok": true,
    "said": [
     "Start this server now, the way you always do, for example: systemctl start postgresql",
@@ -127,10 +138,10 @@
    "step": "numbers, PostgreSQL writes again",
    "command": "compare",
    "exit": 0,
-   "seconds": 0.92,
+   "seconds": 0.85,
    "ok": true,
    "said": [
-    "Equal: 5 tables with 394428 rows in 2 databases. Writers waited 341 ms at most.",
+    "Equal: 5 tables with 887111 rows in 2 databases. Nobody had to wait.",
     "Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
    ]
   },
@@ -138,7 +149,7 @@
    "step": "our build takes over once more",
    "command": "take-over",
    "exit": 0,
-   "seconds": 0.54,
+   "seconds": 0.48,
    "ok": true,
    "said": [
     "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
@@ -150,12 +161,12 @@
    "step": "finds one changed row",
    "command": "compare",
    "exit": 1,
-   "seconds": 0.63,
+   "seconds": 0.74,
    "ok": true,
    "said": [
-    "DIFFERENT: 5 tables with 420858 rows in 2 databases. Writers waited 11 ms at most.",
-    "  postgres, first server: 20000 rows, number e22a40daee52a5c1f1948023762fe7b7 in public.account",
-    "  postgres, second server: 20000 rows, number 8b441d75a9e24d38cf8f219de613e6bd in public.account",
+    "DIFFERENT: 5 tables with 956783 rows in 2 databases. Writers waited 2 ms at most.",
+    "  postgres, first server: 20000 rows, number e6a7834e6ca0b8e4ef107d376e7e242b in public.account",
+    "  postgres, second server: 20000 rows, number 7e35a4b5045aa1b2ac5451a00626e961 in public.account",
     "Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
    ]
   },
@@ -163,7 +174,7 @@
    "step": "refuses a server that went on alone",
    "command": "follow",
    "exit": 1,
-   "seconds": 0.14,
+   "seconds": 0.12,
    "ok": true,
    "said": [
     "ingotsql-switch: this server has changes that the new one does not have, so it cannot follow. Look at them first. After that pg_rewind can throw them away"
@@ -174,7 +185,7 @@
   "postgres (PostgreSQL) 19.0",
   "postgres (PostgreSQL) 19.0"
  ],
- "confirmed": 329178,
+ "confirmed": 787087,
  "errors_seen_by_clients": [
   "FATAL:  terminating connection due to administrator command",
   "server closed the connection unexpectedly"
@@ -190,9 +201,9 @@
   3
  ],
  "longest_pauses_s": [
-  0.973,
-  0.344,
-  0.209
+  2.755,
+  0.309,
+  0.298
  ],
  "lost": 0,
  "twice": 0,
@@ -204,5 +215,6 @@
  ],
  "false_alarms": [],
  "wrong": [],
+ "deadlocks": 0,
  "passed": true
 }

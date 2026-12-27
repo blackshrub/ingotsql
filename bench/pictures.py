@@ -295,7 +295,7 @@ def read(d, narrow):
 
 
 def switch(d, narrow):
-    steps = (("1", "join", "IngotSQL copies your server and follows it"), ("2", "compare", "checks every table, writers pause briefly"),
+    steps = (("1", "join", "IngotSQL copies your server and follows it"), ("2", "compare", "checks every table while people write"),
              ("3", "take-over", "you stop the old server, IngotSQL takes over"), ("4", "follow", "the old server follows and is the way back"))
     # Where each step is on the line of time: x of its mark, and where the bar of the old server ends and that of the new one starts
     (one, two, three, four), old_ends, new_starts, left, right = ((24, 112, 217, 282), 204, 230, 0, 360) if narrow else ((172, 347, 527, 702), 512, 542, 160, 840)
@@ -344,7 +344,7 @@ def switch(d, narrow):
             for k, line in enumerate(textwrap.wrap(words, 21)):
                 d.text(x - 12, y + 22 + 18 * k, line)
     return title, ("Time runs from left to right. PostgreSQL 19 takes the changes of your application. 1, join: IngotSQL copies the running server and follows it. "
-                   "2, compare: it checks every table, and writers pause briefly. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. "
+                   "2, compare: it checks every table while people write. 3, take-over: you stop PostgreSQL 19, IngotSQL takes over, and the application connects again. "
                    "4, follow: PostgreSQL 19 follows IngotSQL and is the way back.")
 
 

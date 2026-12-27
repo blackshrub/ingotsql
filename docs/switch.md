@@ -37,9 +37,9 @@ way back. The old server goes on working until you are sure, and you can stop at
 
 **Before you start.** The old server needs its defaults (`wal_level = replica`, `max_wal_senders` above 0) and no restart. Its
 `pg_hba.conf` has to let the new machine in for `replication`, and later the other way round. The new machine needs room for a
-copy. To compare, the old server needs the extension [table_sum](../extension/table_sum) as well. IngotSQL brings it. Install it there
-with `make PG_CONFIG=/usr/lib/postgresql/19/bin/pg_config install`, and run `CREATE EXTENSION table_sum` in each database. Comparing needs no superuser, only a role with `pg_read_all_data` and `pg_maintain`, and
-`BYPASSRLS` if tables have row level security.
+copy. To compare, the old server needs the extension [table_sum](../extension/table_sum) as well. IngotSQL brings it. Install
+it there with `make PG_CONFIG=/usr/lib/postgresql/19/bin/pg_config install`, and run `CREATE EXTENSION table_sum` in each
+database.
 
 **Give the application both addresses.** This is the only line that changes, and you can change it days before:
 
@@ -63,11 +63,18 @@ ingotsql-switch join "host=db1 user=postgres" /data/ingotsql
 ```
 
 **2. Compare them while people write.** Both servers compute one number from the content of every table, for the same moment.
-Equal numbers mean equal tables. Writers wait until both have a snapshot, at most two seconds. After three tries it gives up.
+Equal numbers mean equal tables. Nobody waits for it: the new server takes over the list of running transactions from the old
+one, so both count the same ones.
 
 ```sh
 ingotsql-switch compare "host=db1 user=postgres" "host=db2 user=postgres"
 ```
+
+That needs a superuser on both servers. Another role needs `pg_read_all_data` and `pg_maintain`, and `BYPASSRLS` if tables have
+row level security. Then writers wait until both servers have a snapshot, at most two seconds, and after three tries it gives
+up. Run `GRANT SET ON PARAMETER deadlock_timeout` for this role too. Without it PostgreSQL can end one of your transactions
+with `deadlock detected`, if it uses the tables in another order. A superuser needs these locks too if, for some seconds, there
+is always a transaction with more than 64 savepoints.
 
 Run your own reports against IngotSQL now. It answers queries while it follows.
 
@@ -134,7 +141,9 @@ page, so it takes as long as your disk needs for that. If the old server had che
 ## How this was tested
 
 [switch.py](../bench/switch/switch.py) moves a server there and back while eight clients write, and tries what has to be
-refused: 329,178 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-eight-patches-switch.json)).
+refused: 787,087 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-eight-patches-switch.json)).
+[moment.py](../bench/switch/moment.py) compares both servers 100 times while 32 clients write. The numbers were equal every
+time, and no client waited ([raw data](../evidence/2026-12-27-eight-patches-moment.json)).
 [package.sh](../bench/switch/package.sh) does the same on an empty Ubuntu 24.04 machine, with PostgreSQL 19 from
 apt.postgresql.org as the old server, and upgrades a PostgreSQL 16 from there: all 19 steps passed
 ([raw data](../evidence/2026-12-27-eight-patches-switch-packages.txt)).

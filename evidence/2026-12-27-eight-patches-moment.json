@@ -1,0 +1,38 @@
+{
+ "as it is": {
+  "comparisons": 100,
+  "equal": 100,
+  "comparisons_with_waiting_clients": 0,
+  "seconds": 81.8,
+  "clients": 32,
+  "transactions_committed": 462152,
+  "clients_without_an_error": true,
+  "queries_cancelled_on_the_new_server": 0,
+  "wrong": [],
+  "passed": true
+ },
+ "planted fault: the list of running transactions is left out": {
+  "comparisons": 30,
+  "equal": 0,
+  "comparisons_with_waiting_clients": 0,
+  "seconds": 12.9,
+  "clients": 20,
+  "transactions_committed": 40759,
+  "clients_without_an_error": true,
+  "queries_cancelled_on_the_new_server": 0,
+  "wrong": "30 comparisons said DIFFERENT",
+  "passed": false
+ },
+ "planted fault: does not wait until the standby has everything": {
+  "comparisons": 30,
+  "equal": 5,
+  "comparisons_with_waiting_clients": 0,
+  "seconds": 13.4,
+  "clients": 20,
+  "transactions_committed": 35943,
+  "clients_without_an_error": true,
+  "queries_cancelled_on_the_new_server": 0,
+  "wrong": "25 comparisons said DIFFERENT",
+  "passed": false
+ }
+}

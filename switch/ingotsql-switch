@@ -62,6 +62,11 @@ def quoted(text):
     return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
 
 
+def literal(text):
+    "For a value in SQL."
+    return "E'" + text.replace("\\", "\\\\").replace("'", "''") + "'"
+
+
 def setting(name, value):
     "A line for postgresql.conf."
     return f"{name} = '" + value.replace("\\", "\\\\").replace("'", "''") + "'\n"
@@ -176,27 +181,67 @@ def join(a, more):
     sorting(new, new.psql.args[-1])
 
 
+def same_snapshot(guard, keeper, left, right):
+    """Gives the standby the snapshot of the server that it follows, so both see the same moment and nobody has to wait. PostgreSQL keeps an exported snapshot
+    in a small file. The keeper exports an older one on the standby, and its file gets the list of running transactions from the other server.
+    The guard is there first. While it is open, that server cleans up nothing that the keeper can still see, or the standby would stop following for it.
+    Needs superusers. False: there was always a transaction with more than 64 subtransactions, and then the list is not complete."""
+    def follow():
+        end = guard.one("SELECT pg_logical_emit_message(false, 'ingotsql-switch', '', true)")      # everything that is visible now comes before it
+        wait("the new server to catch up", 60, lambda: right.one(f"SELECT pg_last_wal_replay_lsn() >= '{end}'") == "t")
+    begin = "BEGIN ISOLATION LEVEL REPEATABLE READ"
+    guard.ask(f"{begin}; SELECT 1")
+    follow()
+    keeper.ask(begin)
+    here = keeper.one("SELECT pg_export_snapshot()")
+    for n in range(50):
+        time.sleep(0.05)      # a transaction can be over on the standby a moment before it is over where it ran
+        left.ask(begin)
+        lines = left.ask(f"SELECT pg_read_file('pg_snapshots/{left.one('SELECT pg_export_snapshot()')}')")
+        if "sof:0" in lines:
+            break
+        left.ask("ROLLBACK")
+    if "sof:0" in lines:
+        follow()      # the standby must know the end of every transaction that is not in the list, or it takes its rows for undone
+        value = lambda name: [x.split(":")[1] for x in lines if x.startswith(name + ":")]
+        head, running = keeper.ask(f"SELECT pg_read_file('pg_snapshots/{here}')"), value("xip") + value("sxp")
+        new = head[:next(i for i, x in enumerate(head) if x.startswith("xmin:"))] + [f"xmin:{value('xmin')[0]}", f"xmax:{value('xmax')[0]}", "xcnt:0", "sof:0", f"sxcnt:{len(running)}", *(f"sxp:{x}" for x in running), "rec:1"]
+        keeper.ask(f"COPY (SELECT unnest('{{{','.join(new)}}}'::text[])) TO " + literal(keeper.one("SHOW data_directory") + f"/pg_snapshots/{here}"))
+        right.ask(f"{begin}; SET TRANSACTION SNAPSHOT '{here}'")
+    for s in (keeper, guard):
+        s.ask("ROLLBACK")
+    return "sof:0" in lines
+
+
 def snapshots(lock, left, right, tables):
     "Stops writers until both servers have a snapshot of the same moment. Gives the seconds that they waited."
-    for last in (False, False, True):
+    first, slow, crossed = [], 0, 0      # tables that clients lock before others, and how often a try failed for which reason
+    while True:
         start = time.monotonic()
         try:
             if tables:
-                lock.ask(f"BEGIN; SET LOCAL statement_timeout = '2s'; LOCK TABLE {tables} IN SHARE MODE")
+                lock.ask("BEGIN; SET LOCAL statement_timeout = '2s'; SELECT set_config('deadlock_timeout', '50ms', true) WHERE has_parameter_privilege('deadlock_timeout', 'SET')")      # if a client and we wait for each other, we give way
+                for x in (*first, tables):
+                    lock.ask(f"LOCK TABLE {x} IN SHARE MODE")
             if in_recovery(right):
                 end = lock.one("SELECT pg_logical_emit_message(false, 'ingotsql-switch', '', true)")      # everything that is visible now comes before it
                 wait("the new server to catch up", max(0.1, 2 - (time.monotonic() - start)), lambda: right.one(f"SELECT pg_last_wal_replay_lsn() >= '{end}'") == "t")
             for s in (left, right):
                 s.ask("BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT 1")
             return time.monotonic() - start
-        except Problem:
-            if last:
-                raise
+        except Problem as x:
+            busy = re.search(r"waits for ShareLock on relation (\d+)", str(x))
+            slow, crossed = slow + (not busy), crossed + bool(busy)
+            if slow == 3 or crossed == 30:      # a slow try can hold up the writers for two seconds, one that crossed a client only for 50 ms
+                raise Problem(f"compare never got a lock on all tables at once. The last try said: {x}. It needs no locks as a superuser on both servers, if no transaction has more than 64 savepoints")
             for s in (left, right):
                 s.ask("ROLLBACK")
         finally:
             lock.ask("ROLLBACK")
-        time.sleep(1)
+        if busy:      # a client had this table and wanted one of ours, so next time we ask for it first
+            table = lock.one(f"SELECT {busy[1]}::regclass")
+            first = [table, *(x for x in first if x != table)]
+        time.sleep(0.1 if busy else 1)
 
 
 def compare(a):
@@ -212,8 +257,10 @@ def compare(a):
         schema = left.one("SELECT quote_ident(nspname) FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'table_sum'")
         if not schema:
             raise Problem(f"database {d} does not have the extension table_sum. Run there on the server that accepts changes: CREATE EXTENSION table_sum")
-        longest = max(longest, snapshots(lock, left, right, lock.one("""SELECT coalesce(string_agg(format('%I.%I', nspname, relname), ', '), '') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
-            WHERE relkind IN ('r', 'p') AND NOT relispartition AND relpersistence = 'p' AND nspname <> 'information_schema' AND nspname !~ '^pg_'""")))
+        keeper = Session(a.new, d)
+        if not (in_recovery(right) and all(s.one("SHOW is_superuser") == "on" for s in (left, right)) and same_snapshot(lock, keeper, left, right)):
+            longest = max(longest, snapshots(lock, left, right, lock.one("""SELECT coalesce(string_agg(format('%I.%I', nspname, relname), ', '), '') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+                WHERE relkind IN ('r', 'p') AND NOT relispartition AND relpersistence = 'p' AND nspname <> 'information_schema' AND nspname !~ '^pg_'""")))
         for s in (left, right):      # both compute at the same time
             s.send(f"SELECT coalesce(rows || ' rows, number ' || sum || ' in ', '') || {readable('name')} FROM {schema}.table_sums(key => '{key}') ORDER BY sum IS NULL, name")
         mine, theirs = left.answer(), right.answer()
@@ -221,9 +268,9 @@ def compare(a):
         without += [f"{x} in database {d}" for x in mine[len(numbers):]]
         different += [f"{d}, {who}: {x}" for who, some, others in (("first server", mine, theirs), ("second server", theirs, mine)) for x in some if x not in set(others)]
         tables, rows = tables + len(numbers), rows + sum(int(x.split(" ")[0]) for x in numbers)
-        for s in (lock, left, right):
+        for s in (lock, keeper, left, right):
             s.close()
-    print(f"{'DIFFERENT' if different else 'Equal'}: {tables} tables with {rows} rows in {len(names)} databases. Writers waited {longest * 1000:.0f} ms at most.")
+    print(f"{'DIFFERENT' if different else 'Equal'}: {tables} tables with {rows} rows in {len(names)} databases. {f'Writers waited {longest * 1000:.0f} ms at most' if longest else 'Nobody had to wait'}.")
     print("".join(f"  {x}\n" for x in different), end="")
     if without:
         print(f"Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): {', '.join(without)}")
