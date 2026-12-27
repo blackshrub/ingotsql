@@ -25,14 +25,14 @@ a tar archive it passes over the empty ones.
 ---
  doc/src/sgml/config.sgml                     |   3 +-
  doc/src/sgml/wal.sgml                        |   2 +
- src/backend/access/transam/xlog.c            | 143 +++++++++++++++++--
+ src/backend/access/transam/xlog.c            | 143 ++++++++++++++++--
  src/backend/postmaster/walwriter.c           |   8 +-
  src/bin/pg_waldump/archive_waldump.c         |   6 +-
  src/bin/pg_waldump/pg_waldump.c              |  37 +++--
  src/include/access/xlog.h                    |   1 +
  src/test/recovery/meson.build                |   1 +
- src/test/recovery/t/061_new_wal_file_name.pl | 141 ++++++++++++++++++
- 9 files changed, 312 insertions(+), 30 deletions(-)
+ src/test/recovery/t/061_new_wal_file_name.pl | 145 +++++++++++++++++++
+ 9 files changed, 316 insertions(+), 30 deletions(-)
  create mode 100644 src/test/recovery/t/061_new_wal_file_name.pl
 
 diff --git a/doc/src/sgml/config.sgml b/doc/src/sgml/config.sgml
@@ -425,10 +425,10 @@ index 87dbdb6..9dd6cf4 100644
  }
 diff --git a/src/test/recovery/t/061_new_wal_file_name.pl b/src/test/recovery/t/061_new_wal_file_name.pl
 new file mode 100644
-index 0000000..c9e895d
+index 0000000..b9a41c0
 --- /dev/null
 +++ b/src/test/recovery/t/061_new_wal_file_name.pl
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,145 @@
 +# Copyright (c) 2026, PostgreSQL Global Development Group
 +
 +# Other processes can see and open a new WAL file a moment before its name is
@@ -475,6 +475,9 @@ index 0000000..c9e895d
 +my $current = 'pg_walfile_name(pg_current_wal_lsn())';
 +my $newest =
 +  q[(SELECT max(name) FROM pg_ls_waldir() WHERE name ~ '^[0-9A-F]{24}$')];
++
++my $ready = qq[SELECT (pg_split_walfile_name($newest)).segment_number
++     - (pg_split_walfile_name($current)).segment_number];
 +
 +# Go on to the next WAL file, with a commit in it.
 +sub next_file
@@ -558,9 +561,10 @@ index 0000000..c9e895d
 +}
 +
 +# The WAL writer makes files in advance once it has seen that WAL has filled
-+# one.
++# one.  initdb can leave more files than it keeps ready.  Use those up first, or
++# it has nothing to make.
 +$node->wait_for_event('walwriter', 'WalWriterMain');
-+next_file();
++do { next_file() } while ($node->safe_psql('postgres', $ready) > 1);
 +wait_for_next_file();
 +test_name('walwriter', 1);
 +
