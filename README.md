@@ -73,7 +73,7 @@ and passed from 15, 16, 17 and 18. For Oracle, SQL Server, MySQL and Db2 there i
   <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/power-cuts-narrow-dark.svg">
   <source media="(max-width: 1160px)" srcset="pictures/power-cuts-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/power-cuts-dark.svg">
-  <img src="pictures/power-cuts-light.svg" alt="After 400 power cuts on a disk that forgets its last 20 flushes, PostgreSQL 19.0 came back wrong without an error 206 times, wrong but reported 17 times, with an error or not at all 68 times, right with a false alarm 6 times and right 103 times. IngotSQL came back right 399 times, and once it asked for a decision before it started.">
+  <img src="pictures/power-cuts-light.svg" alt="After 400 power cuts on a disk that forgets its last 20 flushes, PostgreSQL 19.0 came back wrong without an error 206 times, wrong but reported 17 times, with an error or not at all 68 times, right with a false alarm 6 times and right 103 times. IngotSQL came back right 399 times, and gave 1 error: it asked for a decision before it started.">
 </picture>
 </p>
 
@@ -131,7 +131,7 @@ synchronous standby.
   <source media="(max-width: 1160px) and (prefers-color-scheme: dark)" srcset="pictures/cost-narrow-dark.svg">
   <source media="(max-width: 1160px)" srcset="pictures/cost-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/cost-dark.svg">
-  <img src="pictures/cost-light.svg" alt="Extra time against PostgreSQL 19.0, median: read +1.6% in memory and +1.8% on a disk, write −0.2% in memory and +4.3% on a disk, scan of a table +5.6% in memory and +6.1% on a disk, load −3.5% in memory and −7.4% on a disk.">
+  <img src="pictures/cost-light.svg" alt="Extra time against PostgreSQL 19.0, median: checkpoint after 300 new tables +8.0% in memory and +0.1% on a disk, scan of a table +5.6% in memory and +6.1% on a disk, write −0.2% in memory and +4.3% on a disk, 300 new tables +2.5% in memory and +2.9% on a disk, read +1.6% in memory and +1.8% on a disk, load −3.5% in memory and −7.4% on a disk.">
 </picture>
 </p>
 
