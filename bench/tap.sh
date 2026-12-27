@@ -16,6 +16,7 @@ shift 2
   src/test/modules/brin src/test/modules/test_wait_lsn src/test/modules/test_shmem src/test/modules/test_custom_rmgrs \
   src/test/modules/test_pg_dump src/test/modules/test_autovacuum src/test/modules/test_extensions \
   src/test/modules/nbtree src/test/modules/gin src/test/modules/index src/test/modules/injection_points
+grep -q '^enable_tap_tests.*yes' "$build/src/Makefile.global" || { echo "$build was not configured with --enable-tap-tests, so nothing would run"; exit 1; }
 sandbox() {
   systemd-run --quiet --pipe --wait --collect ${SLICE:+"--slice=$SLICE"} -p User=nobody -p Group=nogroup -p PrivateNetwork=yes \
     -p NoNewPrivileges=yes -p PrivateTmp=yes -p ProtectSystem=strict -p ProtectHome=yes -p ReadWritePaths="$build $tmp" \

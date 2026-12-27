@@ -406,10 +406,10 @@ def worker(a, w):
             break
     else:
         return {"problem": "the recording machine did not start", "output": said[-12:], "events": len(disk.log)}
-    boot, first = time.time() - begun, len(disk.log)
-    while len(disk.confirmed) < a.confirm and time.time() - begun < 90:
-        time.sleep(0.05)
     timer.cancel()
+    boot, first = time.time() - begun, len(disk.log)
+    while len(disk.confirmed) < a.confirm and time.time() - begun < boot + 60:
+        time.sleep(0.05)
     vm.kill()
     alone = vm.stdout.read().count(b"without the synchronous standbys")
     vm.wait()
@@ -471,6 +471,15 @@ def worker(a, w):
     return {"boot_seconds": round(boot, 1), "events": len(log), "flushes": len(flushes), "confirmed": len(disk.confirmed), "written_without_standby": alone, "cuts": result}
 
 
+def recorded(a, w):
+    """The kernel of a test machine can crash before the server starts. That says nothing about the database, so the machine starts again, and the result keeps what it said."""
+    failed = []
+    while "did not start" in (r := worker(a, w)).get("problem", "") and len(failed) < 2:
+        failed.append(r)
+        shutil.rmtree(Path(a.data) / f"w{w}")
+    return {**({"failed_starts": failed} if failed else {}), **r}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--work", required=True)
@@ -500,7 +509,7 @@ def main():
     prepare(a)
     ready = time.time() - t
     with ProcessPoolExecutor(a.machines) as pool:
-        runs = list(pool.map(worker, [a] * a.machines, range(a.machines)))
+        runs = list(pool.map(recorded, [a] * a.machines, range(a.machines)))
     cuts = [c for r in runs for c in r.get("cuts", [])]
     out = {"engine": a.name, "recovery_ms_median": sorted(c["recovery_ms"] for c in cuts)[len(cuts) // 2] if cuts else None, "kernel": ".".join(os.uname().release.split(".")[:2]), "lie": a.lie, "seed": a.seed, "outcomes": Counter(c["outcome"] for c in cuts), "cuts": len(cuts),
            "confirmed_at_the_cuts": sum(sum(c["confirmed"].values()) for c in cuts), "lost": sum(c["lost"] or 0 for c in cuts), "holes": sum(c["holes"] for c in cuts),
@@ -523,6 +532,8 @@ def main():
     for x, n in seen.most_common(14):
         print(n, x)
     print(time.strftime("%T"), flush=True)
+    if len(cuts) < a.machines * a.cuts:      # a machine that did not start proves nothing
+        sys.exit(f"only {len(cuts)} of {a.machines * a.cuts} cuts were tested")
 
 
 if __name__ == "__main__":
