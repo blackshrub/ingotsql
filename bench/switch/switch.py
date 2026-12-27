@@ -7,7 +7,7 @@ PostgreSQL has its settings outside the data directory, as on Debian and Ubuntu,
 
 On the way the tool has to refuse where going on would lose data: another major version, an extension that is missing here,
 an old server that still runs, one that was killed, and one that went on alone after the change. It also has to find one
-changed row. Passed: no confirmed transaction is missing or there twice, the total balance is right, all numbers are equal,
+changed row, to say which unlogged table does not come along, and to compare with a user who may only read. Passed: no confirmed transaction is missing or there twice, the total balance is right, all numbers are equal,
 the indexes match their tables, our build reports no damaged page, and every refusal came with the right reason.
 Both builds need the extension table_sum. Run it through ../damage/sandbox.sh.
 """
@@ -25,8 +25,10 @@ CREATE TABLE account (id int PRIMARY KEY, balance bigint NOT NULL, pad text NOT 
 INSERT INTO account SELECT g, 1000, repeat('p', 100) FROM generate_series(1, {ACCOUNTS}) g;
 CREATE TABLE transfer (client int, n int, a int, b int, at timestamptz DEFAULT now(), note text, PRIMARY KEY (client, n));
 CREATE INDEX ON transfer USING gin (to_tsvector('simple', note)); CREATE INDEX ON transfer USING brin (at);
-CREATE TABLE unimportant (n int, at timestamptz DEFAULT clock_timestamp())"""
-SETUP_SECOND = """CREATE EXTENSION table_sum; CREATE SCHEMA "Year 'one'"; CREATE TABLE "Year 'one'"."a ""b"" c" AS SELECT g, md5(g::text) t FROM generate_series(1, 5000) g"""
+CREATE TABLE unimportant (n int, at timestamptz DEFAULT clock_timestamp());
+CREATE ROLE checker LOGIN IN ROLE pg_read_all_data, pg_maintain"""
+SETUP_SECOND = """CREATE SCHEMA "the tools"; CREATE EXTENSION table_sum SCHEMA "the tools"; CREATE TABLE "two\nlines" AS SELECT 1 a; CREATE UNLOGGED TABLE scratch AS SELECT 1 a;
+CREATE SCHEMA "Year 'one'"; CREATE TABLE "Year 'one'"."a ""b"" c" AS SELECT g, md5(g::text) t FROM generate_series(1, 5000) g"""
 INDEXES = "SELECT count(bt_index_check(c.oid, true)) FROM pg_class c JOIN pg_am m ON m.oid = relam WHERE relkind = 'i' AND amname = 'btree' AND relpersistence = 'p'"
 
 
@@ -167,7 +169,7 @@ def main():
             said.append(line.rstrip().replace(str(a.work), "WORK"))
             if then and "now, the way you always do" in line:
                 then()
-        ok = p.wait() == code and any(expect in x for x in said)
+        ok = p.wait() == code and all(any(e in x for x in said) for e in ([expect] if isinstance(expect, str) else expect))
         r["steps"].append({"step": what, "command": arguments[0], "exit": p.returncode, "seconds": round(time.monotonic() - start, 2), "ok": ok, "said": said})
         print("ok    " if ok else "NOT OK", what, "|", " / ".join(said)[-330:], flush=True)
         if not ok:
@@ -204,20 +206,20 @@ def main():
     old.sql("DROP EXTENSION only_there", SECOND)
     if new.data.exists():
         wrong.append("a refused join left files")
-    tool("our build joins", new, "join", old.at, new.data, "--port", 5502, "--socket", new.socket, "--", "--no-sync", expect="follows the old one, on port 5502")
+    tool("our build joins", new, "join", old.at, new.data, "--port", 5502, "--socket", new.socket, "--", "--no-sync", expect=["table public.scratch in database Books", "follows the old one, on port 5502"])
     if new.sql("SHOW work_mem") != "5MB":
         wrong.append("the settings did not come along")
-    tool("numbers, PostgreSQL writes", new, "compare", old.at, new.at, expect="Equal: 4 tables")
+    tool("numbers, PostgreSQL writes", new, "compare", *(p.at.replace("user=postgres", "user=checker") for p in (old, new)), expect=["Equal: 5 tables", "elsewhere (foreign tables): public.scratch in"])
     tool("refuses while PostgreSQL still runs", new, "take-over", new.data, "--wait", 1, code=1, expect="waited 1 seconds for the old server to stop")
     tool("refuses after a kill", new, "take-over", new.data, code=1, expect="did not stop in order", then=lambda: old.stop("immediate"))
     old.start()
     follows(new)
     tool("our build takes over", new, "take-over", new.data, expect="it has everything that the old one had", then=old.stop)
     tool("PostgreSQL follows", old, "follow", old.data, new.at, expect="That is your way back", then=old.start)
-    tool("numbers, our build writes", new, "compare", new.at, old.at, expect="Equal: 4 tables")
+    tool("numbers, our build writes", new, "compare", new.at, old.at, expect="Equal: 5 tables")
     tool("PostgreSQL takes over again", old, "take-over", old.data, expect="it has everything that the old one had", then=new.stop)
     tool("our build follows", new, "follow", new.data, old.at, expect="That is your way back", then=new.start)
-    tool("numbers, PostgreSQL writes again", new, "compare", old.at, new.at, expect="Equal: 4 tables")
+    tool("numbers, PostgreSQL writes again", new, "compare", old.at, new.at, expect="Equal: 5 tables")
     time.sleep(a.seconds)
     end.set()
     [c.join(30) for c in [*clients, careless]]

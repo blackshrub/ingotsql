@@ -27,7 +27,7 @@ class Session:
         if database or "dbname" not in server:
             server += f" dbname={quoted(database or 'postgres')}"
         self.psql = subprocess.Popen([BIN / "psql", "-XAtqw", server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
-        self.ask("SET client_min_messages = warning")
+        self.ask("SET client_min_messages = warning; SET search_path = pg_catalog, pg_temp")      # so that nobody's own functions get in between
 
     def send(self, sql):
         try:
@@ -50,7 +50,7 @@ class Session:
         return self.answer()
 
     def one(self, sql):
-        return self.ask(sql)[0]
+        return "\n".join(self.ask(sql))
 
     def close(self):
         self.psql.stdin.close()
@@ -95,6 +95,11 @@ def databases(session):
     return session.ask("SELECT datname FROM pg_database WHERE datallowconn AND datname <> 'template1' ORDER BY 1")
 
 
+def readable(name):
+    "A name on one line, whatever is in it."
+    return f"CASE WHEN {name} ~ '[[:cntrl:]]' THEN to_json({name})::text ELSE {name} END"
+
+
 def in_recovery(session):
     return session.one("SELECT pg_is_in_recovery()") == "t"
 
@@ -122,10 +127,12 @@ def join(a, more):
         raise Problem("that server is a standby. Give the address of its primary")
     if old.one("SHOW wal_level") == "minimal":
         raise Problem("the old server has wal_level = minimal. It needs the default, wal_level = replica, and a restart")
-    share, libraries, missing = Path(program("pg_config", "--sharedir")), Path(program("pg_config", "--pkglibdir")), set()
+    share, libraries, missing, unlogged = Path(program("pg_config", "--sharedir")), Path(program("pg_config", "--pkglibdir")), set(), []
     for d in databases(old):
         s = Session(a.old, d)
         missing |= {f"extension {x} in database {d}" for x in s.ask("SELECT extname FROM pg_extension") if not (share / "extension" / f"{x}.control").exists()}
+        unlogged += [f"{x} in database {d}" for x in s.ask(f"""SELECT {readable("format('%I.%I', nspname, relname)")} FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+            WHERE relkind = 'r' AND relpersistence = 'u' ORDER BY 1""")]
         s.close()
     for x in re.split(r"[\s,]+", old.one("SELECT concat_ws(',', current_setting('shared_preload_libraries'), current_setting('session_preload_libraries'))")):
         name = x.strip('"').removeprefix("$libdir/")
@@ -142,6 +149,8 @@ def join(a, more):
         print(f"CAREFUL: logical replication slot {slot} is not copied. Its reader has to start again after take-over.")
     if x := old.one("SELECT current_setting('synchronous_standby_names') || ' '").strip():
         print(f"CAREFUL: synchronous_standby_names is '{x}'. After take-over every commit waits until these standbys follow the new server.")
+    for x in unlogged:
+        print(f"CAREFUL: table {x} is UNLOGGED. PostgreSQL never sends its rows to another server, so it is empty here. If you need them, run ALTER TABLE ... SET LOGGED on the old server before take-over.")
     print("Copying the old server while it works ...", flush=True)
     program("pg_basebackup", "-w", "-d", a.old, "-D", data, "-R", "-X", "stream", "-c", "fast", *more)
     if not (data / "postgresql.conf").exists():      # Debian and Ubuntu keep these files in /etc
@@ -191,7 +200,7 @@ def snapshots(lock, left, right, tables):
 
 
 def compare(a):
-    key, different, tables, rows, longest = uuid.uuid4(), [], 0, 0, 0
+    key, different, without, tables, rows, longest = uuid.uuid4(), [], [], 0, 0, 0
     first, second = Session(a.old), Session(a.new)
     if in_recovery(first):
         raise Problem("the first server is a standby. Give the one that accepts changes first")
@@ -200,19 +209,24 @@ def compare(a):
         raise Problem("the two servers do not have the same databases")
     for d in names:
         lock, left, right = Session(a.old, d), Session(a.old, d), Session(a.new, d)
-        if not left.ask("SELECT 1 FROM pg_extension WHERE extname = 'table_sum'"):
+        schema = left.one("SELECT quote_ident(nspname) FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'table_sum'")
+        if not schema:
             raise Problem(f"database {d} does not have the extension table_sum. Run there on the server that accepts changes: CREATE EXTENSION table_sum")
         longest = max(longest, snapshots(lock, left, right, lock.one("""SELECT coalesce(string_agg(format('%I.%I', nspname, relname), ', '), '') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
             WHERE relkind IN ('r', 'p') AND NOT relispartition AND relpersistence = 'p' AND nspname <> 'information_schema' AND nspname !~ '^pg_'""")))
         for s in (left, right):      # both compute at the same time
-            s.send(f"SELECT rows || ' rows, number ' || sum || ' in ' || name FROM table_sums(key => '{key}') ORDER BY name")
+            s.send(f"SELECT coalesce(rows || ' rows, number ' || sum || ' in ', '') || {readable('name')} FROM {schema}.table_sums(key => '{key}') ORDER BY sum IS NULL, name")
         mine, theirs = left.answer(), right.answer()
+        numbers = [x for x in mine if re.match(r"\d+ rows, number ", x)]
+        without += [f"{x} in database {d}" for x in mine[len(numbers):]]
         different += [f"{d}, {who}: {x}" for who, some, others in (("first server", mine, theirs), ("second server", theirs, mine)) for x in some if x not in set(others)]
-        tables, rows = tables + len(mine), rows + sum(int(x.split(" ")[0]) for x in mine)
+        tables, rows = tables + len(numbers), rows + sum(int(x.split(" ")[0]) for x in numbers)
         for s in (lock, left, right):
             s.close()
     print(f"{'DIFFERENT' if different else 'Equal'}: {tables} tables with {rows} rows in {len(names)} databases. Writers waited {longest * 1000:.0f} ms at most.")
     print("".join(f"  {x}\n" for x in different), end="")
+    if without:
+        print(f"Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): {', '.join(without)}")
     return 1 if different else 0
 
 

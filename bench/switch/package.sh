@@ -8,15 +8,16 @@ set -u
 here=$(cd "$(dirname "$0")/../.." && pwd); W=$1; export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive; mkdir -p "$W"; bad=0; begin=$SECONDS
 P=/usr/lib/postgresql/19/bin; O=/opt/ingotsql-build/inst/ours/bin; T=$here/switch/ingotsql-switch; NEW=/var/lib/postgresql/ingotsql
 step() { # NAME, TEXT THAT HAS TO COME, COMMAND...
-  local n=$1 want=$2 t=$SECONDS out code; shift 2; out=$("$@" 2>&1); code=$?; printf '%s\n' "$out" > "$W/${n// /-}.txt"
+  local n=$1 want=$2 t=$SECONDS out code; shift 2; out=$("$@" 2>&1); code=$?; printf '%s\n' "$out" > "$W/${n//[ \/]/-}.txt"
   if [ $code = 0 ] && grep -qF -- "$want" <<< "$out"; then echo "ok     $n ($((SECONDS - t)) s): $(tail -n 1 <<< "$out" | cut -c1-200)"; else echo "NOT OK $n, exit $code: $(tail -n 5 <<< "$out")"; bad=$((bad + 1)); fi
 }
 as() { (cd /tmp && runuser -u postgres -- "$@"); }
 sql() { as psql -XAtq -v ON_ERROR_STOP=1 -h /var/run/postgresql -p "$1" -d "${3:-postgres}" -c "$2"; }
 
 packages() {
-  apt-get -qq update && apt-get -qq install -y postgresql-16 postgresql-common ca-certificates curl make gcc &&
+  apt-get -qq update && apt-get -qq install -y postgresql-16 postgresql-plperl-16 postgresql-common ca-certificates curl make gcc &&
   /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y -s && apt-get -qq install -y postgresql-19 postgresql-server-dev-19 postgresql-plperl-19 postgresql-plpython3-19 && apt-get -qq build-dep -y postgresql-19
+  { pg_lsclusters -h | grep -q '^19' || pg_createcluster 19 main --start; }      # the package makes none when there is one of another version
   pg_lsclusters
 }
 step "install the packages" "19  main" packages
@@ -27,16 +28,18 @@ port=$(pg_lsclusters -h | awk '$1 == 19 {print $3}'); port16=$(pg_lsclusters -h 
 DATA="CREATE EXTENSION plperl; CREATE EXTENSION \"uuid-ossp\"; CREATE EXTENSION xml2; CREATE EXTENSION pg_trgm;
 CREATE FUNCTION shout(text) RETURNS text LANGUAGE plperl IMMUTABLE AS 'return uc(\$_[0])';
 CREATE TABLE document (id uuid PRIMARY KEY DEFAULT uuid_generate_v4(), title text COLLATE \"de-x-icu\", body text, meta xml);
-INSERT INTO document (title, body, meta) SELECT 'Straße ' || g, repeat(md5(g::text), 400), '<a>' || g || '</a>' FROM generate_series(1, 20000) g;
+INSERT INTO document (title, body, meta) SELECT 'Straße ' || g, repeat(md5(g::text), 400), ('<a>' || g || '</a>')::xml FROM generate_series(1, 20000) g;
 CREATE INDEX ON document (title); CREATE INDEX ON document (shout(title)); CREATE INDEX ON document USING gin (title gin_trgm_ops)"
 CHECK="SELECT count(*), sum(length(body)), count(DISTINCT pg_column_compression(body)), max(pg_column_compression(body)), min(shout(title)), sum((xpath_number(meta::text, '/a'))::bigint) FROM document"
-sql "$port" "$DATA; CREATE EXTENSION plpython3u; CREATE FUNCTION twice(int) RETURNS int LANGUAGE plpython3u AS 'return 2 * args[0]'; CREATE EXTENSION table_sum"
-as $P/pgbench -q -i -s 20 -h /var/run/postgresql -p "$port" postgres > /dev/null 2>&1; before=$(sql "$port" "$CHECK"); echo "       $before"
+sql "$port" "$DATA; CREATE EXTENSION plpython3u; CREATE FUNCTION twice(int) RETURNS int LANGUAGE plpython3u AS 'return 2 * args[0]'; CREATE EXTENSION table_sum" || { echo "FAIL: no test data in 19"; exit 1; }
+as $P/pgbench -q -i -s 20 -h /var/run/postgresql -p "$port" postgres > /dev/null 2>&1; before=$(sql "$port" "$CHECK"); echo "       $before"; [ -n "$before" ] || exit 1
 work() { as $P/pgbench -n -c 4 -T 4 -h /var/run/postgresql -p "$1" postgres 2>&1 | grep -E "actually processed|failed"; }
 same() { [ "$(sql "$1" "$CHECK")" = "$before" ] && [ "$(sql "$1" 'SELECT twice(21)')" = 42 ] && echo "same answers, $(sql "$1" 'SELECT count(*) FROM pgbench_history') rows in the history"; }
 switch() { as "$T" --bin "$@"; }
-answered() { # stops or starts the package when the tool asks for it
-  local todo=$1; shift; coproc TOOL { switch "$@" 2>&1; }; local pid=$TOOL_PID line; while read -r line <&"${TOOL[0]}"; do echo "$line"; [[ $line == *"now, the way you always do"* ]] && $todo; done 2> /dev/null; wait "$pid"
+answered() { # stops or starts the server when the tool asks for it
+  local todo=$1 log=$W/answered.log asks="now, the way you always do" pid code; shift; : > "$log"; switch "$@" > "$log" 2>&1 & pid=$!
+  until grep -q "$asks" "$log" || ! kill -0 $pid 2> /dev/null; do sleep 0.1; done
+  ! grep -q "$asks" "$log" || $todo; wait $pid; code=$?; cat "$log"; return $code
 }
 OLD="host=/var/run/postgresql port=$port" OURS="host=/var/run/postgresql port=5439"; stop_ours() { as $O/pg_ctl stop -w -s -D $NEW; }; start_ours() { as $O/pg_ctl start -w -s -D $NEW -l $NEW/startup.log; }
 step "transactions on the package" "failed transactions: 0 " work "$port"
@@ -56,10 +59,11 @@ step "numbers, the package works" "Equal: " switch $O compare "$OLD" "$OURS"
 
 upgrade() {
   systemctl stop postgresql@16-main; as $O/initdb -D /var/lib/postgresql/upgraded --no-data-checksums -U postgres > /dev/null &&
-  as $O/pg_upgrade -b /usr/lib/postgresql/16/bin -B $O -d /etc/postgresql/16/main -D /var/lib/postgresql/upgraded -j 4 "$@" && as $O/pg_ctl start -w -s -D /var/lib/postgresql/upgraded -o "-p 5440 -k /var/run/postgresql" -l /var/lib/postgresql/upgraded/startup.log
+  as $O/pg_upgrade -b /usr/lib/postgresql/16/bin -B $O -d /etc/postgresql/16/main -D /var/lib/postgresql/upgraded -j 4 "$@" &&
+  as $O/pg_checksums --enable -D /var/lib/postgresql/upgraded && as $O/pg_ctl start -w -s -D /var/lib/postgresql/upgraded -o "-p 5440 -k /var/run/postgresql" -l /var/lib/postgresql/upgraded/startup.log
 }
-sql "$port16" "$DATA"; old16=$(sql "$port16" "$CHECK"); echo "       package 16: $old16"
+sql "$port16" "$DATA" && old16=$(sql "$port16" "$CHECK") && [ -n "$old16" ] || { echo "FAIL: no test data in 16"; exit 1; }; echo "       package 16: $old16"
 step "upgrade from the package of Ubuntu" "Upgrade Complete" upgrade --copy
-step "same answers after the upgrade" "yes" bash -c "[ \"$(sql 5440 "$CHECK")\" = '$old16' ] && echo yes: '$(sql 5440 'SELECT version()')'"
+step "same answers after the upgrade" "yes" bash -c "[ \"$(sql 5440 "$CHECK")\" = '$old16' ] && [ $(sql 5440 "SHOW data_checksums") = on ] && echo yes, with checksums: '$(sql 5440 'SELECT version()')'"
 grep -hiE "invalid page|integrity map|could not repair|PANIC|signal" $NEW/startup.log /var/lib/postgresql/upgraded/startup.log | grep -v "starting a new integrity map" | head -5
 echo "$([ $bad = 0 ] && echo PASS || echo "FAIL ($bad)") after $((SECONDS - begin)) s"; exit $bad

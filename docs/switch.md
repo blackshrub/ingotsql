@@ -32,10 +32,12 @@ are sure, and you can stop at every step.
 **Before you start.** The old server needs its defaults (`wal_level = replica`, `max_wal_senders` above 0) and no restart. Its
 `pg_hba.conf` has to let the new machine in for `replication`, and later the other way round. The new machine needs room for a
 copy. To compare, install the extension [table_sum](../extension/table_sum) on both, and run `CREATE EXTENSION table_sum` in
-each database of the old server.
+each database of the old server. Comparing needs no superuser, only a role with `pg_read_all_data` and `pg_maintain`, and
+`BYPASSRLS` if tables have row level security.
 
 **1. Let IngotSQL follow the old server.** This copies all files while everybody works. It leaves nothing behind on the old
-server, no slot and no setting. It stops with a reason if an extension, a library or lz4 is missing here.
+server, no slot and no setting. It stops with a reason if an extension, a library or lz4 is missing here, and it names the
+unlogged tables, because PostgreSQL never sends their rows to another server.
 
 ```sh
 ingotsql-switch --bin /opt/ingotsql/inst/ours/bin join "host=db1 user=postgres" /data/ingotsql
@@ -56,8 +58,12 @@ Run your own reports against IngotSQL now. It answers queries while it follows.
 host=db1,db2 port=5432,5432 target_session_attrs=read-write
 ```
 
-Every driver that uses libpq knows it, and so do the drivers for Java (`targetServerType=primary`), .NET and Go (pgx). It takes
-the server that accepts changes.
+It takes the server that accepts changes. Every driver that uses libpq knows this, and so do pgx for Go, asyncpg for Python,
+tokio-postgres for Rust and Postgres.js. Others write it in their own way:
+
+- Java: `jdbc:postgresql://db1,db2/books?targetServerType=primary`
+- .NET: `Host=db1,db2;Target Session Attributes=primary`
+- The JavaScript driver `pg` takes one address. Give it a name that you can point to the other server, or a proxy.
 
 **4. Change places.** Start this on the new machine. It asks you to stop the old server, checks that nothing is missing, and
 opens.
@@ -98,15 +104,18 @@ same here:
 bin=/opt/ingotsql/inst/ours/bin
 $bin/initdb -D /data/new --no-data-checksums
 $bin/pg_upgrade -b /usr/lib/postgresql/16/bin -B $bin -d /data/old -D /data/new --copy
+$bin/pg_checksums --enable -D /data/new
 $bin/pg_ctl -D /data/new start
-psql -c "SELECT pg_enable_data_checksums()"
 ```
 
-With `--copy` the old files stay as they are. `--swap` is faster and uses up the old ones. The last line switches the checksums
-on while the server works.
+With `--copy` the old files stay as they are. `--swap` is faster and uses up the old ones. `pg_checksums` reads and writes every
+page, so it takes as long as your disk needs for that. If the old server had checksums, leave out that line and
+`--no-data-checksums`.
 
 ## What to look at
 
+- **Old pages have only their checksum at first.** The map learns a page when IngotSQL writes it. A page that nobody has changed
+  since the switch is protected as in PostgreSQL.
 - **Another version of the operating system** can sort text differently. Then indexes on text miss rows. `join` and `take-over`
   say so, with the commands to repair it. This is the same for every PostgreSQL.
 - **Logical replication slots** do not come along. `join` lists them. Their readers have to start again.
