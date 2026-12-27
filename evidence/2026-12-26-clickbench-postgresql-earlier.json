@@ -1,0 +1,160 @@
+{
+ "cpus": 16,
+ "memory_gb": 32,
+ "disk_limit": "8:16 rbps=max wbps=31250000 riops=max wiops=max",
+ "engines": {
+  "postgresql": {
+   "kind": "postgresql",
+   "about": [
+    "PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+    "data_checksums\ton",
+    "effective_cache_size\t3145728",
+    "jit\toff",
+    "listen_addresses\t",
+    "max_parallel_maintenance_workers\t8",
+    "max_parallel_workers\t16",
+    "max_parallel_workers_per_gather\t8",
+    "max_wal_size\t32768",
+    "max_worker_processes\t31",
+    "shared_buffers\t1048576",
+    "work_mem\t65536"
+   ],
+   "rows": 99997497,
+   "load_s": 2827.0,
+   "wal_mb": 15351,
+   "table_mb": 72099,
+   "start_s": [
+    0.388,
+    0.401,
+    0.771,
+    0.341,
+    0.342,
+    0.367,
+    0.339,
+    0.363,
+    0.516,
+    0.302
+   ],
+   "seconds": [
+    [
+     47.5544,
+     45.9049,
+     52.4108
+    ],
+    [
+     47.3705,
+     52.7756,
+     89.1059
+    ],
+    [
+     57.8619,
+     59.9946,
+     62.6757
+    ],
+    [
+     57.6357,
+     60.1381,
+     59.4835
+    ],
+    [
+     69.4926,
+     69.6809,
+     70.9049
+    ],
+    [
+     83.8067,
+     74.2721,
+     77.9137
+    ],
+    [
+     44.6865,
+     46.3544,
+     44.6574
+    ],
+    [
+     43.7601,
+     31.8451,
+     36.1196
+    ],
+    [
+     97.7399,
+     84.1568,
+     92.6129
+    ],
+    [
+     96.7699,
+     95.3666,
+     97.8875
+    ]
+   ],
+   "cpu_s": [
+    [
+     152.247,
+     156.107,
+     152.239
+    ],
+    [
+     175.226,
+     193.82,
+     198.857
+    ],
+    [
+     204.404,
+     217.458,
+     216.207
+    ],
+    [
+     179.671,
+     186.754,
+     169.758
+    ],
+    [
+     256.643,
+     260.265,
+     291.592
+    ],
+    [
+     322.718,
+     301.983,
+     319.024
+    ],
+    [
+     200.269,
+     200.704,
+     188.368
+    ],
+    [
+     185.665,
+     179.855,
+     184.222
+    ],
+    [
+     339.913,
+     350.19,
+     344.059
+    ],
+    [
+     356.444,
+     384.023,
+     376.998
+    ]
+   ],
+   "size_mb": 87309,
+   "problems_in_log": [
+    "2026-12-26 23:21:52.607 UTC [3419622] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.607 UTC [3419618] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.607 UTC [3419621] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.607 UTC [3419607] FATAL:  terminating connection due to administrator command",
+    "2026-12-26 23:21:52.607 UTC [3419619] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.607 UTC [3419620] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.607 UTC [3419623] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.608 UTC [3419617] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.609 UTC [3419624] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:21:52.666 UTC [3419607] FATAL:  terminating background worker \"parallel worker\" due to administrator command",
+    "2026-12-26 23:27:56.329 UTC [3494993] FATAL:  the database system is not yet accepting connections",
+    "2026-12-26 23:27:56.355 UTC [3494998] FATAL:  the database system is not yet accepting connections",
+    "2026-12-26 23:27:56.380 UTC [3495002] FATAL:  the database system is not yet accepting connections"
+   ]
+  }
+ }
+}

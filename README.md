@@ -56,8 +56,9 @@ transactions. Set `pg_selfheal.fetch_wal` to `on` to get them, or to `off` to ke
 ## Next
 
 The goal is to beat PostgreSQL, CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and DuckDB, and to prove it with tests
-that anyone can repeat. Only PostgreSQL has been measured so far. [ROADMAP.md](ROADMAP.md) lists every measurement, what
-counts as a win, and the order of work.
+that anyone can repeat. In analytics we are far behind. The 43 queries of ClickBench take 3,488 s with our build, 2,967 s
+with PostgreSQL, 34 s with DuckDB and 16 s with ClickHouse. The other four have not been measured yet.
+[ROADMAP.md](ROADMAP.md) lists every measurement, what counts as a win, and the order of work.
 
 ## Licence
 

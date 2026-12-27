@@ -3,8 +3,8 @@
 IngotSQL starts from PostgreSQL 19. The goal is to beat it, and also CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and
 DuckDB: in speed, in keeping data safe, in staying up, in security and after a disaster.
 
-That is a goal. So far we have measured ourselves against PostgreSQL 19 and pgrust only. **Against the other six nothing is
-measured yet, so we claim nothing about them.**
+That is a goal. So far we have measured ourselves against PostgreSQL 19 and pgrust, and in analytics against ClickHouse and
+DuckDB. **Against the other four nothing is measured yet, so we claim nothing about them.**
 
 ## What counts as a win
 
@@ -78,7 +78,7 @@ The rival named first is expected to be the hardest one. "Open" means that nobod
 
 | # | Measurement | Rivals | Now |
 | --- | --- | --- | --- |
-| A1 | ClickBench, all 43 queries, cold and hot | ClickHouse, DuckDB | open |
+| A1 | ClickBench, all 43 queries, cold and hot | ClickHouse, DuckDB | Lost. Hot: 3,488 s for us, 2,967 s for PostgreSQL, 34.0 s for DuckDB, 15.8 s for ClickHouse |
 | A2 | The TPC-H queries on 100 GB | DuckDB, ClickHouse, TiDB | open |
 | A3 | Loading 100 GB: time, and size on disk afterwards | ClickHouse, DuckDB | open |
 | A4 | Analytics on data that transactions are changing, and how old the answers are | TiDB | open |

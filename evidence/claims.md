@@ -1,7 +1,7 @@
 # Claims
 
-A claim counts only when it has a row here with its test and its raw data. Every number below was measured on
-2026-12-26 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on.
+A claim counts only when it has a row here with its test and its raw data. Every number below was measured on 2026-12-26
+or 2026-12-27 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on.
 
 ## Proven
 
@@ -178,9 +178,67 @@ checkpoint takes up to 10 s longer. Then the log says that data is written witho
 If the disks of both servers forget the same transactions, nobody has them, and nothing shows the loss. The standby has to
 be on another machine with its own power.
 
+## How far we are behind in analytics
+
+ClickBench asks 43 questions about one table with 99,997,497 rows of web traffic. Every database got 16 CPUs and 32 GB of
+memory, the size of the machine that ClickBench uses most, and the settings and load commands that ClickBench has for it.
+They ran one after the other. Raw data: [clickbench](2026-12-27-clickbench.json).
+
+| | ClickHouse 26.12.8.12 | DuckDB 2.0.1 | PostgreSQL 19.0 | Ours |
+| --- | --- | --- | --- | --- |
+| All 43 queries, first run, s | 26.1 | 65.6 | 3,109.6 | 3,598.5 |
+| All 43 queries, the faster of two more runs, s | 15.8 | 34.0 | 2,966.7 | 3,488.4 |
+| CPU time, the lower of these two runs, s | 220 | 474 | 12,408 | 13,239 |
+| Times as long as the fastest, first run | 1.05 | 2.06 | 198.76 | 239.69 |
+| Times as long as the fastest, the faster of two more runs | 1.23 | 1.62 | 448.37 | 539.34 |
+| Load, s | 180 | 122 | - | - |
+| Table on disk, MB | 9,082 | 19,498 | 72,099 | 72,099 |
+| WAL on disk after the load, MB | none | none | 15,351 | 31,407 |
+| Failed queries | 0 | 0 | 0 | 0 |
+
+**We lose this one.** ClickHouse answers the 43 questions in 15.8 s and DuckDB in 34.0 s. PostgreSQL needs 2,967 s and our
+build 3,488 s, 221 times as long as ClickHouse. PostgreSQL and our build keep whole rows, uncompressed, and read nearly the
+whole table for most queries: 69 GB per run on average ([disk](2026-12-27-clickbench-disk.json)). ClickHouse and DuckDB read
+only the columns that a query asks for.
+
+Our build is also slower than the PostgreSQL it comes from. A query took 1.20 times as long (95% interval 1.15 to 1.26) and
+1.06 times the CPU time (1.03 to 1.10). The extra CPU time is about what the integrity map costs in
+[What it costs](#what-it-costs). This test cannot tell whether the rest comes from our build or from other work on the same
+disk: an [earlier run](2026-12-26-clickbench-postgresql-earlier.json) of PostgreSQL took 0.96 to 1.74 times as long as this
+one for the six queries in it that write nothing. The comparison has to be repeated with both databases in turns.
+
+What to know about these numbers:
+
+- Other databases on this machine share the storage, and a large flush of our disk delayed their commits. So writes were
+  limited to 250 MB/s for everyone, and a small program flushed the disk after every 8 MB, except while DuckDB ran. The limit
+  slows down the load and every query that needs temporary files. PostgreSQL was within 10% of it for 328 of 9,453 s and our
+  build for 362 of 10,948 s, most of that in queries 34 and 35.
+- When a commit of another database took 300 ms or longer, the limit was halved. If that happened during a query of
+  PostgreSQL or our build, the query was stopped and repeated with the full limit: query 43 of PostgreSQL and queries 5, 19,
+  24, 33 and 41 of ours. In the last eight minutes of ClickHouse the limit was 125 MB/s, and the whole disk wrote at most
+  17 MB/s in that time.
+- The limit changed while PostgreSQL and our build were loaded, so their load times are not in the table.
+- Our build has twice as much WAL on the disk after the load, because `crash_recovery_margin` keeps the WAL of one more
+  checkpoint.
+- Reads were not limited. The disk can read 8 GB/s, over 30 times what the disk of ClickBench's machine can do, so our
+  numbers cannot be compared with published ones.
+- "Times as long as the fastest" is how ClickBench ranks databases: (time + 10 ms) / (best time + 10 ms) for each query, and
+  the geometric mean of all 43.
+- Before the first run of a query the database restarts and its files leave the cache of the kernel. The host of this virtual
+  machine may still have them in memory.
+- Each query runs three times. ClickBench starts DuckDB again for every run. Here one process does all three, which is
+  faster for DuckDB.
+- PostgreSQL and our build give the same answer to 42 queries, byte for byte. Query 25 sorts by a time that several rows
+  share, so more than one answer is right.
+- Where ClickHouse or DuckDB differ from PostgreSQL, we know why. Query 18 has no order, and 25, 31 to 33 and 39 to 42 sort
+  by a value that several rows share. In 28 and 29 PostgreSQL counts the length of a text in characters and the other two
+  count bytes. In 29 the dot in DuckDB's pattern does not match a line break. In query 4 ClickHouse returns a wrong average,
+  because its sum does not fit in 64 bits.
+
 ## Not proven
 
-- Speed. Nothing here shows that we are faster than PostgreSQL or pgrust. The map makes us a little slower.
+- Speed. Nothing here shows that we are faster than PostgreSQL or pgrust. The map makes us a little slower, and ClickBench
+  took 18% longer in total. How much of that is the shared disk is not known.
 - A disk that forgets, without a synchronous standby. Nobody else has the missing transactions then.
   In 100 cuts for each database confirmed transactions were gone in 67 with our build and in 71 with PostgreSQL. In 67 and
   45 of them no query gave an error. In 4 other cuts our build refused to start, because it could see that WAL was missing.
@@ -249,3 +307,17 @@ had `--standby-lag 20`. The costs after 100 s of load come from `margin.py` with
 directory, and `bench/tap.sh` runs row 8 on one that was configured with `--enable-tap-tests --enable-cassert
 --enable-injection-points`. The settings for pgrust are the ones its README gives for starting
 the server.
+
+ClickBench belongs to ClickHouse, Inc. and has its own licence, so its queries are not in this repository. `$DATA` holds
+`hits_0.parquet` to `hits_99.parquet` and `hits.tsv`, which `lib/download-hits-parquet-partitioned` and
+`lib/download-hits-tsv` of ClickBench fetch. `$ETC` is the folder `etc/clickhouse-server` from the package `clickhouse-server`.
+
+```sh
+git clone https://github.com/ClickHouse/ClickBench $W/ClickBench
+git -C $W/ClickBench checkout 7db0cb30bc69443c9bdc0577dafaf53ab2f9537b
+for e in clickhouse=clickhouse:$CLICKHOUSE duckdb=duckdb:$DUCKDB postgresql=postgresql:$I/pg19/bin ours=postgresql:$I/ours/bin; do
+  WRITE=250M CPUS=16 MEMORY=32 LIMIT=21600 sh $T/sandbox.sh bench/analytics/clickbench.py $W/run/${e%%=*} \
+    --bench $W/ClickBench --data $DATA --clickhouse-config $ETC --engine $e
+done
+python3 bench/analytics/clickbench.py --compare $W/run/clickbench.json $W/run/clickhouse $W/run/duckdb $W/run/postgresql $W/run/ours
+```
