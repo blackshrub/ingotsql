@@ -1,0 +1,93 @@
+{
+ "none torn": {
+  "size": 26664,
+  "changed": false,
+  "answers": {
+   "ver 2 to 2, balance right": 200
+  },
+  "without_answer": 0,
+  "errors": 0,
+  "kinds": {}
+ },
+ "none lost_write": {
+  "size": 26664,
+  "changed": false,
+  "answers": {
+   "ver 2 to 2, balance right": 200
+  },
+  "without_answer": 0,
+  "errors": 0,
+  "kinds": {}
+ },
+ "ver.bin torn": {
+  "size": 294,
+  "changed": true,
+  "answers": {
+   "ver 2 to 2, balance right": 98,
+   "ver 1 to 1, balance right": 68
+  },
+  "without_answer": 34,
+  "errors": 34,
+  "kinds": {
+   "Checksum doesn't match": 34,
+   "Size of compressed": 34
+  }
+ },
+ "ver.bin lost_write": {
+  "size": 294,
+  "changed": true,
+  "answers": {
+   "ver 1 to 1, balance right": 200
+  },
+  "without_answer": 0,
+  "errors": 0,
+  "kinds": {}
+ },
+ "balance.bin torn": {
+  "size": 26664,
+  "changed": true,
+  "answers": {
+   "ver 2 to 2, balance right": 150
+  },
+  "without_answer": 50,
+  "errors": 50,
+  "kinds": {
+   "Checksum doesn't match": 17,
+   "Size of compressed": 17,
+   "Unknown codec family code": 33
+  }
+ },
+ "balance.bin lost_write": {
+  "size": 26664,
+  "changed": true,
+  "answers": {
+   "ver 2 to 2, balance wrong": 17,
+   "ver 2 to 2, balance right": 134
+  },
+  "without_answer": 49,
+  "errors": 49,
+  "kinds": {
+   "Unknown codec family code": 49
+  }
+ },
+ "id.bin torn": {
+  "size": 25705,
+  "changed": false,
+  "answers": {
+   "ver 2 to 2, balance right": 200
+  },
+  "without_answer": 0,
+  "errors": 0,
+  "kinds": {}
+ },
+ "id.bin lost_write": {
+  "size": 25705,
+  "changed": false,
+  "answers": {
+   "ver 2 to 2, balance right": 200
+  },
+  "without_answer": 0,
+  "errors": 0,
+  "kinds": {}
+ }
+}

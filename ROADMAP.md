@@ -3,8 +3,8 @@
 IngotSQL starts from PostgreSQL 19. The goal is to beat it, and also CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and
 DuckDB: in speed, in keeping data safe, in staying up, in security and after a disaster.
 
-That is a goal. So far we have measured ourselves against PostgreSQL 19 and pgrust, and in analytics against ClickHouse and
-DuckDB. **Against the other four nothing is measured yet, so we claim nothing about them.**
+That is a goal. So far all seven have been measured with damaged files (R1), and ClickHouse and DuckDB in analytics (A1).
+**Against the four distributed databases nothing else is measured yet, so we claim nothing else about them.**
 
 ## What counts as a win
 
@@ -45,7 +45,7 @@ The rival named first is expected to be the hardest one. "Open" means that nobod
 
 | # | Measurement | Rivals | Now |
 | --- | --- | --- | --- |
-| R1 | Wrong answers after 600 damaged pages | all seven | 0 for us, 300 for PostgreSQL |
+| R1 | Wrong answers after 600 damaged pages | all seven | A tie with CockroachDB, YugabyteDB and TiDB: 0. ClickHouse 1, DuckDB 56, PostgreSQL 196, MySQL for Vitess 200 |
 | R2 | Confirmed transactions lost in 400 power cuts | all seven, DuckDB with one writer because it has no server | 0 for us, 0 for PostgreSQL |
 | R3 | The same with a disk that forgets what it confirmed, and one replica | CockroachDB, YugabyteDB, TiDB, Vitess, PostgreSQL | 0 of 16,772 for us, 2,174 of 19,093 for PostgreSQL |
 | R4 | Broken promises under faults, with the workloads that Jepsen uses: node kills, network splits, wrong clocks, full disks | CockroachDB, YugabyteDB, TiDB, Vitess | open |

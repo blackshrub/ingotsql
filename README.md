@@ -24,6 +24,7 @@ IngotSQL is a series of patches on PostgreSQL 19.0. A PostgreSQL 19 data directo
 | Cut the power at 400 random moments | 0 confirmed transactions lost | 0 confirmed transactions lost |
 | The same with a synchronous standby, on a disk that forgets its last 20 flushes | 0 of 16,772 confirmed transactions lost. After 1 of 400 cuts the server asked for a decision before it started | 2,174 of 19,093 lost. 206 of 400 cuts gave wrong answers without an error |
 | Damage a page of the standby in 22 staged situations | 22 end as they should | 3 end as they should. In 14 the standby stops |
+| Damage one block of a table's files, 600 times, no standby | 0 wrong answers | 196 wrong answers |
 | PostgreSQL's core, isolation and contrib tests | 600 of 600 pass | 600 of 600 pass |
 
 These protections cost some speed, and a start after a power cut takes two to three times as long as with PostgreSQL.
@@ -62,8 +63,9 @@ transactions. Set `pg_selfheal.fetch_wal` to `on` to get them, or to `off` to ke
 
 The goal is to beat PostgreSQL, CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse and DuckDB, and to prove it with tests
 that anyone can repeat. In analytics we are far behind. The 43 queries of ClickBench take 3,488 s with our build, 2,967 s
-with PostgreSQL, 34 s with DuckDB and 16 s with ClickHouse. The other four have not been measured yet.
-[ROADMAP.md](ROADMAP.md) lists every measurement, what counts as a win, and the order of work.
+with PostgreSQL, 34 s with DuckDB and 16 s with ClickHouse. With one damaged block, 600 times, CockroachDB, YugabyteDB and
+TiDB gave no wrong answer either. ClickHouse gave 1, DuckDB 56, and MySQL, which Vitess uses, 200. Everything else is still
+open. [ROADMAP.md](ROADMAP.md) lists every measurement, what counts as a win, and the order of work.
 
 ## Licence
 

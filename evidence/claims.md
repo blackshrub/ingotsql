@@ -159,6 +159,46 @@ PostgreSQL has no repair, so in 14 of the situations an error is the best that i
 stopped. In 4 a query got an error and the page stayed damaged. In 1, with an old page, the query got wrong rows and no
 error.
 
+### The same damage in other databases
+
+`rivals.py` loads 100,000 rows, changes every row once, and stops the database. Then it damages one block in the files of
+the table, in one of the six ways above, starts the database again and asks for all rows: 200 questions by primary key and
+one scan of the whole table. It does this 600 times for each database, every time on a fresh copy. An answer counts as wrong
+when rows are different or missing and there was no error.
+
+| # | Claim | IngotSQL | CockroachDB | YugabyteDB | TiDB | ClickHouse | DuckDB | PostgreSQL | MySQL |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 17 | 600 damaged blocks, one at a time, without a replica: wrong answers without an error | 0 | 0 | 0 | 0 | 1 | 56 | 196 | 200 |
+
+So this is a tie with CockroachDB, YugabyteDB and TiDB ([raw data](2026-12-27-damaged-files-eight-databases.json)). The
+wrong answers of the others:
+
+| Damage, 100 times each | ClickHouse | DuckDB | PostgreSQL | MySQL |
+| --- | --- | --- | --- | --- |
+| torn | 1 | 0 | 0 | 0 |
+| misplaced_same_table | 0 | 21 | 0 | 0 |
+| misplaced_other_table | 0 | 30 | 47 | 100 |
+| zeroed | 0 | 0 | 49 | 0 |
+| lost_write | 0 | 5 | 100 | 100 |
+
+- Versions: CockroachDB 26.4.3, YugabyteDB 2026.1.3.3, TiDB 8.5.8, ClickHouse 26.12.8.12, DuckDB 2.0.1, PostgreSQL 19.0,
+  MySQL 8.4.13. MySQL stands for Vitess, which keeps its tables in MySQL. All of them ran as one server with the checks that
+  they have by default.
+- The rest was noticed, or it had no effect on any answer: 267 times with CockroachDB, 3 times with YugabyteDB, once with
+  TiDB, 118 times with DuckDB, 104 times with PostgreSQL. Many of these blocks hold only old versions of rows, which nobody
+  reads. IngotSQL calls such a page damaged too.
+- When MySQL and CockroachDB notice the damage, the whole server stops. IngotSQL, PostgreSQL and YugabyteDB give an error
+  and go on with other queries. ClickHouse had not answered all questions after ten times the usual time in 211 of its 599
+  cases. We count that as noticed. TiDB had not answered all questions after ten times the usual time in 2 of its 599 cases.
+  We count that as noticed.
+- With a page of another table MySQL writes the wrong page number to its log, all 100 times, and still sends the wrong rows
+  without an error. For a lost write its log says nothing. PostgreSQL's log says nothing about any of its wrong answers.
+- ClickHouse has a checksum for every compressed block, but it does not say to which version of the file the block belongs.
+  In the one wrong case a small column file was half old. We then damaged that file on purpose ([raw
+  data](2026-12-27-clickhouse-old-columns.json)): with its second half old, 68 of 200 questions got old values without an
+  error and 34 got an error. With the whole file old, all 200 got old values and there was no error.
+- Several of these databases can repair or replace a damaged copy when they have replicas. That was not measured.
+
 ## What it costs
 
 Extra time with the map on, compared with the same build with the map off. Median and 95% interval. This was
@@ -331,7 +371,8 @@ sh $T/sandbox.sh $T/swap.py $W/run/swap --vanilla $I/pg19/bin --ours $I/ours/bin
 CPUS=20 MEMORY=24 sh $T/sandbox.sh $T/overhead.py $W/run/overhead --vanilla $I/pg19/bin --ours $I/ours/bin --client $I/pg19/bin
 ```
 
-Rows 11 to 16, and the cost of not trusting the disk:
+Rows 11 to 17, and the cost of not trusting the disk. `$MYSQL` is the folder of the unpacked MySQL. `rivals.py --help` names
+the other databases that it knows. `clickhouse_columns.py --clickhouse PROGRAM` damages the small files of ClickHouse:
 
 ```sh
 FORGET="--client $I/pg19/bin --machines 4 --cuts 25 --confirm 100 --lie 20 --standby"
@@ -344,6 +385,10 @@ CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/recovery.py $W/run/staged-ours --engine $I
 CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/recovery.py $W/run/staged-postgresql --name postgresql --engine $I/pg19/bin
 CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/standby.py $W/run/standby-ours --engine $I/ours/bin
 CPUS=16 MEMORY=16 sh $T/sandbox.sh $T/standby.py $W/run/standby-postgresql --name postgresql --engine $I/pg19/bin
+for seed in 1 2 3 4 5 6 7 8 9 10; do
+  CPUS=4 MEMORY=14 LIMIT=10800 TASKS=8000 sh $T/sandbox.sh $T/rivals.py $W/run/mysql-$seed --name mysql --engine mysql:$MYSQL --client $MYSQL --trials 60 --seed $seed
+done
+python3 $T/rivals.py --report $W/run/rivals.json $W/run/mysql-*/rivals.json
 CPUS=24 MEMORY=24 LIMIT=600 sh $T/sandbox.sh $T/margin.py $W/run/margin --vanilla $I/pg19/bin --ours $I/ours/bin \
   --client $I/pg19/bin
 ```
