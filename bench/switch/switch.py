@@ -29,6 +29,7 @@ CREATE TABLE unimportant (n int, at timestamptz DEFAULT clock_timestamp());
 CREATE ROLE checker LOGIN IN ROLE pg_read_all_data, pg_maintain"""
 SETUP_SECOND = """CREATE SCHEMA "the tools"; CREATE EXTENSION table_sum SCHEMA "the tools"; CREATE TABLE "two\nlines" AS SELECT 1 a; CREATE UNLOGGED TABLE scratch AS SELECT 1 a;
 CREATE SCHEMA "Year 'one'"; CREATE TABLE "Year 'one'"."a ""b"" c" AS SELECT g, md5(g::text) t FROM generate_series(1, 5000) g"""
+QUIET = 'SELECT a FROM "two\nlines"'
 INDEXES = "SELECT count(bt_index_check(c.oid, true)) FROM pg_class c JOIN pg_am m ON m.oid = relam WHERE relkind = 'i' AND amname = 'btree' AND relpersistence = 'p'"
 
 
@@ -207,11 +208,35 @@ def main():
     old.sql("DROP EXTENSION only_there", SECOND)
     if new.data.exists():
         wrong.append("a refused join left files")
+    planted, quiet, before = "", old.sql("SELECT pg_relation_filepath(oid) FROM pg_class WHERE relname LIKE 'two%'", SECOND), None
+    if "--map" in new.do("pg_checksums", "--help"):
+        old.sql("CHECKPOINT")
+        before = (old.data / quiet).read_bytes()
+        old.sql('UPDATE "two\nlines" SET a = 2', SECOND)
+        while old.sql("SELECT relallvisible FROM pg_class WHERE relname LIKE 'two%'", SECOND) != "1":      # until then reading the table can change the page once more
+            old.sql('VACUUM "two\nlines"', SECOND)
+        old.sql("CHECKPOINT")
     tool("our build joins", new, "join", old.at, new.data, "--port", 5502, "--socket", new.socket, "--", "--no-sync", expect=["table public.scratch in database Books", "follows the old one, on port 5502"])
     if new.sql("SHOW work_mem") != "5MB":
         wrong.append("the settings did not come along")
     tool("refuses a role that sees less", new, "compare", *(p.at.replace("user=postgres", "user=checker") for p in (old, new)), code=1, expect="needs a superuser on both servers")
     tool("numbers, PostgreSQL writes", new, "compare", old.at, new.at, expect=["Equal: 5 tables", "elsewhere (foreign tables): public.scratch in"])
+    if before:      # the disk gives back a page as it was before join, and nobody has changed it since
+        file, log = new.data / quiet, new.dir / "log"
+        new.stop()
+        now, start = file.read_bytes(), log.stat().st_size if log.exists() else 0
+        file.write_bytes(before + now[len(before):])
+        new.start()
+        try:
+            wrong.append(f"an old page was read without an error: {new.sql(QUIET, SECOND)}")
+        except RuntimeError as x:
+            r["old_page_from_before_join"] = str(x).strip()[:200]
+        new.stop()
+        planted = log.read_bytes()[start:].decode(errors="replace")
+        if "is not the version that was last written" not in planted:
+            wrong.append("the log does not say that the page is old")
+        file.write_bytes(now)
+        new.start()
     tool("refuses while PostgreSQL still runs", new, "take-over", new.data, "--wait", 1, code=1, expect="waited 1 seconds for the old server to stop")
     tool("refuses after a kill", new, "take-over", new.data, code=1, expect="did not stop in order", then=lambda: old.stop("immediate"))
     old.start()
@@ -247,7 +272,7 @@ def main():
     tool("finds one changed row", new, "compare", new.at, old.at, code=1, expect="second server: 20000 rows")
     old.stop()
     tool("refuses a server that went on alone", old, "follow", old.data, new.at, code=1, expect="has changes that the new one does not have")
-    logs = "".join(x.read_text(errors="replace") for x in (new.dir / "log", new.data / "startup.log"))
+    logs = "".join(x.read_text(errors="replace") for x in (new.dir / "log", new.data / "startup.log")).replace(planted, "")
     r["false_alarms"] = [x[:200] for x in logs.splitlines() if ALARM.search(x) and NEW_MAP not in x]
     new.stop()
     r["wrong"], r["deadlocks"] = wrong, sum("deadlock" in x for c in clients for x in c.errors)

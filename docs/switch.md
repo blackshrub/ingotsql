@@ -62,6 +62,9 @@ unlogged tables, because PostgreSQL never sends their rows to another server.
 ingotsql-switch join "host=db1 user=postgres" /data/ingotsql
 ```
 
+Before the first start `join` reads every page of the copy and fills the map, so old pages are protected too. This takes as long
+as your disk needs to read them all. The new machine collects the changes of that time.
+
 **2. Compare them while people write.** Both servers compute one number from the content of every table, for the same moment.
 Equal numbers mean equal tables. Nobody waits for it: the new server takes over the list of running transactions from the old
 one, so both count the same ones.
@@ -102,8 +105,12 @@ From now on PostgreSQL follows IngotSQL and gets every change. To go back, run `
 
 ```sh
 /usr/lib/postgresql/19/bin/pg_ctl -D /data stop
+/opt/ingotsql/inst/ours/bin/pg_checksums --map -D /data
 /opt/ingotsql/inst/ours/bin/pg_ctl -D /data start
 ```
+
+The second line reads every page and fills the map. Without it the map learns a page when IngotSQL writes it, and until then the
+page has only its checksum, as in PostgreSQL.
 
 And back the same way. Remove `pg_selfheal` from `shared_preload_libraries` first, PostgreSQL does not have that library.
 Copy the directory before you try it.
@@ -118,17 +125,16 @@ bin=/opt/ingotsql/inst/ours/bin
 $bin/initdb -D /data/new --no-data-checksums
 $bin/pg_upgrade -b /usr/lib/postgresql/16/bin -B $bin -d /data/old -D /data/new --copy
 $bin/pg_checksums --enable -D /data/new
+$bin/pg_checksums --map -D /data/new
 $bin/pg_ctl -D /data/new start
 ```
 
-With `--copy` the old files stay as they are. `--swap` is faster and uses up the old ones. `pg_checksums` reads and writes every
-page, so it takes as long as your disk needs for that. If the old server had checksums, leave out that line and
-`--no-data-checksums`.
+With `--copy` the old files stay as they are. `--swap` is faster and uses up the old ones. `--enable` reads and writes every
+page, and `--map` reads them all once more, so both take as long as your disk needs for that. If the old server had checksums,
+leave out the line with `--enable` and also `--no-data-checksums`.
 
 ## What to look at
 
-- **Old pages have only their checksum at first.** The map learns a page when IngotSQL writes it. A page that nobody has changed
-  since the switch is protected as in PostgreSQL.
 - **Another version of the operating system** can sort text differently. Then indexes on text miss rows. `join` and `take-over`
   say so, with the commands to repair it. This is the same for every PostgreSQL.
 - **Logical replication slots** do not come along. `join` lists them. Their readers have to start again.
@@ -138,9 +144,9 @@ page, so it takes as long as your disk needs for that. If the old server had che
 ## How this was tested
 
 [switch.py](../bench/switch/switch.py) moves a server there and back while eight clients write, and tries what has to be
-refused: 756,105 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-eight-patches-switch.json)).
+refused: 604,688 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-nine-patches-switch.json)).
 [moment.py](../bench/switch/moment.py) compares both servers 100 times while 32 clients write. The numbers were equal every
 time, and no client waited ([raw data](../evidence/2026-12-27-eight-patches-moment.json)).
 [package.sh](../bench/switch/package.sh) does the same on an empty Ubuntu 24.04 machine, with PostgreSQL 19 from
-apt.postgresql.org as the old server, and upgrades a PostgreSQL 16 from there: all 19 steps passed
-([raw data](../evidence/2026-12-27-eight-patches-switch-packages.txt)).
+apt.postgresql.org as the old server, and upgrades a PostgreSQL 16 from there: all 21 steps passed,
+with German messages on both servers ([raw data](../evidence/2026-12-27-nine-patches-switch-packages.txt)).

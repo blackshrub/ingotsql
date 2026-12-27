@@ -113,7 +113,8 @@ lost.
 3. **Repair on the standby too, and a cheaper map.** The sixth patch repairs pages on the standby. The fifth keeps the map
    in memory and puts small tables in shared files. The seventh makes WAL files in advance, and no commit goes into a file
    whose name is not safe on disk yet. All pass the same tests as before. [What it costs](evidence/claims.md#what-it-costs)
-   says how much time each of them saves.
+   says how much time each of them saves. The ninth
+   fills the map for data that came from PostgreSQL, so old pages are protected from the first start.
 4. **Failover without loss** (R4, U1 to U3, D1, D2). It has to be faster than the elections of the distributed databases.
 5. **Transactions on one server** (T1, T2). Today [level with PostgreSQL](evidence/claims.md#transactions-on-one-server).
    Next are thousands of direct connections: with 10,000 of them, without huge pages, PostgreSQL and we run out of 32 GB of

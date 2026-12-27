@@ -4,7 +4,7 @@
 another table, IngotSQL notices and answers with the right copy from the standby.
 
 It is still PostgreSQL 19 and passes its [600 core, isolation and contrib
-tests](evidence/2026-12-27-eight-patches-regress.txt). **[Move a running PostgreSQL 19 here with
+tests](evidence/2026-12-27-nine-patches-regress.txt). **[Move a running PostgreSQL 19 here with
 four commands, and go back the same way](#switch-and-go-back)**.
 
 Early work. Try it with a copy of your server first, and do not keep production data on it yet.
@@ -60,8 +60,8 @@ ingotsql-switch take-over /data/ingotsql
 ingotsql-switch follow /var/lib/postgresql/19/main "host=db2 user=postgres"
 ```
 
-In our test eight clients wrote all the while, there and back: 756,105 confirmed transactions, none lost, none done twice
-([raw data](evidence/2026-12-27-eight-patches-switch.json)). At step 3 the old server closes every connection, as in any
+In our test eight clients wrote all the while, there and back: 604,688 confirmed transactions, none lost, none done twice
+([raw data](evidence/2026-12-27-nine-patches-switch.json)). At step 3 the old server closes every connection, as in any
 restart, so an application has to connect again and ask whether its last transaction arrived.
 [The guide](docs/switch.md) has every step.
 
@@ -105,11 +105,10 @@ to ask it. Over all cuts 11% of the confirmed transactions were gone. IngotSQL: 
 case the disk had forgotten the first start, the data looked like an old copy, and IngotSQL asked for a decision ([raw
 data](evidence/claims.md#a-disk-that-forgets-what-it-confirmed)).
 
-This was with four of our eight patches. With all eight, 400 more cuts came back right, all of them
-([first](evidence/2026-12-27-eight-patches-forgetful-disk-1.json),
-[second](evidence/2026-12-27-eight-patches-forgetful-disk-2.json),
-[third](evidence/2026-12-27-eight-patches-forgetful-disk-3.json),
-[fourth](evidence/2026-12-27-eight-patches-forgetful-disk-4.json) run).
+This was with four of our nine patches. With all nine, 772 of 775 more cuts came back right, and none lost
+a transaction ([first](evidence/2026-12-27-nine-patches-forgetful-disk-try-1.json),
+[second](evidence/2026-12-27-nine-patches-forgetful-disk-try-2.json),
+[third](evidence/2026-12-27-nine-patches-forgetful-disk-try-3.json) try). The other 3 asked for a decision too.
 
 <p>
 <picture>
@@ -200,7 +199,7 @@ shared_preload_libraries = 'pg_selfheal'
 pg_selfheal.source = 'host=one.example,two.example dbname=postgres'
 ```
 
-Add `synchronous_standby_names = '*'`. With it, [800 power cuts](#what-we-measured) on a disk that forgot its last 20
+Add `synchronous_standby_names = '*'`. With it, [1,175 power cuts](#what-we-measured) on a disk that forgot its last 20
 flushes cost no confirmed transaction. The rest is in [docs/setup.md](docs/setup.md).
 
 ## One edition
@@ -216,8 +215,7 @@ edition with more in it. What others keep for paying customers is [on our roadma
   32 GB of memory. Vitess needed [11.4 GB](evidence/claims.md#transactions-on-one-server).
 - Analytics are slow. ClickBench takes [3,488 s](evidence/2026-12-27-clickbench.json), against 2,967 s with PostgreSQL, 34.0
   s with DuckDB and 15.8 s with ClickHouse.
-- The map does not cover WAL, the control file, the commit log and the free space map. Pages not written since the switch
-  have only their checksum.
+- The map does not cover WAL, the control file, the commit log and the free space map.
 - Power cuts were tested in virtual machines with ext4, not on real hardware.
 
 More under [Not proven](evidence/claims.md#not-proven).

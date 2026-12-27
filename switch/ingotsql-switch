@@ -10,7 +10,7 @@ OLD and NEW are connection strings such as "host=db1 user=postgres". NEWDATA and
 machine where you run the command, as the user who runs the server there. Until take-over only the old server accepts
 changes. Before that you can stop the new one and delete its directory at any time.
 """
-import argparse, os, re, shutil, subprocess, sys, time, uuid
+import argparse, os, re, shutil, signal, subprocess, sys, time, uuid
 from pathlib import Path
 
 ENV = {**os.environ, "LC_ALL": "C"}
@@ -178,6 +178,19 @@ def join(a, more):
         f.write(setting("port", str(a.port or old.one("SHOW port"))) + setting("max_standby_streaming_delay", "-1"))      # so that compare can take its time
         if a.socket:
             f.write(setting("unix_socket_directories", a.socket))
+    if "--map" in program("pg_checksums", "--help"):
+        print("Adding every page of the copy to the integrity map ...", flush=True)
+        # Meanwhile the changes go on arriving here, also after a broken connection. So the old server has to keep nothing for us, and nothing of ours stays there if this ends early
+        changes = subprocess.Popen([BIN / "pg_receivewal", "-w", "-D", data / "pg_wal", "-d", a.old], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+        try:
+            program("pg_checksums", "--map", "-D", data)
+        except Problem as x:
+            print(f"CAREFUL: pages that nobody changes from now on have only their checksum. {x}")
+        finally:
+            changes.send_signal(signal.SIGINT)
+            changes.wait()
+        for x in (data / "pg_wal").glob("*.partial"):      # the server asks for the rest itself
+            x.unlink()
     log = data / "startup.log"
     try:
         program("pg_ctl", "start", "-w", "-s", "-D", data, "-l", log)

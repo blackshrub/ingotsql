@@ -59,14 +59,14 @@
    "passed": false
   },
   "no second session protects the snapshot from the numbers of a VACUUM": {
-   "comparisons": 4,
-   "equal": 3,
-   "looked_for_waiting_clients": 4609,
+   "comparisons": 12,
+   "equal": 11,
+   "looked_for_waiting_clients": 9928,
    "saw_waiting_clients": 0,
    "saw_the_planted_wait": true,
-   "seconds": 62.3,
+   "seconds": 174.4,
    "clients": 32,
-   "transactions_committed": 39046,
+   "transactions_committed": 71342,
    "clients_with_an_error": 0,
    "queries_cancelled_on_the_new_server": 0,
    "wrong": [

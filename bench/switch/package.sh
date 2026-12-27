@@ -42,12 +42,19 @@ answered() { # stops or starts the server when the tool asks for it
   ! grep -q "$asks" "$log" || $todo; wait $pid; code=$?; cat "$log"; return $code
 }
 OLD="host=/var/run/postgresql port=$port" OURS="host=/var/run/postgresql port=5439"; stop_ours() { as $O/pg_ctl stop -w -s -D $NEW; }; start_ours() { as $O/pg_ctl start -w -s -D $NEW -l $NEW/startup.log; }
+speaks() { sql "$1" "SELECT 1 / 0" 2>&1 | grep FEHLER; }
+german() { # both servers write their messages in German from here on, so the tool must not depend on English ones
+  apt-get -qq install -y locales > /dev/null && locale-gen de_DE.UTF-8 > /dev/null && systemctl restart postgresql@19-main && sql "$port" "ALTER SYSTEM SET lc_messages = 'de_DE.UTF-8'" &&
+  systemctl restart postgresql@19-main && speaks "$port"
+}
+step "the package speaks German" "FEHLER:  Division durch Null" german
 step "transactions on the package" "failed transactions: 0 " work "$port"
-step "ours joins" "The old one works as before" switch $O join "$OLD" $NEW --port 5439
+step "ours joins" "Adding every page of the copy to the integrity map" switch $O join "$OLD" $NEW --port 5439
 ( work "$port" > "$W/meanwhile.txt" ) & sleep 1
 step "numbers while it works" "Equal: " switch $O compare "$OLD" "$OURS"; wait
 step "ours takes over" "it has everything that the old one had" answered "systemctl stop postgresql@19-main" $O take-over $NEW
 step "same answers on ours" "same answers" same 5439
+step "ours speaks German" "FEHLER:  Division durch Null" speaks 5439
 step "transactions on ours" "failed transactions: 0 " work 5439
 step "the package follows" "That is your way back" answered "systemctl start postgresql@19-main" $P follow /var/lib/postgresql/19/main "$OURS"
 step "numbers, ours works" "Equal: " switch $O compare "$OURS" "$OLD"
@@ -60,7 +67,7 @@ step "numbers, the package works" "Equal: " switch $O compare "$OLD" "$OURS"
 upgrade() {
   systemctl stop postgresql@16-main; as $O/initdb -D /var/lib/postgresql/upgraded --no-data-checksums -U postgres > /dev/null &&
   as $O/pg_upgrade -b /usr/lib/postgresql/16/bin -B $O -d /etc/postgresql/16/main -D /var/lib/postgresql/upgraded -j 4 "$@" &&
-  as $O/pg_checksums --enable -D /var/lib/postgresql/upgraded && as $O/pg_ctl start -w -s -D /var/lib/postgresql/upgraded -o "-p 5440 -k /var/run/postgresql" -l /var/lib/postgresql/upgraded/startup.log
+  as $O/pg_checksums --enable -D /var/lib/postgresql/upgraded && as $O/pg_checksums --map -D /var/lib/postgresql/upgraded && as $O/pg_ctl start -w -s -D /var/lib/postgresql/upgraded -o "-p 5440 -k /var/run/postgresql" -l /var/lib/postgresql/upgraded/startup.log
 }
 sql "$port16" "$DATA" && old16=$(sql "$port16" "$CHECK") && [ -n "$old16" ] || { echo "FAIL: no test data in 16"; exit 1; }; echo "       package 16: $old16"
 step "upgrade from the package of Ubuntu" "Upgrade Complete" upgrade --copy

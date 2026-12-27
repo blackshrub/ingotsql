@@ -1,0 +1,1914 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 18:05:26 +0000
+Subject: [PATCH 9/9] Fill the integrity map of data that is already there
+
+The server learns the version of a page when it writes it. So data that came
+from PostgreSQL 19 or from pg_upgrade, or a new standby, had only checksums
+until each page was written once. "pg_checksums --map" reads all pages of a
+stopped server and makes the entries that are missing.
+
+A page that does not fit its entry, or has a wrong checksum, is reported, and
+the program ends with 1. In a base backup, or in a standby that was stopped
+during recovery, such pages can be fine again after recovery. They are only
+counted there. If a base backup was made with full_page_writes off, the
+program refuses, because then nothing tells which pages recovery will repair.
+
+A file can end with a part of a block when an extension was cut short. The
+server never reads that part, so --map warns and goes on. A copy made with
+pg_backup_start and cp has links that still lead into the tablespaces of the
+server that was copied. These tablespaces are left out with a warning, which
+asks for a second run after the first clean shutdown.
+
+To share the format of the map with the server, its description moves to
+storage/integrity_layout.h. Nothing changes on disk or in what the server does.
+---
+ doc/src/sgml/config.sgml                 |  36 ++
+ doc/src/sgml/ref/pg_checksums.sgml       | 158 ++++++-
+ src/backend/access/transam/crashmargin.c |  16 +-
+ src/backend/storage/smgr/integrity.c     | 181 ++------
+ src/bin/pg_checksums/meson.build         |   1 +
+ src/bin/pg_checksums/pg_checksums.c      | 526 ++++++++++++++++++++++-
+ src/bin/pg_checksums/t/003_map.pl        | 274 ++++++++++++
+ src/include/access/crashmargin.h         |  12 +
+ src/include/storage/integrity.h          |  29 +-
+ src/include/storage/integrity_layout.h   | 162 +++++++
+ 10 files changed, 1201 insertions(+), 194 deletions(-)
+ create mode 100644 src/bin/pg_checksums/t/003_map.pl
+ create mode 100644 src/include/storage/integrity_layout.h
+
+diff --git a/doc/src/sgml/config.sgml b/doc/src/sgml/config.sgml
+index a92291d..7514b6f 100644
+--- a/doc/src/sgml/config.sgml
++++ b/doc/src/sgml/config.sgml
+@@ -12301,6 +12301,42 @@ dynamic_library_path = '/usr/local/lib/postgresql:$libdir'
+       </listitem>
+      </varlistentry>
+ 
++     <varlistentry id="guc-integrity-map" xreflabel="integrity_map">
++      <term><varname>integrity_map</varname> (<type>boolean</type>)
++       <indexterm>
++        <primary><varname>integrity_map</varname> configuration parameter</primary>
++       </indexterm>
++      </term>
++      <listitem>
++       <para>
++        When set to <literal>on</literal>, which is the default, the server
++        remembers in the directory <filename>pg_integrity</filename> which
++        version of each page was last written, and compares every page that it
++        reads from disk with that.  A page that the disk lost, wrote to another
++        place or returns in an old version causes an error.  Checksums do not
++        show such a page, because its own checksum is right.  The map needs 1 MB
++        for each 1 GB of tables and indexes.
++       </para>
++       <para>
++        Free space maps, temporary tables and unlogged tables are not compared.
++        Keep <xref linkend="app-initdb-data-checksums"/> on: without checksums
++        the map only knows a page by the position of its last change in the
++        <acronym>WAL</acronym>.
++       </para>
++       <para>
++        A page gets into the map when the server writes it.  For pages that were
++        there before, see <xref linkend="app-pgchecksums-map"/>.  The server
++        forgets the whole map when it starts with this setting
++        <literal>off</literal>, when another <productname>PostgreSQL</productname>
++        has used the data directory, and after a crash while
++        <xref linkend="guc-full-page-writes"/> was off.
++       </para>
++       <para>
++        This parameter can only be set at server start.
++       </para>
++      </listitem>
++     </varlistentry>
++
+      <varlistentry id="guc-recovery-init-sync-method" xreflabel="recovery_init_sync_method">
+       <term><varname>recovery_init_sync_method</varname> (<type>enum</type>)
+        <indexterm>
+diff --git a/doc/src/sgml/ref/pg_checksums.sgml b/doc/src/sgml/ref/pg_checksums.sgml
+index fcded6b..debd845 100644
+--- a/doc/src/sgml/ref/pg_checksums.sgml
++++ b/doc/src/sgml/ref/pg_checksums.sgml
+@@ -52,6 +52,12 @@ PostgreSQL documentation
+    rewritten in-place.
+    Disabling checksums only updates the file <filename>pg_control</filename>.
+   </para>
++
++  <para>
++   With <option>--map</option>, <application>pg_checksums</application> fills
++   the integrity map of the cluster and leaves the checksums as they are.  See
++   <xref linkend="app-pgchecksums-map"/>.
++  </para>
+  </refsect1>
+ 
+  <refsect1>
+@@ -113,6 +119,17 @@ PostgreSQL documentation
+       </listitem>
+      </varlistentry>
+ 
++     <varlistentry>
++      <term><option>--map</option></term>
++      <listitem>
++       <para>
++        Fills the integrity map from the pages on disk.  Use this for data that
++        another <productname>PostgreSQL</productname> 19 wrote, before the
++        first start of the server.  See <xref linkend="app-pgchecksums-map"/>.
++       </para>
++      </listitem>
++     </varlistentry>
++
+      <varlistentry>
+       <term><option>-N</option></term>
+       <term><option>--no-sync</option></term>
+@@ -135,7 +152,8 @@ PostgreSQL documentation
+       <listitem>
+        <para>
+         Enable progress reporting. Turning this on will deliver a progress
+-        report while checking or enabling checksums.
++        report while checking or enabling checksums, or while filling the
++        integrity map.
+        </para>
+       </listitem>
+      </varlistentry>
+@@ -196,6 +214,144 @@ PostgreSQL documentation
+    </para>
+  </refsect1>
+ 
++ <refsect1 id="app-pgchecksums-map">
++  <title>Filling the Integrity Map</title>
++
++  <para>
++   While the setting <xref linkend="guc-integrity-map"/> is on, the server keeps a
++   map that says which version of every page was last written.  With this map it
++   notices when the disk returns an old version of a page.  The checksum of an
++   old page is right, so checksums do not show this.
++  </para>
++
++  <para>
++   A page gets into the map when the server writes it.  Pages that another
++   <productname>PostgreSQL</productname> 19 wrote are not in the map, and the
++   server cannot tell whether they are old.
++   <command>pg_checksums --map</command> reads all pages and adds the missing
++   ones to the map.  Run it while the server is stopped:
++  </para>
++
++  <itemizedlist>
++   <listitem>
++    <para>
++     after <xref linkend="app-pgbasebackup"/>, before the first start.  A base
++     backup never contains the map, even if the server it was made from has one.
++    </para>
++   </listitem>
++   <listitem>
++    <para>
++     after <xref linkend="pgupgrade"/>, before the first start
++    </para>
++   </listitem>
++   <listitem>
++    <para>
++     after <command>pg_checksums --enable</command> or
++     <xref linkend="app-pgresetwal"/>, because both discard the map
++    </para>
++   </listitem>
++  </itemizedlist>
++
++  <para>
++   <command>ingotsql-switch join</command> runs it by itself.
++   If the server was started already, shut it down and run the command then.
++   Run it as the user who owns the data directory, not as
++   <literal>root</literal>.
++  </para>
++
++  <warning>
++   <para>
++    Nobody may start the server while <command>pg_checksums --map</command>
++    runs.  The command looks only once, at its beginning, whether the server is
++    stopped.  If the server starts later, the map can get wrong entries, and
++    the server then refuses to read pages that are in order.
++   </para>
++  </warning>
++
++  <para>
++   If all pages are in order, the last line of the output is
++   <literal>Integrity map filled</literal> and the exit status is 0.  The exit
++   status is 1 if a page is bad or if the command cannot run.  A bad page is
++   reported with its block number and file name, and all other pages are still
++   added to the map.  These are the messages:
++  </para>
++
++  <variablelist>
++   <varlistentry>
++    <term><literal>checksum verification failed</literal></term>
++    <listitem>
++     <para>
++      The page is damaged.  It is not added to the map.
++     </para>
++    </listitem>
++   </varlistentry>
++
++   <varlistentry>
++    <term><literal>is not the version that was last written</literal></term>
++    <listitem>
++     <para>
++      The page is in the map already, but the disk has another version of it.
++      The map keeps what it says about this page, so the next run reports it
++      again and the server refuses to read it.  Restore the table or index
++      from a backup or a standby.
++     </para>
++    </listitem>
++   </varlistentry>
++
++   <varlistentry>
++    <term><literal>cluster must be shut down</literal></term>
++    <listitem>
++     <para>
++      The server is running or was not shut down cleanly.  Nothing was changed.
++     </para>
++    </listitem>
++   </varlistentry>
++
++   <varlistentry>
++    <term><literal>data checksums are not enabled in cluster</literal></term>
++    <listitem>
++     <para>
++      Run <command>pg_checksums --enable</command> first.  Nothing was changed.
++     </para>
++    </listitem>
++   </varlistentry>
++
++   <varlistentry>
++    <term><literal>full_page_writes was off when this base backup was made</literal></term>
++    <listitem>
++     <para>
++      Start the server, shut it down when recovery is complete, and run the
++      command again.  Nothing was changed.
++     </para>
++    </listitem>
++   </varlistentry>
++  </variablelist>
++
++  <para>
++   You can repeat the command, also after it was interrupted.  It compares the
++   pages that are in the map already and adds the others.
++  </para>
++
++  <para>
++   Some pages of a new base backup, or of a standby that was shut down, may not
++   be in order yet, because recovery will write them again.  They are counted
++   as <literal>Blocks left to recovery</literal>.  This is not an error.  If the
++   files of a running server were copied without
++   <application>pg_basebackup</application>, a page that recovery will repair
++   can also be reported as damaged.  In that case start the server, shut it
++   down when recovery is complete, and run the command again.
++  </para>
++
++  <para>
++   If a base backup contains the file <filename>tablespace_map</filename>, the
++   command prints a warning and leaves out all tablespaces, because the server
++   links them only when it starts.  Backups made with
++   <command>pg_basebackup --format=tar</command> contain this file if the
++   server has tablespaces.  Start the server, shut it down, and run the command
++   again to add those pages.
++  </para>
++ </refsect1>
++
+  <refsect1>
+   <title>Environment</title>
+ 
+diff --git a/src/backend/access/transam/crashmargin.c b/src/backend/access/transam/crashmargin.c
+index 5b2e8a8..787efb2 100644
+--- a/src/backend/access/transam/crashmargin.c
++++ b/src/backend/access/transam/crashmargin.c
+@@ -145,18 +145,6 @@ control_file_id(void)
+ 	return st.st_ino;
+ }
+ 
+-static pg_crc32c
+-extra_crc(const ControlFileExtra *extra)
+-{
+-	pg_crc32c	crc;
+-
+-	INIT_CRC32C(crc);
+-	COMP_CRC32C(crc, (const char *) extra + offsetof(ControlFileExtra, map_id),
+-				sizeof(ControlFileExtra) - offsetof(ControlFileExtra, map_id));
+-	FIN_CRC32C(crc);
+-	return crc;
+-}
+-
+ static void
+ read_extra(ControlFileExtra *extra)
+ {
+@@ -167,7 +155,7 @@ read_extra(ControlFileExtra *extra)
+ 				(errcode_for_file_access(),
+ 				 errmsg("could not open file \"%s\": %m", XLOG_CONTROL_FILE)));
+ 	if (pg_pread(fd, extra, sizeof(*extra), sizeof(ControlFileData)) != sizeof(*extra) ||
+-		extra->magic != CONTROL_EXTRA_MAGIC || extra->crc != extra_crc(extra))
++		extra->magic != CONTROL_EXTRA_MAGIC || extra->crc != ControlFileExtraCrc(extra))
+ 		memset(extra, 0, sizeof(*extra));
+ 	CloseTransientFile(fd);
+ }
+@@ -296,7 +284,7 @@ CrashMarginSave(char *place)
+ 	if (!Shared->active)
+ 		return;
+ 	Shared->extra.magic = CONTROL_EXTRA_MAGIC;
+-	Shared->extra.crc = extra_crc(&Shared->extra);
++	Shared->extra.crc = ControlFileExtraCrc(&Shared->extra);
+ 	memcpy(place, &Shared->extra, sizeof(ControlFileExtra));
+ }
+ 
+diff --git a/src/backend/storage/smgr/integrity.c b/src/backend/storage/smgr/integrity.c
+index 04f4941..4f5b999 100644
+--- a/src/backend/storage/smgr/integrity.c
++++ b/src/backend/storage/smgr/integrity.c
+@@ -76,38 +76,6 @@ bool		integrity_map = true;
+ 
+ static IntegrityShared *Shared = NULL;
+ 
+-/* The part of a map file that is read at once.  Covers 4 MB of data. */
+-#define CHUNK_ENTRIES	512
+-#define CHUNK_SIZE		(CHUNK_ENTRIES * sizeof(uint64))
+-
+-/*
+- * Files that small relations share: entries for one relation, and relations in
+- * one file.  A chunk holds whole relations.
+- */
+-#define SMALL_ENTRIES	128
+-#define SMALL_RELATIONS	1024
+-
+-/* The blocks of each fork that are kept there.  None of the free space map. */
+-static const struct
+-{
+-	uint16		start;			/* place within the entries of the relation */
+-	uint16		nblocks;
+-}			small_part[INIT_FORKNUM + 1] = {
+-	[MAIN_FORKNUM] = {0, 64},
+-	[VISIBILITYMAP_FORKNUM] = {64, 32},
+-	[INIT_FORKNUM] = {96, 32},
+-};
+-
+-/*
+- * Name of a chunk.  The relfilenumber is invalid for a file of small relations.
+- * All zeroes is no chunk.
+- */
+-typedef struct ChunkTag
+-{
+-	RelFileLocator rlocator;
+-	uint32		chunk;
+-} ChunkTag;
+-
+ /* A chunk can be in any of the four places of one set. */
+ #define SET_CHUNKS		4
+ 
+@@ -115,22 +83,12 @@ typedef struct pg_attribute_aligned(PG_CACHE_LINE_SIZE) ChunkSet
+ {
+ 	LWLock		lock;
+ 	uint32		next;			/* the place to use next */
+-	ChunkTag	tags[SET_CHUNKS];
+-	uint64		entries[SET_CHUNKS][CHUNK_ENTRIES];
++	IntegrityChunkTag tags[SET_CHUNKS];
++	uint64		entries[SET_CHUNKS][INTEGRITY_CHUNK_ENTRIES];
+ } ChunkSet;
+ 
+ static ChunkSet *Sets = NULL;
+ 
+-/* The entries of consecutive blocks, as far as they are in one chunk */
+-typedef struct MapRun
+-{
+-	ChunkTag	tag;
+-	bool		small;			/* in a file of small relations */
+-	int			first;			/* place within the chunk */
+-	int			nblocks;
+-	pgoff_t		offset;			/* of the chunk in its file */
+-} MapRun;
+-
+ /* Files of small relations that this process has open */
+ static struct
+ {
+@@ -186,37 +144,6 @@ map_covers(ForkNumber forknum)
+ 	return Shared != NULL && Shared->active && forknum != FSM_FORKNUM;
+ }
+ 
+-static inline uint64
+-make_entry(uint32 fingerprint, RelFileLocator rlocator, ForkNumber forknum, BlockNumber blocknum)
+-{
+-	uint64		h;
+-
+-	/* The database is left out, so that the map can be copied along with it. */
+-	h = hash_combine64(Shared->map_id, ((uint64) forknum << 32) | rlocator.relNumber);
+-	h = hash_combine64(h, ((uint64) fingerprint << 32) | blocknum);
+-	return ((uint64) fingerprint << 32) | (uint32) murmurhash64(h);
+-}
+-
+-static void
+-map_path(char *path, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno)
+-{
+-	int			len;
+-
+-	len = snprintf(path, MAXPGPATH, INTEGRITY_DIR "/%u/%u/%u",
+-				   rlocator.spcOid, rlocator.dbOid, rlocator.relNumber);
+-	if (forknum != MAIN_FORKNUM)
+-		len += snprintf(path + len, MAXPGPATH - len, "_%s", forkNames[forknum]);
+-	if (segno > 0)
+-		snprintf(path + len, MAXPGPATH - len, ".%u", segno);
+-}
+-
+-static void
+-small_path(char *path, RelFileLocator rlocator)
+-{
+-	snprintf(path, MAXPGPATH, INTEGRITY_DIR "/%u/%u/small.%u",
+-			 rlocator.spcOid, rlocator.dbOid, rlocator.relNumber / SMALL_RELATIONS);
+-}
+-
+ /*
+  * Open a file of the map.  Returns -1 with errno set if that fails.
+  */
+@@ -250,7 +177,7 @@ map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool cr
+ 	BlockNumber first = segno;
+ 	File		file;
+ 
+-	map_path(path, rlocator, forknum, segno);
++	integrity_path(path, rlocator, forknum, segno);
+ 	file = open_file(path, rlocator, false);
+ 	if (file >= 0 || errno != ENOENT || !create)
+ 		return file;
+@@ -261,14 +188,14 @@ map_open(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, bool cr
+ 	 */
+ 	while (first > 0)
+ 	{
+-		map_path(path, rlocator, forknum, first - 1);
++		integrity_path(path, rlocator, forknum, first - 1);
+ 		if (stat(path, &st) == 0)
+ 			break;
+ 		first--;
+ 	}
+ 	for (;; first++)
+ 	{
+-		map_path(path, rlocator, forknum, first);
++		integrity_path(path, rlocator, forknum, first);
+ 		file = open_file(path, rlocator, true);
+ 		if (file < 0 || first == segno)
+ 			return file;
+@@ -288,14 +215,14 @@ small_open(RelFileLocator rlocator, bool create)
+ 	char		path[MAXPGPATH];
+ 	File		file;
+ 
+-	wanted.relNumber = rlocator.relNumber / SMALL_RELATIONS;
++	wanted.relNumber = rlocator.relNumber / INTEGRITY_SMALL_RELATIONS;
+ 	for (int i = 0; i < lengthof(small_files); i++)
+ 	{
+ 		if (small_files[i].file > 0 && RelFileLocatorEquals(small_files[i].rlocator, wanted))
+ 			return small_files[i].file;
+ 	}
+ 
+-	small_path(path, rlocator);
++	integrity_small_path(path, rlocator);
+ 	file = open_file(path, rlocator, create);
+ 	if (file >= 0)
+ 	{
+@@ -322,42 +249,8 @@ IntegrityMapRelease(void)
+ 	}
+ }
+ 
+-/*
+- * Where the entries of these blocks are, up to the end of the chunk.
+- */
+-static MapRun
+-map_run(RelFileLocator rlocator, ForkNumber forknum, BlockNumber blocknum, BlockNumber nblocks)
+-{
+-	const BlockNumber segment_chunks = (RELSEG_SIZE + CHUNK_ENTRIES - 1) / CHUNK_ENTRIES;
+-	MapRun		run;
+-	uint32		chunk;
+-
+-	run.tag.rlocator = rlocator;
+-	run.small = blocknum < small_part[forknum].nblocks;
+-	if (run.small)
+-	{
+-		run.tag.rlocator.relNumber = InvalidRelFileNumber;
+-		run.tag.chunk = rlocator.relNumber / (CHUNK_ENTRIES / SMALL_ENTRIES);
+-		run.first = rlocator.relNumber % (CHUNK_ENTRIES / SMALL_ENTRIES) * SMALL_ENTRIES +
+-			small_part[forknum].start + blocknum;
+-		run.nblocks = Min(nblocks, small_part[forknum].nblocks - blocknum);
+-		chunk = run.tag.chunk % (SMALL_RELATIONS / (CHUNK_ENTRIES / SMALL_ENTRIES));
+-	}
+-	else
+-	{
+-		BlockNumber place = blocknum % RELSEG_SIZE;
+-
+-		chunk = place / CHUNK_ENTRIES;
+-		run.tag.chunk = ((uint32) forknum << 30) | (blocknum / RELSEG_SIZE * segment_chunks + chunk);
+-		run.first = place % CHUNK_ENTRIES;
+-		run.nblocks = Min(nblocks, CHUNK_ENTRIES - run.first);
+-	}
+-	run.offset = (pgoff_t) chunk * CHUNK_SIZE;
+-	return run;
+-}
+-
+ static inline ChunkSet *
+-chunk_set(const ChunkTag *tag)
++chunk_set(const IntegrityChunkTag *tag)
+ {
+ 	uint64		h;
+ 
+@@ -368,11 +261,11 @@ chunk_set(const ChunkTag *tag)
+ 
+ /* The place of a chunk in its locked set, or -1. */
+ static inline int
+-find_chunk(const ChunkSet *set, const ChunkTag *tag)
++find_chunk(const ChunkSet *set, const IntegrityChunkTag *tag)
+ {
+ 	for (int i = 0; i < SET_CHUNKS; i++)
+ 	{
+-		if (memcmp(&set->tags[i], tag, sizeof(ChunkTag)) == 0)
++		if (memcmp(&set->tags[i], tag, sizeof(IntegrityChunkTag)) == 0)
+ 			return i;
+ 	}
+ 	return -1;
+@@ -382,7 +275,7 @@ find_chunk(const ChunkSet *set, const ChunkTag *tag)
+  * Drop the copy of a chunk whose file has been cut or removed.
+  */
+ static void
+-forget_chunk(const ChunkTag *tag)
++forget_chunk(const IntegrityChunkTag *tag)
+ {
+ 	ChunkSet   *set = chunk_set(tag);
+ 	int			i;
+@@ -390,7 +283,7 @@ forget_chunk(const ChunkTag *tag)
+ 	LWLockAcquire(&set->lock, LW_EXCLUSIVE);
+ 	i = find_chunk(set, tag);
+ 	if (i >= 0)
+-		memset(&set->tags[i], 0, sizeof(ChunkTag));
++		memset(&set->tags[i], 0, sizeof(IntegrityChunkTag));
+ 	LWLockRelease(&set->lock);
+ }
+ 
+@@ -402,7 +295,7 @@ forget_chunks(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, Bl
+ {
+ 	while (first < end)
+ 	{
+-		MapRun		run = map_run(rlocator, forknum, segno * RELSEG_SIZE + first, end - first);
++		IntegrityRun run = integrity_run(rlocator, forknum, segno * RELSEG_SIZE + first, end - first);
+ 
+ 		if (!run.small)
+ 			forget_chunk(&run.tag);
+@@ -415,7 +308,7 @@ forget_chunks(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno, Bl
+  * the segment, or -1 if it is not open yet.  Returns false after a problem.
+  */
+ static bool
+-read_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum,
++read_entries(const IntegrityRun *run, RelFileLocator rlocator, ForkNumber forknum,
+ 			 BlockNumber segno, File *file, uint64 *entries)
+ {
+ 	ChunkSet   *set = chunk_set(&run->tag);
+@@ -436,7 +329,7 @@ read_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum,
+ 
+ 		/* From here on the place is empty, in case of an error. */
+ 		i = set->next++ % SET_CHUNKS;
+-		memset(&set->tags[i], 0, sizeof(ChunkTag));
++		memset(&set->tags[i], 0, sizeof(IntegrityChunkTag));
+ 
+ 		if (run->small)
+ 			f = small_open(rlocator, false);
+@@ -447,7 +340,7 @@ read_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum,
+ 			f = *file;
+ 		}
+ 		if (f >= 0)
+-			got = FileRead(f, set->entries[i], CHUNK_SIZE, run->offset, WAIT_EVENT_DATA_FILE_READ);
++			got = FileRead(f, set->entries[i], INTEGRITY_CHUNK_SIZE, run->offset, WAIT_EVENT_DATA_FILE_READ);
+ 		if (got < 0 || (f < 0 && errno != ENOENT))
+ 		{
+ 			int			save_errno = errno;
+@@ -465,7 +358,7 @@ read_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum,
+ 		 * Nothing is known about blocks that the file does not have.  Keep
+ 		 * that too, so that nobody has to look for the file again.
+ 		 */
+-		memset((char *) set->entries[i] + got, 0, CHUNK_SIZE - got);
++		memset((char *) set->entries[i] + got, 0, INTEGRITY_CHUNK_SIZE - got);
+ 		set->tags[i] = run->tag;
+ 	}
+ 	memcpy(entries, &set->entries[i][run->first], run->nblocks * sizeof(uint64));
+@@ -479,7 +372,7 @@ read_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum,
+  * A problem is reported with the given level.
+  */
+ static void
+-write_entries(const MapRun *run, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
++write_entries(const IntegrityRun *run, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 			  File *file, const uint64 *entries, bool create, bool skipFsync, int elevel)
+ {
+ 	ChunkSet   *set = chunk_set(&run->tag);
+@@ -540,8 +433,8 @@ IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno
+ 
+ 	while (npages > 0)
+ 	{
+-		uint64		entries[CHUNK_ENTRIES];
+-		MapRun		run = map_run(rlocator, forknum, blocknum, npages);
++		uint64		entries[INTEGRITY_CHUNK_ENTRIES];
++		IntegrityRun run = integrity_run(rlocator, forknum, blocknum, npages);
+ 		bool		known = false;
+ 
+ 		for (int i = 0; i < run.nblocks; i++)
+@@ -551,7 +444,7 @@ IntegrityMapStore(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno
+ 			entries[i] = 0;
+ 			if (fingerprint != 0)
+ 			{
+-				entries[i] = make_entry(fingerprint, rlocator, forknum, blocknum + i);
++				entries[i] = integrity_entry(Shared->map_id, fingerprint, rlocator, forknum, blocknum + i);
+ 				known = true;
+ 			}
+ 		}
+@@ -583,8 +476,8 @@ IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 
+ 	while (npages > 0)
+ 	{
+-		uint64		entries[CHUNK_ENTRIES];
+-		MapRun		run = map_run(rlocator, forknum, blocknum, npages);
++		uint64		entries[INTEGRITY_CHUNK_ENTRIES];
++		IntegrityRun run = integrity_run(rlocator, forknum, blocknum, npages);
+ 
+ 		if (read_entries(&run, rlocator, forknum, segno, file, entries))
+ 		{
+@@ -593,7 +486,7 @@ IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 				uint32		fingerprint = entries[i] >> 32;
+ 
+ 				if (fingerprint != 0 &&
+-					entries[i] == make_entry(fingerprint, rlocator, forknum, blocknum + i))
++					entries[i] == integrity_entry(Shared->map_id, fingerprint, rlocator, forknum, blocknum + i))
+ 					fingerprints[i] = fingerprint;
+ 			}
+ 		}
+@@ -610,15 +503,15 @@ IntegrityMapLoad(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ static void
+ forget_small(RelFileLocator rlocator, ForkNumber forknum, BlockNumber nblocks, int elevel)
+ {
+-	static const uint64 nothing[SMALL_ENTRIES] = {0};
+-	uint64		entries[SMALL_ENTRIES];
+-	MapRun		run;
++	static const uint64 nothing[INTEGRITY_SMALL_ENTRIES] = {0};
++	uint64		entries[INTEGRITY_SMALL_ENTRIES];
++	IntegrityRun run;
+ 
+-	if (nblocks >= small_part[forknum].nblocks)
++	if (nblocks >= integrity_small_part[forknum].nblocks)
+ 		return;
+ 
+ 	/* A new relation has nothing there.  Then there is nothing to write. */
+-	run = map_run(rlocator, forknum, nblocks, SMALL_ENTRIES);
++	run = integrity_run(rlocator, forknum, nblocks, INTEGRITY_SMALL_ENTRIES);
+ 	if (!read_entries(&run, rlocator, forknum, 0, NULL, entries) ||
+ 		memcmp(entries, nothing, run.nblocks * sizeof(uint64)) != 0)
+ 		write_entries(&run, rlocator, forknum, 0, NULL, nothing, false, false, elevel);
+@@ -645,7 +538,7 @@ IntegrityMapTruncate(RelFileLocator rlocator, ForkNumber forknum, BlockNumber nb
+ 		struct stat st;
+ 		BlockNumber keep = segno == first ? nblocks % RELSEG_SIZE : 0;
+ 
+-		map_path(path, rlocator, forknum, segno);
++		integrity_path(path, rlocator, forknum, segno);
+ 		if (stat(path, &st) < 0 || pg_truncate(path, keep * sizeof(uint64)) < 0)
+ 		{
+ 			if (errno == ENOENT)
+@@ -680,13 +573,13 @@ IntegrityMapUnlink(RelFileLocator rlocator, ForkNumber forknum)
+ 
+ 	for (;; nsegs++)
+ 	{
+-		map_path(path, rlocator, forknum, nsegs);
++		integrity_path(path, rlocator, forknum, nsegs);
+ 		if (stat(path, &st) < 0)
+ 			break;
+ 	}
+ 	while (nsegs > 0)
+ 	{
+-		map_path(path, rlocator, forknum, --nsegs);
++		integrity_path(path, rlocator, forknum, --nsegs);
+ 		if ((stat(path, &st) < 0 || unlink(path) < 0) && errno != ENOENT)
+ 			ereport(WARNING,
+ 					(errcode_for_file_access(),
+@@ -719,7 +612,7 @@ IntegrityMapSync(RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno,
+ 		{
+ 			if (errno == ENOENT)
+ 				return 0;		/* no page of this segment is known */
+-			map_path(path, rlocator, forknum, segno);
++			integrity_path(path, rlocator, forknum, segno);
+ 			return -1;
+ 		}
+ 	}
+@@ -745,7 +638,7 @@ IntegrityMapSyncSmall(RelFileLocator rlocator, ForkNumber forknum, char *path)
+ 	if (!map_covers(forknum))
+ 		return 0;
+ 
+-	small_path(path, rlocator);
++	integrity_small_path(path, rlocator);
+ 	file = small_open(rlocator, false);
+ 	if (file < 0)
+ 		return errno == ENOENT ? 0 : -1;	/* the database may be gone */
+@@ -768,7 +661,7 @@ IntegrityMapRegisterSync(RelFileLocator rlocator, ForkNumber forknum)
+ 	tag.handler = SYNC_HANDLER_INTEGRITY_MAP;
+ 	tag.rlocator = rlocator;
+ 	tag.rlocator.relNumber = InvalidRelFileNumber;
+-	tag.segno = rlocator.relNumber / SMALL_RELATIONS;
++	tag.segno = rlocator.relNumber / INTEGRITY_SMALL_RELATIONS;
+ 
+ 	if (!RegisterSyncRequest(&tag, SYNC_REQUEST, false /* retryOnError */ ) &&
+ 		IntegrityMapSyncSmall(rlocator, forknum, path) < 0)
+@@ -782,7 +675,7 @@ integritysyncfiletag(const FileTag *ftag, char *path)
+ {
+ 	RelFileLocator rlocator = ftag->rlocator;
+ 
+-	rlocator.relNumber = ftag->segno * SMALL_RELATIONS;
++	rlocator.relNumber = ftag->segno * INTEGRITY_SMALL_RELATIONS;
+ 	return IntegrityMapSyncSmall(rlocator, MAIN_FORKNUM, path);
+ }
+ 
+@@ -815,7 +708,7 @@ IntegrityMapDropDatabase(Oid db, Oid spc)
+ 		for (int i = 0; i < SET_CHUNKS; i++)
+ 		{
+ 			if (Sets[s].tags[i].rlocator.dbOid == db && Sets[s].tags[i].rlocator.spcOid == spc)
+-				memset(&Sets[s].tags[i], 0, sizeof(ChunkTag));
++				memset(&Sets[s].tags[i], 0, sizeof(IntegrityChunkTag));
+ 		}
+ 		LWLockRelease(&Sets[s].lock);
+ 	}
+diff --git a/src/bin/pg_checksums/meson.build b/src/bin/pg_checksums/meson.build
+index 7b2401c..ed08d15 100644
+--- a/src/bin/pg_checksums/meson.build
++++ b/src/bin/pg_checksums/meson.build
+@@ -26,6 +26,7 @@ tests += {
+     'tests': [
+       't/001_basic.pl',
+       't/002_actions.pl',
++      't/003_map.pl',
+     ],
+   },
+ }
+diff --git a/src/bin/pg_checksums/pg_checksums.c b/src/bin/pg_checksums/pg_checksums.c
+index cfacd13..d773b2d 100644
+--- a/src/bin/pg_checksums/pg_checksums.c
++++ b/src/bin/pg_checksums/pg_checksums.c
+@@ -20,7 +20,11 @@
+ #include <time.h>
+ #include <unistd.h>
+ 
++#include "access/crashmargin.h"
++#include "access/xlog_internal.h"
++#include "catalog/pg_tablespace_d.h"
+ #include "common/controldata_utils.h"
++#include "common/file_perm.h"
+ #include "common/file_utils.h"
+ #include "common/logging.h"
+ #include "common/relpath.h"
+@@ -31,6 +35,7 @@
+ #include "storage/bufpage.h"
+ #include "storage/checksum.h"
+ #include "storage/checksum_impl.h"
++#include "storage/integrity_layout.h"
+ 
+ 
+ static int64 files_scanned = 0;
+@@ -40,6 +45,7 @@ static int64 blocks_written = 0;
+ static int64 badblocks = 0;
+ static ControlFileData *ControlFile;
+ 
++static char *DataDir = NULL;
+ static char *only_filenode = NULL;
+ static bool do_sync = true;
+ static bool verbose = false;
+@@ -51,10 +57,22 @@ typedef enum
+ 	PG_MODE_CHECK,
+ 	PG_MODE_DISABLE,
+ 	PG_MODE_ENABLE,
++	PG_MODE_MAP,
+ } PgChecksumMode;
+ 
+ static PgChecksumMode mode = PG_MODE_CHECK;
+ 
++/*
++ * For --map.  A page that does not fit its entry is damaged, unless the next
++ * start begins with recovery: that may still change both.
++ */
++static ControlFileExtra ControlExtra;	/* has the id of the map */
++static bool new_map_id = false; /* so none of the old entries counts */
++static XLogRecPtr recovery_start = InvalidXLogRecPtr;	/* if there will be one */
++static int64 entries_written = 0;
++static int64 blocks_left = 0;	/* to recovery */
++static bool skip_tablespaces = false;	/* the server will link them anew */
++
+ static const char *progname;
+ 
+ /*
+@@ -76,6 +94,7 @@ usage(void)
+ 	printf(_("  -d, --disable            disable data checksums\n"));
+ 	printf(_("  -e, --enable             enable data checksums\n"));
+ 	printf(_("  -f, --filenode=FILENODE  check only relation with specified filenode\n"));
++	printf(_("      --map                fill the integrity map from the pages on disk\n"));
+ 	printf(_("  -N, --no-sync            do not wait for changes to be written safely to disk\n"));
+ 	printf(_("  -P, --progress           show progress information\n"));
+ 	printf(_("      --sync-method=METHOD set method for syncing files to disk\n"));
+@@ -289,6 +308,450 @@ scan_file(const char *fn, int segmentno)
+ 	close(f);
+ }
+ 
++/* Name of a segment of a relation, the way the server makes it */
++static void
++segment_path(char *path, RelFileLocator rlocator, ForkNumber forknum, int segmentno)
++{
++	char		suffix[16] = "";
++
++	if (segmentno > 0)
++		snprintf(suffix, sizeof(suffix), ".%d", segmentno);
++	snprintf(path, MAXPGPATH, "%s/%s%s", DataDir,
++			 relpathperm(rlocator, forknum).str, suffix);
++}
++
++/*
++ * Does the server look up the pages of this file in the integrity map?  If so,
++ * tell which relation and fork they belong to.
++ */
++static bool
++map_covers(const char *fn, const char *forkname, int segmentno,
++		   RelFileLocator *rlocator, ForkNumber *forknum)
++{
++	/* The last relation with several segments, and how many of them are full */
++	static RelFileLocator last_rlocator;
++	static ForkNumber last_forknum = InvalidForkNumber;
++	static int	full_segments;
++
++	const char *relative = fn + strlen(DataDir) + 1;
++	char		path[MAXPGPATH];
++	struct stat st;
++
++	if (sscanf(relative, "global/%u", &rlocator->relNumber) == 1)
++	{
++		rlocator->spcOid = GLOBALTABLESPACE_OID;
++		rlocator->dbOid = InvalidOid;
++	}
++	else if (sscanf(relative, "base/%u/%u", &rlocator->dbOid, &rlocator->relNumber) == 2)
++		rlocator->spcOid = DEFAULTTABLESPACE_OID;
++	else if (sscanf(relative, PG_TBLSPC_DIR_SLASH "%u/" TABLESPACE_VERSION_DIRECTORY "/%u/%u",
++					&rlocator->spcOid, &rlocator->dbOid, &rlocator->relNumber) != 3)
++		return false;
++
++	*forknum = forkname ? forkname_to_number(forkname) : MAIN_FORKNUM;
++	if (*forknum == InvalidForkNumber || *forknum == FSM_FORKNUM)
++		return false;
++
++	/* Temporary relations, and files of somebody else, have other names. */
++	segment_path(path, *rlocator, *forknum, segmentno);
++	if (strcmp(path, fn) != 0)
++		return false;
++
++	/*
++	 * Of an unlogged relation only the init fork is in the map.  After a crash
++	 * the server copies it over the rest.
++	 */
++	if (*forknum != INIT_FORKNUM)
++	{
++		segment_path(path, *rlocator, INIT_FORKNUM, 0);
++		if (access(path, F_OK) == 0)
++			return false;
++	}
++
++	/* For the server a relation ends at the first segment that is not full. */
++	if (segmentno > 0)
++	{
++		if (!RelFileLocatorEquals(*rlocator, last_rlocator) || *forknum != last_forknum)
++		{
++			last_rlocator = *rlocator;
++			last_forknum = *forknum;
++			full_segments = 0;
++		}
++		while (full_segments < segmentno)
++		{
++			segment_path(path, *rlocator, *forknum, full_segments);
++			if (stat(path, &st) != 0 || st.st_size != (pgoff_t) RELSEG_SIZE * BLCKSZ)
++				return false;
++			full_segments++;
++		}
++	}
++	return true;
++}
++
++/* Name of the map file for a segment, or of the one that small relations share */
++static void
++map_path(char *path, RelFileLocator rlocator, ForkNumber forknum, int segmentno,
++		 bool small)
++{
++	char		relative[MAXPGPATH];
++
++	if (small)
++		integrity_small_path(relative, rlocator);
++	else
++		integrity_path(relative, rlocator, forknum, segmentno);
++	snprintf(path, MAXPGPATH, "%s/%s", DataDir, relative);
++}
++
++/*
++ * Create that file and return it open.  The server removes the map files of a
++ * relation up to the first one that is missing.  So create the missing ones
++ * before it too, beginning with the lowest.
++ */
++static int
++map_create(RelFileLocator rlocator, ForkNumber forknum, int segmentno, bool small)
++{
++	char		path[MAXPGPATH];
++	int			next = segmentno;
++
++	while (next > 0)
++	{
++		map_path(path, rlocator, forknum, next - 1, small);
++		if (access(path, F_OK) == 0)
++			break;
++		next--;
++	}
++
++	map_path(path, rlocator, forknum, next, small);
++	get_parent_directory(path);
++	if (pg_mkdir_p(path, pg_dir_create_mode) != 0)
++		pg_fatal("could not create directory \"%s\": %m", path);
++
++	for (;; next++)
++	{
++		int			fd;
++
++		map_path(path, rlocator, forknum, next, small);
++		fd = open(path, O_RDWR | O_CREAT | PG_BINARY, pg_file_create_mode);
++		if (fd < 0)
++			pg_fatal("could not create file \"%s\": %m", path);
++		if (next == segmentno)
++			return fd;
++		close(fd);
++	}
++}
++
++/*
++ * Compare the pages of a file with their entries in the integrity map, and make
++ * the entries that it does not have yet.
++ */
++static void
++map_file(const char *fn, RelFileLocator rlocator, ForkNumber forknum, int segmentno)
++{
++	static PGIOAlignedBlock buf[INTEGRITY_CHUNK_ENTRIES];
++	char	   *pages = (char *) buf;
++	int			maps[2] = {-1, -1}; /* own file, file of small relations */
++	BlockNumber blockno = 0;
++	struct stat st;
++	int			rest;
++	int			f;
++
++	f = open(fn, PG_BINARY | O_RDONLY, 0);
++	if (f < 0)
++		pg_fatal("could not open file \"%s\": %m", fn);
++	if (fstat(f, &st) < 0)
++		pg_fatal("could not stat file \"%s\": %m", fn);
++
++	files_scanned++;
++
++	/*
++	 * An extension that was cut short can leave a part of a block at the end.
++	 * The server does not count it, see mdnblocks(), and writes over it when the
++	 * relation grows.
++	 */
++	rest = st.st_size % BLCKSZ;
++	if (rest != 0)
++	{
++		pg_log_warning("file \"%s\" ends with %d bytes that are not a whole block",
++					   fn, rest);
++		pg_log_warning_detail("The server ignores them, and so does the integrity map.");
++		current_size += rest;
++	}
++
++	while (blockno < RELSEG_SIZE)
++	{
++		BlockNumber first = (BlockNumber) segmentno * RELSEG_SIZE + blockno;
++		IntegrityRun run = integrity_run(rlocator, forknum, first, RELSEG_SIZE - blockno);
++		uint64		entries[INTEGRITY_CHUNK_ENTRIES] = {0};
++		pgoff_t		offset = run.offset + run.first * sizeof(uint64);
++		int		   *map = &maps[run.small];
++		char		path[MAXPGPATH];
++		size_t		size = 0;
++		int			nblocks;
++		int			nwritten = 0;
++
++		/* Read all pages of the run at once.  The file may end before. */
++		while (size < (size_t) run.nblocks * BLCKSZ)
++		{
++			ssize_t		r = read(f, pages + size, (size_t) run.nblocks * BLCKSZ - size);
++
++			if (r < 0)
++				pg_fatal("could not read block %u in file \"%s\": %m",
++						 blockno + (BlockNumber) (size / BLCKSZ), fn);
++			if (r == 0)
++				break;
++			size += r;
++		}
++		nblocks = size / BLCKSZ;
++		if (nblocks == 0)
++			break;
++
++		/* Read the entries.  Those that are not in the file are zero. */
++		map_path(path, rlocator, forknum, segmentno, run.small);
++		if (*map < 0)
++		{
++			*map = open(path, PG_BINARY | O_RDWR, 0);
++			if (*map < 0 && errno != ENOENT)
++				pg_fatal("could not open file \"%s\": %m", path);
++		}
++		if (*map >= 0 && !new_map_id &&
++			pg_pread(*map, entries, nblocks * sizeof(uint64), offset) < 0)
++			pg_fatal("could not read file \"%s\": %m", path);
++
++		for (int i = 0; i < nblocks; i++)
++		{
++			char	   *page = pages + (size_t) i * BLCKSZ;
++			uint32		fingerprint = PageGetFingerprint(page);
++			uint32		known = entries[i] >> 32;
++
++			/* An entry with another id says nothing about this page. */
++			if (known != 0 &&
++				entries[i] != integrity_entry(ControlExtra.map_id, known, rlocator,
++											  forknum, first + i))
++				known = 0;
++
++			/* New pages have no checksum yet */
++			if (!PageIsNew(page))
++			{
++				uint16		csum = pg_checksum_page(page, first + i);
++
++				if (csum != ((PageHeader) page)->pd_checksum)
++				{
++					/* A page can be torn if it was written during a backup. */
++					if (XLogRecPtrIsValid(recovery_start) &&
++						PageGetLSN(page) >= recovery_start)
++						blocks_left++;
++					else
++					{
++						pg_log_error("checksum verification failed in file \"%s\", block %u: calculated checksum %X but block contains %X",
++									 fn, blockno + i, csum, ((PageHeader) page)->pd_checksum);
++						badblocks++;
++					}
++					continue;
++				}
++			}
++
++			if (known == fingerprint)
++				continue;
++			if (known == 0)
++			{
++				entries[i] = integrity_entry(ControlExtra.map_id, fingerprint, rlocator,
++											 forknum, first + i);
++				nwritten++;
++			}
++			else if (XLogRecPtrIsValid(recovery_start))
++				blocks_left++;
++			else
++			{
++				pg_log_error("block %u in file \"%s\" is not the version that was last written",
++							 blockno + i, fn);
++				badblocks++;
++			}
++		}
++
++		if (nwritten > 0)
++		{
++			size_t		len = nblocks * sizeof(uint64);
++
++			if (*map < 0)
++				*map = map_create(rlocator, forknum, run.small ? 0 : segmentno, run.small);
++			errno = 0;
++			if (pg_pwrite(*map, entries, len, offset) != len)
++			{
++				/* if write didn't set errno, assume problem is no disk space */
++				if (errno == 0)
++					errno = ENOSPC;
++				pg_fatal("could not write file \"%s\": %m", path);
++			}
++			entries_written += nwritten;
++		}
++
++		blocks_scanned += nblocks;
++		current_size += (int64) nblocks * BLCKSZ;
++		if (showprogress)
++			progress_report(false);
++
++		blockno += nblocks;
++	}
++
++	if (verbose)
++		pg_log_info("integrity map filled for file \"%s\"", fn);
++
++	close(f);
++	for (int i = 0; i < lengthof(maps); i++)
++	{
++		if (maps[i] >= 0)
++			close(maps[i]);
++	}
++}
++
++/*
++ * Is this a base backup that was not started yet?  If so, find out where its
++ * recovery begins.
++ */
++static bool
++read_backup_label(void)
++{
++	char		path[MAXPGPATH];
++	FILE	   *file;
++	uint32		hi,
++				lo;
++
++	snprintf(path, sizeof(path), "%s/%s", DataDir, "backup_label");
++	file = fopen(path, "r");
++	if (file == NULL)
++	{
++		if (errno != ENOENT)
++			pg_fatal("could not open file \"%s\": %m", path);
++		return false;
++	}
++	if (fscanf(file, "START WAL LOCATION: %X/%08X", &hi, &lo) != 2)
++		pg_fatal("file \"%s\" does not say where recovery begins", path);
++	fclose(file);
++	recovery_start = ((uint64) hi) << 32 | lo;
++	return true;
++}
++
++/*
++ * Before the scan: refuse where the server would not use the map, and get the id
++ * for its entries.
++ */
++static void
++map_begin(bool is_backup)
++{
++	char		path[MAXPGPATH];
++	int			fd;
++	ssize_t		r;
++
++	if (ControlFile->data_checksum_version != PG_DATA_CHECKSUM_VERSION)
++	{
++		pg_log_error("data checksums are not enabled in cluster");
++		pg_log_error_hint("Run \"%s --enable\" first.", progname);
++		exit(1);
++	}
++
++	if (is_backup)
++	{
++		if (!ControlFile->checkPointCopy.fullPageWrites)
++		{
++			pg_log_error("full_page_writes was off when this base backup was made");
++			pg_log_error_detail("The server begins a new integrity map when it recovers such a backup.");
++			pg_log_error_hint("Start the server, shut it down after recovery, and then run \"%s --map\".",
++							  progname);
++			exit(1);
++		}
++
++		snprintf(path, sizeof(path), "%s/%s", DataDir, "tablespace_map");
++		if (access(path, F_OK) == 0)
++		{
++			/*
++			 * Links that are here already can lead into the tablespaces of the
++			 * server that was copied, and it goes on changing them.
++			 */
++			skip_tablespaces = true;
++			pg_log_warning("pages in tablespaces are left out");
++			pg_log_warning_detail("The server links the tablespaces to the directories listed in \"%s\" when it starts.",
++								  path);
++			pg_log_warning_hint("Run \"%s --map\" again after the server was started and shut down.",
++								progname);
++		}
++	}
++	else if (ControlFile->state == DB_SHUTDOWNED_IN_RECOVERY)
++		recovery_start = ControlFile->checkPointCopy.redo;
++
++	/* New files get the same permissions as those of the server. */
++	if (!GetDataDirectoryCreatePerm(DataDir))
++		pg_fatal("could not read permissions of directory \"%s\": %m", DataDir);
++	umask(pg_mode_mask);
++
++	/* The server reads this part in the same way when it starts. */
++	snprintf(path, sizeof(path), "%s/%s", DataDir, XLOG_CONTROL_FILE);
++	fd = open(path, PG_BINARY | O_RDONLY, 0);
++	if (fd < 0)
++		pg_fatal("could not open file \"%s\": %m", path);
++	r = pg_pread(fd, &ControlExtra, sizeof(ControlExtra), sizeof(ControlFileData));
++	if (r < 0)
++		pg_fatal("could not read file \"%s\": %m", path);
++	close(fd);
++	if (r != sizeof(ControlExtra) || ControlExtra.magic != CONTROL_EXTRA_MAGIC ||
++		ControlExtra.crc != ControlFileExtraCrc(&ControlExtra))
++		memset(&ControlExtra, 0, sizeof(ControlExtra));
++
++	/* No server kept a map here until now. */
++	while (ControlExtra.map_id == 0)
++	{
++		new_map_id = true;
++		if (!pg_strong_random(&ControlExtra.map_id, sizeof(ControlExtra.map_id)))
++			pg_fatal("could not generate an id for the integrity map");
++	}
++}
++
++/*
++ * After the scan: flush the map, and only then let the server know its id.  This
++ * run may have found every entry in place and still have to flush them, because
++ * the one that wrote them was stopped.
++ */
++static void
++map_end(void)
++{
++	char		path[MAXPGPATH];
++	int			fd;
++
++	if (do_sync)
++	{
++		pg_log_info("syncing integrity map");
++		snprintf(path, sizeof(path), "%s/%s", DataDir, INTEGRITY_DIR);
++		sync_dir_recurse(path, sync_method);
++		fsync_fname(DataDir, true);
++	}
++	if (!new_map_id)
++		return;
++
++	/*
++	 * update_controlfile() would erase this part.  Write it in place: the
++	 * server takes a new pg_control for a sign that the cluster was copied.
++	 */
++	pg_log_info("updating control file");
++	ControlExtra.magic = CONTROL_EXTRA_MAGIC;
++	ControlExtra.crc = ControlFileExtraCrc(&ControlExtra);
++	snprintf(path, sizeof(path), "%s/%s", DataDir, XLOG_CONTROL_FILE);
++	fd = open(path, PG_BINARY | O_WRONLY, 0);
++	if (fd < 0)
++		pg_fatal("could not open file \"%s\": %m", path);
++	errno = 0;
++	if (pg_pwrite(fd, &ControlExtra, sizeof(ControlExtra),
++				  sizeof(ControlFileData)) != sizeof(ControlExtra))
++	{
++		/* if write didn't set errno, assume problem is no disk space */
++		if (errno == 0)
++			errno = ENOSPC;
++		pg_fatal("could not write file \"%s\": %m", path);
++	}
++	if (do_sync && fsync(fd) != 0)
++		pg_fatal("could not fsync file \"%s\": %m", path);
++	if (close(fd) != 0)
++		pg_fatal("could not close file \"%s\": %m", path);
++}
++
+ /*
+  * Scan the given directory for items which can be checksummed and
+  * operate on each one of them.  If "sizeonly" is true, the size of
+@@ -342,6 +805,8 @@ scan_directory(const char *basedir, const char *subdir, bool sizeonly)
+ 			char	   *forkpath,
+ 					   *segmentpath;
+ 			int			segmentno = 0;
++			RelFileLocator rlocator;
++			ForkNumber	forknum;
+ 
+ 			if (skipfile(de->d_name))
+ 				continue;
+@@ -371,6 +836,10 @@ scan_directory(const char *basedir, const char *subdir, bool sizeonly)
+ 				/* filenode not to be included */
+ 				continue;
+ 
++			if (mode == PG_MODE_MAP &&
++				!map_covers(fn, forkpath, segmentno, &rlocator, &forknum))
++				continue;
++
+ 			dirsize += st.st_size;
+ 
+ 			/*
+@@ -378,7 +847,12 @@ scan_directory(const char *basedir, const char *subdir, bool sizeonly)
+ 			 * the items in the data folder.
+ 			 */
+ 			if (!sizeonly)
+-				scan_file(fn, segmentno);
++			{
++				if (mode == PG_MODE_MAP)
++					map_file(fn, rlocator, forknum, segmentno);
++				else
++					scan_file(fn, segmentno);
++			}
+ 		}
+ 		else if (S_ISDIR(st.st_mode) || S_ISLNK(st.st_mode))
+ 		{
+@@ -442,13 +916,14 @@ main(int argc, char *argv[])
+ 		{"progress", no_argument, NULL, 'P'},
+ 		{"verbose", no_argument, NULL, 'v'},
+ 		{"sync-method", required_argument, NULL, 1},
++		{"map", no_argument, NULL, 2},
+ 		{NULL, 0, NULL, 0}
+ 	};
+ 
+-	char	   *DataDir = NULL;
+ 	int			c;
+ 	int			option_index;
+ 	bool		crc_ok;
++	bool		is_backup = false;
+ 	uint32		major_version;
+ 	char	   *version_str;
+ 
+@@ -506,6 +981,9 @@ main(int argc, char *argv[])
+ 				if (!parse_sync_method(optarg, &sync_method))
+ 					exit(1);
+ 				break;
++			case 2:
++				mode = PG_MODE_MAP;
++				break;
+ 			default:
+ 				/* getopt_long already emitted a complaint */
+ 				pg_log_error_hint("Try \"%s --help\" for more information.", progname);
+@@ -546,6 +1024,17 @@ main(int argc, char *argv[])
+ 		exit(1);
+ 	}
+ 
++	/* Unlike the other modes, --map creates files. */
++#ifndef WIN32
++	if (mode == PG_MODE_MAP && geteuid() == 0)
++	{
++		pg_log_error("option --map cannot be used by \"root\"");
++		pg_log_error_hint("You must run %s as the PostgreSQL superuser.",
++						  progname);
++		exit(1);
++	}
++#endif
++
+ 	/*
+ 	 * Retrieve the contents of this cluster's PG_VERSION.  We require
+ 	 * compatibility with the same major version as the one this tool is
+@@ -580,9 +1069,15 @@ main(int argc, char *argv[])
+ 	 * Check if cluster is running.  A clean shutdown is required to avoid
+ 	 * random checksum failures caused by torn pages.  Note that this doesn't
+ 	 * guard against someone starting the cluster concurrently.
++	 *
++	 * A base backup looks as if it was running, but there --map can tell which
++	 * pages may be torn.
+ 	 */
++	if (mode == PG_MODE_MAP)
++		is_backup = read_backup_label();
+ 	if (ControlFile->state != DB_SHUTDOWNED &&
+-		ControlFile->state != DB_SHUTDOWNED_IN_RECOVERY)
++		ControlFile->state != DB_SHUTDOWNED_IN_RECOVERY &&
++		!is_backup)
+ 		pg_fatal("cluster must be shut down");
+ 
+ 	if (ControlFile->data_checksum_version != PG_DATA_CHECKSUM_VERSION &&
+@@ -597,8 +1092,11 @@ main(int argc, char *argv[])
+ 		mode == PG_MODE_ENABLE)
+ 		pg_fatal("data checksums are already enabled in cluster");
+ 
+-	/* Operate on all files if checking or enabling checksums */
+-	if (mode == PG_MODE_CHECK || mode == PG_MODE_ENABLE)
++	if (mode == PG_MODE_MAP)
++		map_begin(is_backup);
++
++	/* Operate on all files unless disabling checksums */
++	if (mode != PG_MODE_DISABLE)
+ 	{
+ 		/*
+ 		 * If progress status information is requested, we need to scan the
+@@ -609,12 +1107,14 @@ main(int argc, char *argv[])
+ 		{
+ 			total_size = scan_directory(DataDir, "global", true);
+ 			total_size += scan_directory(DataDir, "base", true);
+-			total_size += scan_directory(DataDir, PG_TBLSPC_DIR, true);
++			if (!skip_tablespaces)
++				total_size += scan_directory(DataDir, PG_TBLSPC_DIR, true);
+ 		}
+ 
+ 		(void) scan_directory(DataDir, "global", false);
+ 		(void) scan_directory(DataDir, "base", false);
+-		(void) scan_directory(DataDir, PG_TBLSPC_DIR, false);
++		if (!skip_tablespaces)
++			(void) scan_directory(DataDir, PG_TBLSPC_DIR, false);
+ 
+ 		if (showprogress)
+ 			progress_report(true);
+@@ -635,6 +1135,18 @@ main(int argc, char *argv[])
+ 			printf(_("Files written:  %" PRId64 "\n"), files_written);
+ 			printf(_("Blocks written: %" PRId64 "\n"), blocks_written);
+ 		}
++		else
++		{
++			printf(_("Entries written: %" PRId64 "\n"), entries_written);
++			printf(_("Bad blocks:      %" PRId64 "\n"), badblocks);
++			if (blocks_left > 0)
++				printf(_("Blocks left to recovery: %" PRId64 "\n"), blocks_left);
++
++			map_end();
++			if (badblocks > 0)
++				exit(1);
++			printf(_("Integrity map filled\n"));
++		}
+ 	}
+ 
+ 	/*
+diff --git a/src/bin/pg_checksums/t/003_map.pl b/src/bin/pg_checksums/t/003_map.pl
+new file mode 100644
+index 0000000..dd46f42
+--- /dev/null
++++ b/src/bin/pg_checksums/t/003_map.pl
+@@ -0,0 +1,274 @@
++
++# Copyright (c) 2026, PostgreSQL Global Development Group
++
++# Test pg_checksums --map, which fills the integrity map from the pages on disk.
++
++use strict;
++use warnings FATAL => 'all';
++use File::Find;
++use File::Path qw(rmtree);
++use PostgreSQL::Test::Cluster;
++use PostgreSQL::Test::RecursiveCopy;
++use PostgreSQL::Test::Utils;
++use Test::More;
++
++my $node = PostgreSQL::Test::Cluster->new('main');
++$node->init(allows_streaming => 1);
++my $pgdata = $node->data_dir;
++my $block_size;
++
++# Read the first page of a file.
++sub read_page
++{
++	my ($file) = @_;
++
++	open my $fh, '<:raw', $file or die "could not open $file: $!";
++	read($fh, my $page, $block_size) == $block_size
++	  or die "could not read $file: $!";
++	close $fh;
++	return $page;
++}
++
++# Overwrite the first page of a file, and return the page that was there.
++sub swap_page
++{
++	my ($file, $page) = @_;
++	my $current = read_page($file);
++
++	open my $fh, '+<:raw', $file or die "could not open $file: $!";
++	print $fh $page;
++	close $fh or die "could not write $file: $!";
++	return $current;
++}
++
++# Create a table, and return the name of its file and the first page.
++sub create_table
++{
++	my ($table, $options) = @_;
++
++	$node->safe_psql(
++		'postgres', qq{
++		CREATE TABLE $table (id int, balance int) $options;
++		INSERT INTO $table SELECT i, 1 FROM generate_series(1, 10000) i;
++		CHECKPOINT;});
++	my $file =
++	  $node->safe_psql('postgres', "SELECT pg_relation_filepath('$table')");
++	return ($file, read_page("$pgdata/$file"));
++}
++
++# Change the first page of a table on disk.
++sub change_table
++{
++	my ($table) = @_;
++
++	$node->safe_psql('postgres',
++		"UPDATE $table SET balance = 2 WHERE id = 1; CHECKPOINT;");
++	return;
++}
++
++# Run pg_checksums --map, and check its exit code and what it says.
++sub check_map
++{
++	my ($data_dir, $exit_code, $stdout, $stderr, $test_name) = @_;
++	local $Test::Builder::Level = $Test::Builder::Level + 1;
++
++	command_checks_all([ 'pg_checksums', '--map', '--pgdata' => $data_dir ],
++		$exit_code, $stdout, $stderr, $test_name);
++	return;
++}
++
++# Everything that --map may write
++sub map_contents
++{
++	my @files = ("$pgdata/global/pg_control");
++
++	find(sub { push @files, $File::Find::name if -f },
++		"$pgdata/pg_integrity");
++	return join '', map { ($_, slurp_file($_)) } sort @files;
++}
++
++# There is no second PostgreSQL here that could write the data.  So let this one
++# do it without its integrity map, which also takes the id of the map out of
++# pg_control, and delete the map files that initdb has left.
++$node->append_conf(
++	'postgresql.conf', q{
++autovacuum = off
++wal_keep_size = '128MB'
++integrity_map = off
++});
++$node->start;
++$block_size = $node->safe_psql('postgres', 'SHOW block_size');
++my ($accounts, $old_accounts) = create_table('accounts', '');
++change_table('accounts');
++$node->stop;
++rmtree("$pgdata/pg_integrity");
++$node->append_conf('postgresql.conf', 'integrity_map = on');
++
++check_map(
++	$pgdata, 0,
++	[
++		qr/Entries written: [1-9]/,
++		qr/Bad blocks: +0\n/,
++		qr/Integrity map filled\n\z/
++	],
++	[qr/updating control file/],
++	'fills the map of a cluster that has none');
++
++my $contents = map_contents();
++check_map(
++	$pgdata, 0,
++	[ qr/Entries written: 0\n/, qr/Integrity map filled\n\z/ ],
++	[qr/syncing integrity map/],
++	'second run has nothing to add');
++ok(map_contents() eq $contents, 'second run changes nothing');
++
++# Put the page from before the change back, as if the disk had lost a write.
++my $current = swap_page("$pgdata/$accounts", $old_accounts);
++command_ok([ 'pg_checksums', '--check', '--pgdata' => $pgdata ],
++	'checksums do not show an old page');
++
++# The entry must stay as it is, or the next run would find nothing.
++foreach my $run ('first', 'second')
++{
++	check_map(
++		$pgdata,
++		1,
++		[ qr/Entries written: 0\n/, qr/Bad blocks: +1\n\z/ ],
++		[
++			qr/block 0 in file ".*\Q$accounts\E" is not the version that was last written/
++		],
++		"old page is an error, $run run");
++}
++
++$node->start;
++is($node->psql('postgres', 'SELECT sum(balance) FROM accounts'),
++	3, 'server does not read an old page');
++ok( $node->log_contains(
++		'page verification failed, block 0 is not the version that was last written'
++	),
++	'server reports an old page');
++$node->stop;
++
++swap_page("$pgdata/$accounts", $current);
++$node->start;
++is($node->safe_psql('postgres', 'SELECT sum(balance) FROM accounts'),
++	10001, 'server reads the page that was last written');
++check_map(
++	$pgdata, 1, [qr/^$/],
++	[qr/cluster must be shut down/],
++	'refused while the server runs');
++
++# Make a base backup by hand, so that a page can change while it runs.
++my $space = PostgreSQL::Test::Utils::tempdir;
++mkdir "$space/source" or die "could not create $space/source: $!";
++$node->safe_psql('postgres',
++	"CREATE TABLESPACE space LOCATION '$space/source'");
++my $space_oid = $node->safe_psql('postgres',
++	"SELECT oid FROM pg_tablespace WHERE spcname = 'space'");
++my ($in_space, $old_in_space) = create_table('in_space', 'TABLESPACE space');
++change_table('in_space');
++my ($busy, $old_busy) = create_table('busy', '');
++
++my $session = $node->background_psql('postgres');
++$session->query_safe('SET client_min_messages TO WARNING');
++$session->query_safe("SELECT pg_backup_start('by hand', fast => true)");
++change_table('busy');
++my $backup = $node->backup_dir . '/by_hand';
++PostgreSQL::Test::RecursiveCopy::copypath(
++	$pgdata, $backup,
++	filterfn => sub {
++		return $_[0] !~
++		  m{^(postmaster\.\w+$|pg_wal$|pg_integrity/|pg_tblspc/)};
++	});
++PostgreSQL::Test::RecursiveCopy::copypath("$pgdata/pg_tblspc/$space_oid",
++	"$backup/pg_tblspc/$space_oid");
++append_to_file("$backup/backup_label",
++	$session->query_safe('SELECT labelfile FROM pg_backup_stop()'));
++$session->quit;
++$node->stop;
++PostgreSQL::Test::RecursiveCopy::copypath("$pgdata/pg_wal",
++	"$backup/pg_wal");
++
++# This writes a tablespace_map.  Links into the tablespaces of the source, which
++# cp and tar leave in a copy, must not be followed.
++my $copy = PostgreSQL::Test::Cluster->new('copy');
++$copy->init_from_backup($node, 'by_hand',
++	tablespace_map => { $space_oid => "$space/copy" });
++my $copy_data = $copy->data_dir;
++dir_symlink("$space/source", "$copy_data/pg_tblspc/$space_oid");
++
++# Tear the page that changed: its second half was read before the change.
++my $torn = read_page("$copy_data/$busy");
++substr($torn, $block_size / 2) = substr($old_busy, $block_size / 2);
++swap_page("$copy_data/$busy", $torn);
++
++check_map(
++	$copy_data,
++	0,
++	[
++		qr/Entries written: [1-9]/,
++		qr/Bad blocks: +0\n/,
++		qr/Blocks left to recovery: 1\n/,
++		qr/Integrity map filled\n\z/
++	],
++	[qr/pages in tablespaces are left out/],
++	'base backup: torn page is left to recovery, tablespaces are left out');
++
++# The server must use this map after recovery.
++$current = swap_page("$copy_data/$accounts", $old_accounts);
++$copy->start;
++is($copy->safe_psql('postgres', "SELECT sum(balance) FROM $_"),
++	10001, "base backup: table $_ is complete")
++  foreach ('busy', 'in_space');
++is($copy->psql('postgres', 'SELECT sum(balance) FROM accounts'),
++	3, 'base backup: server does not read an old page');
++$copy->stop;
++swap_page("$copy_data/$accounts", $current);
++
++check_map(
++	$copy_data, 0,
++	[ qr/Entries written: [1-9]/, qr/Bad blocks: +0\n/ ],
++	[qr/^((?!left out).)*$/s],
++	'base backup: run after a clean stop includes the tablespaces');
++swap_page("$copy_data/$in_space", $old_in_space);
++check_map(
++	$copy_data,
++	1,
++	[qr/Bad blocks: +1\n\z/],
++	[
++		qr/block 0 in file ".*\Q$in_space\E" is not the version that was last written/
++	],
++	'base backup: old page in a tablespace is found');
++
++command_ok([ 'pg_checksums', '--disable', '--no-sync', '--pgdata' => $pgdata ],
++	'checksums disabled');
++check_map(
++	$pgdata, 1, [qr/^$/],
++	[ qr/data checksums are not enabled in cluster/, qr/--enable" first/ ],
++	'refused without checksums');
++command_ok([ 'pg_checksums', '--enable', '--no-sync', '--pgdata' => $pgdata ],
++	'checksums enabled');
++
++# What an extension leaves behind when it is cut short
++append_to_file("$pgdata/$accounts", 'x' x 100);
++check_map(
++	$pgdata,
++	0,
++	[ qr/Entries written: [1-9]/, qr/Integrity map filled\n\z/ ],
++	[
++		qr/warning: file ".*\Q$accounts\E" ends with 100 bytes that are not a whole block/
++	],
++	'part of a block at the end of a file is a warning');
++$node->start;
++$node->safe_psql('postgres',
++	'INSERT INTO accounts SELECT i, 1 FROM generate_series(1, 10000) i');
++is($node->safe_psql('postgres', 'SELECT sum(balance) FROM accounts'),
++	20001, 'table grows over the part of a block');
++$node->stop;
++check_map(
++	$pgdata, 0,
++	[qr/Bad blocks: +0\n/],
++	[qr/^((?!whole block).)*$/s],
++	'all entries fit after the table has grown');
++
++done_testing();
+diff --git a/src/include/access/crashmargin.h b/src/include/access/crashmargin.h
+index 6e342f6..b0fe10d 100644
+--- a/src/include/access/crashmargin.h
++++ b/src/include/access/crashmargin.h
+@@ -63,6 +63,18 @@ typedef struct ControlFileExtra
+ StaticAssertDecl(sizeof(ControlFileData) + sizeof(ControlFileExtra) <= PG_CONTROL_MAX_SAFE_SIZE,
+ 				 "pg_control is too large for atomic disk writes");
+ 
++static inline pg_crc32c
++ControlFileExtraCrc(const ControlFileExtra *extra)
++{
++	pg_crc32c	crc;
++
++	INIT_CRC32C(crc);
++	COMP_CRC32C(crc, (const char *) extra + offsetof(ControlFileExtra, map_id),
++				sizeof(ControlFileExtra) - offsetof(ControlFileExtra, map_id));
++	FIN_CRC32C(crc);
++	return crc;
++}
++
+ extern PGDLLIMPORT int crash_recovery_margin;
+ 
+ /*
+diff --git a/src/include/storage/integrity.h b/src/include/storage/integrity.h
+index 1127dea..8d91722 100644
+--- a/src/include/storage/integrity.h
++++ b/src/include/storage/integrity.h
+@@ -12,39 +12,12 @@
+ #ifndef INTEGRITY_H
+ #define INTEGRITY_H
+ 
+-#include "common/hashfn.h"
+-#include "common/relpath.h"
+-#include "storage/block.h"
+-#include "storage/bufpage.h"
+ #include "storage/fd.h"
+-#include "storage/relfilelocator.h"
++#include "storage/integrity_layout.h"
+ #include "storage/sync.h"
+ 
+-/* Directory of the map, relative to the data directory */
+-#define INTEGRITY_DIR	"pg_integrity"
+-
+ extern PGDLLIMPORT bool integrity_map;
+ 
+-/*
+- * Fingerprint of a page version, or 0 for a page that was never initialized.
+- *
+- * The checksum in the page header vouches for the content, and the LSN and
+- * the checksum together tell this version from every other one, so there is
+- * no need to read the rest of the page.
+- */
+-static inline uint32
+-PageGetFingerprint(const PageData *page)
+-{
+-	uint32		fingerprint;
+-
+-	if (PageIsNew(page))
+-		return 0;
+-
+-	fingerprint = (uint32) (murmurhash64(PageGetLSN(page) ^
+-										 ((uint64) ((const PageHeaderData *) page)->pd_checksum << 48)) >> 32);
+-	return fingerprint != 0 ? fingerprint : 1;
+-}
+-
+ extern void IntegrityMapStartup(uint64 *map_id, bool trusted);
+ extern uint64 IntegrityMapRenew(void);
+ 
+diff --git a/src/include/storage/integrity_layout.h b/src/include/storage/integrity_layout.h
+new file mode 100644
+index 0000000..a0f75cc
+--- /dev/null
++++ b/src/include/storage/integrity_layout.h
+@@ -0,0 +1,162 @@
++/*-------------------------------------------------------------------------
++ *
++ * integrity_layout.h
++ *	  What the files of the integrity map look like.
++ *
++ * The server keeps the map up to date and "pg_checksums --map" fills it, so
++ * both use this.  How the map works is described in integrity.c.  Whoever
++ * changes the layout has to change CONTROL_EXTRA_MAGIC too.
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * src/include/storage/integrity_layout.h
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef INTEGRITY_LAYOUT_H
++#define INTEGRITY_LAYOUT_H
++
++#include "common/hashfn.h"
++#include "common/relpath.h"
++#include "storage/block.h"
++#include "storage/bufpage.h"
++#include "storage/relfilelocator.h"
++
++/* Directory of the map, relative to the data directory */
++#define INTEGRITY_DIR	"pg_integrity"
++
++/* The part of a map file that is read at once.  Covers 4 MB of data. */
++#define INTEGRITY_CHUNK_ENTRIES		512
++#define INTEGRITY_CHUNK_SIZE		(INTEGRITY_CHUNK_ENTRIES * sizeof(uint64))
++
++/*
++ * Files that small relations share: entries for one relation, and relations in
++ * one file.  A chunk holds whole relations.
++ */
++#define INTEGRITY_SMALL_ENTRIES		128
++#define INTEGRITY_SMALL_RELATIONS	1024
++
++/* The blocks of each fork that are kept there.  None of the free space map. */
++static const struct
++{
++	uint16		start;			/* place within the entries of the relation */
++	uint16		nblocks;
++}			integrity_small_part[INIT_FORKNUM + 1] = {
++	[MAIN_FORKNUM] = {0, 64},
++	[VISIBILITYMAP_FORKNUM] = {64, 32},
++	[INIT_FORKNUM] = {96, 32},
++};
++
++/*
++ * Name of a chunk.  The relfilenumber is invalid for a file of small relations.
++ * All zeroes is no chunk.
++ */
++typedef struct IntegrityChunkTag
++{
++	RelFileLocator rlocator;
++	uint32		chunk;
++} IntegrityChunkTag;
++
++/* The entries of consecutive blocks, as far as they are in one chunk */
++typedef struct IntegrityRun
++{
++	IntegrityChunkTag tag;
++	bool		small;			/* in a file of small relations */
++	int			first;			/* place within the chunk */
++	int			nblocks;
++	pgoff_t		offset;			/* of the chunk in its file */
++} IntegrityRun;
++
++/*
++ * Fingerprint of a page version, or 0 for a page that was never initialized.
++ *
++ * The checksum in the page header vouches for the content, and the LSN and
++ * the checksum together tell this version from every other one, so there is
++ * no need to read the rest of the page.
++ */
++static inline uint32
++PageGetFingerprint(const PageData *page)
++{
++	uint32		fingerprint;
++
++	if (PageIsNew(page))
++		return 0;
++
++	fingerprint = (uint32) (murmurhash64(PageGetLSN(page) ^
++										 ((uint64) ((const PageHeaderData *) page)->pd_checksum << 48)) >> 32);
++	return fingerprint != 0 ? fingerprint : 1;
++}
++
++/* The entry of a block */
++static inline uint64
++integrity_entry(uint64 map_id, uint32 fingerprint, RelFileLocator rlocator,
++				ForkNumber forknum, BlockNumber blocknum)
++{
++	uint64		h;
++
++	/* The database is left out, so that the map can be copied along with it. */
++	h = hash_combine64(map_id, ((uint64) forknum << 32) | rlocator.relNumber);
++	h = hash_combine64(h, ((uint64) fingerprint << 32) | blocknum);
++	return ((uint64) fingerprint << 32) | (uint32) murmurhash64(h);
++}
++
++/* Name of the file with the entries of a segment, relative to the data directory */
++static inline void
++integrity_path(char *path, RelFileLocator rlocator, ForkNumber forknum, BlockNumber segno)
++{
++	int			len;
++
++	len = snprintf(path, MAXPGPATH, INTEGRITY_DIR "/%u/%u/%u",
++				   rlocator.spcOid, rlocator.dbOid, rlocator.relNumber);
++	if (forknum != MAIN_FORKNUM)
++		len += snprintf(path + len, MAXPGPATH - len, "_%s", forkNames[forknum]);
++	if (segno > 0)
++		snprintf(path + len, MAXPGPATH - len, ".%u", segno);
++}
++
++/* The same for the file with the first blocks of small relations */
++static inline void
++integrity_small_path(char *path, RelFileLocator rlocator)
++{
++	snprintf(path, MAXPGPATH, INTEGRITY_DIR "/%u/%u/small.%u",
++			 rlocator.spcOid, rlocator.dbOid, rlocator.relNumber / INTEGRITY_SMALL_RELATIONS);
++}
++
++/*
++ * Where the entries of these blocks are, up to the end of the chunk.
++ */
++static inline IntegrityRun
++integrity_run(RelFileLocator rlocator, ForkNumber forknum, BlockNumber blocknum,
++			  BlockNumber nblocks)
++{
++	const BlockNumber segment_chunks =
++		(RELSEG_SIZE + INTEGRITY_CHUNK_ENTRIES - 1) / INTEGRITY_CHUNK_ENTRIES;
++	const uint32 chunk_relations = INTEGRITY_CHUNK_ENTRIES / INTEGRITY_SMALL_ENTRIES;
++	IntegrityRun run;
++	uint32		chunk;
++
++	run.tag.rlocator = rlocator;
++	run.small = blocknum < integrity_small_part[forknum].nblocks;
++	if (run.small)
++	{
++		run.tag.rlocator.relNumber = InvalidRelFileNumber;
++		run.tag.chunk = rlocator.relNumber / chunk_relations;
++		run.first = rlocator.relNumber % chunk_relations * INTEGRITY_SMALL_ENTRIES +
++			integrity_small_part[forknum].start + blocknum;
++		run.nblocks = Min(nblocks, integrity_small_part[forknum].nblocks - blocknum);
++		chunk = run.tag.chunk % (INTEGRITY_SMALL_RELATIONS / chunk_relations);
++	}
++	else
++	{
++		BlockNumber place = blocknum % RELSEG_SIZE;
++
++		chunk = place / INTEGRITY_CHUNK_ENTRIES;
++		run.tag.chunk = ((uint32) forknum << 30) | (blocknum / RELSEG_SIZE * segment_chunks + chunk);
++		run.first = place % INTEGRITY_CHUNK_ENTRIES;
++		run.nblocks = Min(nblocks, INTEGRITY_CHUNK_ENTRIES - run.first);
++	}
++	run.offset = (pgoff_t) chunk * INTEGRITY_CHUNK_SIZE;
++	return run;
++}
++
++#endif							/* INTEGRITY_LAYOUT_H */
