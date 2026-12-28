@@ -71,7 +71,7 @@ The rival named first is expected to be the hardest one. "Open" means that nobod
 | # | Measurement | Rivals | Now |
 | --- | --- | --- | --- |
 | T1 | One server, TPC-C workload: new orders per minute and 99th percentile | PostgreSQL, Vitess, then the others | PostgreSQL: tie in 3 of 3 numbers. Vitess: ahead in 3 of 3 numbers. The others are open |
-| T2 | One server, single-row reads and writes: 99th percentile at 16, 256 and 10,000 connections | PostgreSQL, Vitess, then the others | PostgreSQL: tie in 12, both failed in 7 of 19 numbers. Vitess: ahead in 12, behind in 7 of 19 numbers. The others are open |
+| T2 | One server, single-row reads and writes: 99th percentile at 16, 256 and 10,000 connections | PostgreSQL, Vitess, then the others | With huge pages. PostgreSQL: tie in 15, ahead in 1, behind in 3 of 19 numbers. Vitess: ahead in 16, tie in 1, behind in 2 of 19 numbers. The others are open |
 | T3 | Three servers with every commit on two of them: the same numbers | Vitess, TiDB, YugabyteDB, CockroachDB | open |
 | T4 | 3, 9 and 27 servers: how much of the added power arrives | TiDB, Vitess, YugabyteDB, CockroachDB | open |
 
@@ -117,9 +117,10 @@ lost.
    fills the map for data that came from PostgreSQL, so old pages are protected from the first start.
 4. **Failover without loss** (R4, U1 to U3, D1, D2). It has to be faster than the elections of the distributed databases.
 5. **Transactions on one server** (T1, T2). Today [level with PostgreSQL](evidence/claims.md#transactions-on-one-server).
-   Next are thousands of direct connections: with 10,000 of them, without huge pages, PostgreSQL and we run out of 32 GB of
-   memory, because each one is a process. The same with huge pages is measured next. Then connections have to share
-   processes, without a pooler in front and without losing what a session holds.
+   Next are thousands of direct connections. Each one is a process in PostgreSQL and here, so 10,000 of them take
+   [29 GB of memory](evidence/claims.md#the-same-rows-with-huge-pages) with huge pages, and more than 32 GB without them.
+   Vitess takes 6.7 GB. So connections have to share processes, without a pooler in front and without losing what a session
+   holds.
 6. **Analytics** (A1 to A4). ClickHouse and DuckDB store columns and PostgreSQL stores rows, so this needs a second storage
    format next to the first, and a query engine that works on batches.
 7. **Many servers** (T3, T4). Tables spread over servers, with transactions across them.

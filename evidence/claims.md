@@ -354,6 +354,21 @@ of six ways, and asks `pg_checksums`, `pg_amcheck` and ten queries.
 | --- | --- | --- | --- | --- |
 | 43 | The programs of PostgreSQL do not find a lost write or an emptied page in a table | not asked here, see row 1 and 2 | `pg_checksums` names 0 of 20 pages, `pg_amcheck` finds nothing, and 20 of 20 queries give a wrong answer. In an index `pg_amcheck` finds both | [output](2026-12-28-guides.txt) |
 
+### A second server from a running one
+
+[`ingotsql-clone`](../docs/clone.md) makes a second server on the same machine, and the file system lets both share their
+blocks. In [clone.py](../bench/clone/clone.py) eight clients move money between three tables all the time and know what the
+server has confirmed. [power.sh](../bench/clone/power.sh) takes the power away from the file system. All of it ran on XFS in
+one virtual machine.
+
+| # | Claim | With `ingotsql-clone` | What PostgreSQL 19.0 has itself | Raw data |
+| --- | --- | --- | --- | --- |
+| 44 | A server is cloned while people work, and the clone has all money and the last transaction of every client | 20 of 20 from IngotSQL, 5 of 5 from an unmodified 19.0 | `CREATE DATABASE` with `file_copy_method = clone` refuses while one session is open. With none it made a second database in the same server. `pg_basebackup` copies a running server, and every block of it | [IngotSQL](2026-12-28-clone.txt), [PostgreSQL](2026-12-28-clone-of-postgresql.txt) |
+| 45 | It takes little space at first | 102 MB more on the disk for a database of 5,107 MB | `pg_basebackup` took 5,356 MB for the same one | the first file |
+| 46 | The source is killed while the tool copies. It loses nothing, and the half copy does not start | 8 of 8 | not run | the first file |
+| 47 | The power goes right after the tool has ended, and the clone is whole | 3 of 3. Without the last flush of the tool 2 of 2 were wrong, and `pg_amcheck` found nothing | not run | [power](2026-12-28-clone-power.txt) |
+| 48 | IngotSQL opens the clone of an unmodified PostgreSQL 19.0, and every row is as before | 1 of 1 | not asked | the second file |
+
 ## What it costs
 
 Extra time with the map on, compared with the same build with the map off and with PostgreSQL 19.0. All three ran at the
@@ -513,10 +528,46 @@ PostgreSQL and 4.07 times those of Vitess.
   installations put a pooler in front of PostgreSQL when there are thousands of connections. We did not.
 - The server had no huge pages, so PostgreSQL and our build did not get what they can do with this many connections. Each
   process needs a table of the memory that it shares with the others, and with pages of 4 KB this table alone grew to more
-  than 1 MB in a test of ours. PostgreSQL's manual recommends huge pages for a large `shared_buffers`. We repeat the rows
-  with 10,000 connections with them.
+  than 1 MB in a test of ours. PostgreSQL's manual recommends huge pages for a large `shared_buffers`. [The same
+  rows with them](#the-same-rows-with-huge-pages) are below.
 - After the last round four conditions that the tables of TPC-C have to meet were checked in every database. None was
   broken.
+
+### The same rows with huge pages
+
+The second load again, on the same machine with the same limits. Now Linux had set aside 4,756 huge pages of 2 MB for
+PostgreSQL and for our build, which had the first eight patches. The tables of TPC-C were not loaded. No run failed. Raw data:
+[connections](2026-12-28-huge-pages-connections.json), [machine](2026-12-28-huge-pages-machine.txt).
+
+| | PostgreSQL 19.0 | IngotSQL | Vitess 24.0.6 | IngotSQL against PostgreSQL | IngotSQL against Vitess |
+| --- | --- | --- | --- | --- | --- |
+| Reads per second, 16 connections | 437,546 (435,209 to 439,240) | 432,805 (432,175 to 435,334) | 36,925 (36,796 to 36,971) | tie | ahead |
+| 99th percentile, ms | 0.04 (0.04 to 0.04) | 0.04 (0.04 to 0.04) | 0.92 (0.92 to 0.92) | tie | ahead |
+| CPU time per row, µs | 26.3 (26.1 to 26.4) | 26.6 (26.5 to 26.6) | 282 (282 to 283) | behind | ahead |
+| Reads per second, 256 connections | 427,416 (427,209 to 428,610) | 422,511 (420,779 to 426,427) | 66,625 (66,402 to 66,701) | behind | ahead |
+| 99th percentile, ms | 0.87 (0.86 to 0.89) | 0.89 (0.87 to 0.92) | 7.56 (7.43 to 7.7) | tie | ahead |
+| CPU time per row, µs | 37.5 (37.4 to 37.5) | 38 (37.6 to 38.1) | 220 (220 to 220) | behind | ahead |
+| Reads per second, 10,000 connections | 58,641 (52,793 to 74,533) | 122,153 (60,956 to 148,530) | 18,834 (17,211 to 19,313) | tie | ahead |
+| 99th percentile, ms | 121 (113 to 121) | 63.3 (49.2 to 115) | 282 (282 to 282) | tie | ahead |
+| CPU time per row, µs | 101 (100 to 102) | 88.2 (79.8 to 99.8) | 252 (252 to 254) | ahead | ahead |
+| Writes per second, 16 connections | 144,971 (139,468 to 145,168) | 142,256 (140,516 to 143,348) | 17,421 (17,256 to 17,437) | tie | ahead |
+| 99th percentile, ms | 0.14 (0.14 to 0.14) | 0.15 (0.14 to 0.15) | 2.07 (2.03 to 2.07) | tie | ahead |
+| CPU time per row, µs | 55.9 (55.8 to 57.1) | 57.1 (56.9 to 57.1) | 640 (640 to 641) | tie | ahead |
+| Writes per second, 256 connections | 185,671 (176,371 to 185,953) | 181,108 (177,248 to 187,389) | 31,938 (31,891 to 32,103) | tie | ahead |
+| 99th percentile, ms | 3.75 (3.68 to 4.1) | 4.41 (3.62 to 4.57) | 16.1 (15.6 to 16.4) | tie | ahead |
+| CPU time per row, µs | 82.1 (81.1 to 82.1) | 81.5 (81.3 to 82.7) | 439 (439 to 439) | tie | ahead |
+| Writes per second, 10,000 connections | 25,904 (25,764 to 41,240) | 31,424 (18,839 to 66,885) | 11,823 (11,298 to 29,358) | tie | tie |
+| 99th percentile, ms | 720 (682 to 3,152) | 760 (720 to 1,051) | 363 (363 to 376) | tie | behind |
+| CPU time per row, µs | 255 (252 to 368) | 258 (252 to 264) | 449 (447 to 452) | tie | ahead |
+| Memory of the server with 10,000 connections, GB | 29.1 (28.9 to 30.4) | 29.2 (28.2 to 29.6) | 6.65 (6.3 to 6.9) | tie | behind |
+
+Against PostgreSQL 15 of these 19 numbers are a tie, we are ahead in 1 and behind in 3: reading one row takes about 1% more
+processor time here. Against Vitess we are ahead in 16 and behind in 2, and 1 is a tie.
+
+- PostgreSQL and our build now finish with 10,000 connections, and they still take four times the memory of Vitess: about
+  1.9 MB for each connection.
+- Some connections wait very long. With 10,000 of them the longest answer took 52 s from our build, 49 s from PostgreSQL
+  and 0.81 s from Vitess. The rounds differ a lot too, so the higher number of reads is a tie by our rule.
 
 ## How far we are behind in analytics
 
@@ -599,7 +650,8 @@ What to know about these numbers:
 - Three things that such a disk can still take. A logical replication slot whose file was lost has to be created again.
   Settings changed with `ALTER SYSTEM` in the last minute can be gone. A table file that lost its end is not noticed. The
   last two are the same in PostgreSQL.
-- Power loss on real hardware, and on another file system than ext4.
+- Power loss on real hardware, and on another file system than ext4. Only a clone was tested on XFS (row 47).
+- How much slower the source gets while `ingotsql-clone` works. It does get slower for a moment.
 - Damage on a standby at random moments. Row 16 has only staged situations.
 - What the repair of a standby cannot do. If a file has lost pages at its end, recovery stops, as in PostgreSQL. With
   `recovery_min_apply_delay` a page can stay unreadable for as long as that delay. A query gives up after
@@ -643,6 +695,7 @@ it. DISK is formatted. The analytics that it knows too have not been measured th
 bench/machine.sh prepare DISK
 bench/machine.sh cost
 bench/machine.sh transactions
+bench/machine.sh connections
 ```
 
 Rows 11 to 17, and the cost of not trusting the disk. `$MYSQL` is the folder of the unpacked MySQL. `rivals.py --help` names
@@ -686,6 +739,15 @@ for old in $PG15 $PG16 $PG17 $PG18; do
   LIMIT=500 sh $T/sandbox.sh bench/switch/mistakes.py $W/run/mistakes-${old##*/} --old $old/bin --ours $I/ours/bin
 done
 bash bench/switch/package.sh "$HOME/result"
+```
+
+The clones need XFS. As root, on a machine that you can throw away:
+
+```sh
+truncate -s 40G /x.img && mkfs.xfs /x.img && mkdir /x && mount -o loop /x.img /x && chown postgres: /x
+su postgres -c "python3 bench/clone/clone.py --work /x/a --ours $I/ours/bin --vanilla $I/pg19/bin money kill flush blocks size"
+su postgres -c "python3 bench/clone/clone.py --work /x/b --ours $I/ours/bin --vanilla $I/pg19/bin --times 5 plain blocks inside money"
+useradd -M crash; bash bench/clone/power.sh /p $I/ours/bin crash
 ```
 
 The seeds of runs 1 to 4 were 41, 42, 51 and 61. Runs 1 and 3 had `-c crash_recovery_margin=5` in `--options`, runs 3 and 4

@@ -4,7 +4,12 @@
 moment. The file system lets both servers share every block until one of them changes it, so the copy takes almost no space at
 first, and the source goes on working.
 
-Try an upgrade script, a new index or a large `UPDATE` with your real data, and throw the copy away afterwards.
+Try an upgrade script, a new index or a large `UPDATE` with your real data, and throw the copy away afterwards. You can also
+[open the copy with IngotSQL](#try-ingotsql-with-your-data).
+
+PostgreSQL has a way of its own since version 18: `CREATE DATABASE new TEMPLATE old STRATEGY file_copy` with
+`file_copy_method = clone`. It shares blocks too, and it refuses while anybody is connected to the old database. The new
+one is in the same server, with the same roles, memory and WAL.
 
 [ingotsql-clone](../clone/ingotsql-clone) is one Python file without dependencies. [build.sh](../build.sh) puts it beside
 `psql`. For a PostgreSQL that you already have, copy the file to the machine. Run it as the user who runs the source:
@@ -47,11 +52,25 @@ It does not have these:
   the tool says so and changes nothing. With `--copy` it makes a full copy there, with the time and the space for all data.
 - PostgreSQL 15 or later, a superuser, and a source that accepts changes. A standby is refused.
 
-It was tried on XFS with PostgreSQL 16 of Ubuntu 24.04 and with IngotSQL, and with `--copy` also for an unmodified PostgreSQL 19.
-Nobody has tried Btrfs or the versions 15, 17 and 18 yet.
+It was tried on XFS with PostgreSQL 16 of Ubuntu 24.04, an unmodified PostgreSQL 19.0 and IngotSQL. Nobody has tried Btrfs or
+the versions 15, 17 and 18 yet.
 
-A database of 5,107 MB took 85 MB more on the disk. `pg_basebackup` took 5,373 MB for the same one. From then on every block
-that one of the servers changes needs its own place, so keep an eye on the free space.
+A database of 5,107 MB took 102 MB more on the disk. `pg_basebackup` took 5,356 MB for the same one ([raw data](../evidence/2026-12-28-clone.txt)). From then on every block
+that one of the servers changes needs its own place, so keep an eye on the free space. `VACUUM` changes blocks too: when the
+source had cleaned a newly loaded table for the first time, the two servers shared nothing of it any more.
+
+## Try IngotSQL with your data
+
+The copy of a PostgreSQL 19 opens with IngotSQL, and your own server stays as it is:
+
+```sh
+ingotsql-clone "host=/var/run/postgresql port=5432" /var/lib/postgresql/trial --port 5433
+/usr/lib/postgresql/19/bin/pg_ctl -D /var/lib/postgresql/trial stop
+/opt/ingotsql/inst/ours/bin/pg_checksums --map -D /var/lib/postgresql/trial
+/opt/ingotsql/inst/ours/bin/pg_ctl -D /var/lib/postgresql/trial start
+```
+
+The third line reads every page and keeps its fingerprint in the integrity map.
 
 ## Throw it away
 

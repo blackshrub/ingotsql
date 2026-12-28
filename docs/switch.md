@@ -121,7 +121,7 @@ The second line reads every page and keeps its fingerprint in the integrity map.
 writes it, and until then the page has only its checksum, as in PostgreSQL.
 
 And back the same way. Remove `pg_selfheal` from `shared_preload_libraries` first, PostgreSQL does not have that library.
-Copy the directory before you try it.
+Try it with a copy first. [`ingotsql-clone`](clone.md#try-ingotsql-with-your-data) makes one out of the running server.
 
 ## From PostgreSQL 15 to 18
 

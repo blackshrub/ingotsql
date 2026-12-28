@@ -7,7 +7,8 @@ It is still PostgreSQL 19 and passes its [600 core, isolation and contrib
 tests](evidence/2026-12-28-ten-patches-regress.txt). **[Move a running PostgreSQL 19 here with
 four commands, and go back the same way](#switch-and-go-back)**.
 
-Early work. Try it with a copy of your server first, and do not keep production data on it yet.
+Early work. Try it with a copy of your server first, and do not keep production data on it yet. On XFS
+[`ingotsql-clone`](docs/clone.md) makes that copy out of the running server, and it takes almost no space at first.
 
 The main numbers in pictures: [ingotsql.com](https://ingotsql.com). Two guides there are for any PostgreSQL server:
 [fix the error "invalid page in block"](https://ingotsql.com/invalid-page-in-block), and [turn on data checksums and see what
@@ -221,8 +222,9 @@ edition with more in it. What others keep for paying customers is [on our roadma
 
 - No outside review, and no production data so far.
 - No failover of its own: your tools have to switch to the standby.
-- Thousands of connections need a pooler. With 10,000 direct ones, without huge pages, PostgreSQL and IngotSQL ran out of
-  32 GB of memory. Vitess needed [11.4 GB](evidence/claims.md#transactions-on-one-server).
+- Thousands of connections need a pooler. 10,000 direct ones took [29 GB of
+  memory](evidence/claims.md#the-same-rows-with-huge-pages) with huge pages, here and in PostgreSQL, and more than 32 GB
+  without them. Vitess took 6.7 GB.
 - Analytics are slow. ClickBench takes [3,488 s](evidence/2026-12-27-clickbench.json), against 2,967 s with PostgreSQL, 34.0
   s with DuckDB and 15.8 s with ClickHouse.
 - The map does not cover WAL, the control file, the commit log and the free space map.

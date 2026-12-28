@@ -1,0 +1,48 @@
+== blocks
+   Shared 0.18 GB in 978 files. Everything took 1.5 s: checkpoint of the source 0.3, files 0.28, WAL 0.0, first start 0.5, flush 0.1, second start 0.2.
+   The second server has what the source had on 2026-12-28 05:59:01+00. Unlogged tables are empty.
+   When both servers change everything, they need 0.18 GB more. 41.67 GB are free.
+   Connect:  psql "host=/x/pg/s port=5461 user=postgres"
+   Stop it:  /build/inst/pg19/bin/pg_ctl -D /x/pg/b_c stop    Then delete /x/pg/b_c
+PASS the tool made a second server exit 0
+PASS 181.0 of 181.0 MB of the second server lie at the same place on the disk as in the source (971 files, 968 of them completely. The file system calls 181.0 MB shared)
+PASS 18 MB more on the disk for 181 MB of data 
+PASS all rows are the same in both: 1000000 rows -1650088593079689170065|10 rows 5173527251046306426|100 rows -29964576141454152360
+PASS 100000 rows changed on each side, each server has only its own changes: source 0|100000|200000|1000000, clone 100000|0|100000|1000000
+PASS the rows that nobody changed are the same in both: 800000 rows -3078487656593807683243|10 rows 5173527251046306426|100 rows -29964576141454152360
+   after the writes 24.2 of 194.6 MB lie at the same place
+PASS the first VACUUM of a new table in the source writes it anew: 60.7 of 60.7 MB at the same place before, 0.0 after 
+PASS and both servers have the same rows in it 
+PASS checksums of b: 31161 pages, 0 wrong 
+PASS checksums of b_c: 23729 pages, 0 wrong 
+== blocks: 10 checks with 10 comparisons, 0 failed, 40 s. Compared: the place of each block of 4 kB on the disk in both servers, the used space, all rows in both before and after writes on each side, the checksum of each page
+== inside
+PASS with one open session PostgreSQL 19 refuses: ERROR: source database "shop" is being accessed by other users DETAIL: There is 1 other session using the database.
+PASS with none it makes a second database in the same server: 0 MB more on the disk for 165 MB 
+PASS the second database has all rows 
+== inside: 3 checks with 3 comparisons, 0 failed, 13 s. Compared: the answer of an unmodified PostgreSQL 19 with one session open and with none, the used space, and how many rows the second database has
+== money
+   the source waited (samples of 0.2 s): [('checkpointer Activity CheckpointerMain', 9), ('client backend IPC CheckpointStart pg_backup_start', 5), ('checkpointer IO DataFileSync', 5), ('checkpointer Timeout CheckpointWriteDelay', 2), ('checkpointer LWLock WALWrite', 2)]
+   the source goes on writing: 162.3 of 167.8 MB of the clone still lie at the same place, 162.3 MB are shared with the source or another clone
+PASS pg_amcheck in clone 0: exit 0 
+PASS pg_amcheck in clone 1: exit 0 
+PASS pg_amcheck in clone 2: exit 0 
+   pg_checksums --map: Integrity map filled
+PASS IngotSQL opens this clone, and every row is as before: 30000 rows 1298813569667947685162|30000 rows 620182431398250366612|30000 rows 13496313318324629616|8407 rows -485833972239757393695|450000 rows -2154569291833722325188
+   the source goes on writing: 132.5 of 171.6 MB of the clone still lie at the same place, 165.7 MB are shared with the source or another clone
+PASS 5 of 5 clones right, 5 numbers of their own fastest 2.3 s, slowest 6.3 s
+   Shared 0.17 GB in 990 files. Everything took 4.4 s: checkpoint of the source 2.2, files 0.32, WAL 0.0, first start 0.8, flush 0.5, second start 0.4. 
+   Shared 0.17 GB in 994 files. Everything took 2.1 s: checkpoint of the source 0.5, files 0.34, WAL 0.0, first start 0.6, flush 0.3, second start 0.2.
+   transactions 16465, the slowest one 135 ms before and 479 ms during the clones
+   Shared 0.17 GB in 994 files. Everything took 2.1 s: checkpoint of the source 0.5, files 0.34, WAL 0.0, first start 0.6, flush 0.3, second start 0.2.
+   The second server has what the source had on 2026-12-28 06:00:51+00. Unlogged tables are empty.
+   Ended there, not in the source: prepared transaction 'two''s', subscription feed.
+   When both servers change everything, they need 0.17 GB more. 39.58 GB are free.
+   Connect:  psql "host=/x/pg/s port=5504 user=postgres"
+   Stop it:  /build/inst/pg19/bin/pg_ctl -D /x/pg/c4 stop    Then delete /x/pg/c4 and /x/pg/ts_same-c4 and /x2/pg/ts_other-c4
+PASS the source still gets its subscription, has its prepared transaction, no slot left, no archive error 5|1|0|0
+PASS clone of an unmodified PostgreSQL 19 with a slot in use 2.0 s
+PASS port in use: ingotsql-clone: Port 5451 is in use.
+== money: 8 checks with 268 comparisons, 0 failed, 74 s. Compared: in each clone all money, the last transaction and the number of them for 8 clients, 15 settings and objects, a write on each side, its own number; in 3 clones every table and index (pg_amcheck)
+== end, 0 failed
+ended with 0 at 06:00:59

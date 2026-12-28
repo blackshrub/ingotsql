@@ -1,0 +1,128 @@
+== money
+   the source waited (samples of 0.2 s): [('client backend IPC CheckpointDone pg_backup_start', 9), ('checkpointer IO DataFileSync', 8), ('checkpointer Activity CheckpointerMain', 8), ('client backend IPC CheckpointStart pg_backup_start', 6), ('checkpointer LWLock WALWrite', 2)]
+   the source goes on writing: 162.4 of 167.6 MB of the clone still lie at the same place, 162.4 MB are shared with the source or another clone
+PASS pg_amcheck in clone 0: exit 0 
+PASS pg_amcheck in clone 1: exit 0 
+PASS pg_amcheck in clone 2: exit 0 
+   the source goes on writing: 167.8 of 175.1 MB of the clone still lie at the same place, 167.8 MB are shared with the source or another clone
+PASS 20 of 20 clones right, 20 numbers of their own fastest 2.6 s, slowest 9.5 s
+   Shared 0.17 GB in 990 files. Everything took 5.8 s: checkpoint of the source 3.8, files 0.36, WAL 0.0, first start 0.7, flush 0.4, second start 0.4. 
+   Shared 0.18 GB in 1012 files. Everything took 2.5 s: checkpoint of the source 0.7, files 0.34, WAL 0.1, first start 0.6, flush 0.4, second start 0.3.
+   transactions 38970, the slowest one 92 ms before and 987 ms during the clones
+   Shared 0.18 GB in 1012 files. Everything took 2.5 s: checkpoint of the source 0.7, files 0.34, WAL 0.1, first start 0.6, flush 0.4, second start 0.3.
+   The second server has what the source had on 2026-12-28 05:46:08+00. Unlogged tables are empty.
+   Ended there, not in the source: prepared transaction 'two''s', subscription feed.
+   When both servers change everything, they need 0.18 GB more. 37.30 GB are free.
+   Connect:  psql "host=/x/f/s port=5519 user=postgres"
+   Stop it:  /build/inst/gapfix/bin/pg_ctl -D /x/f/c19 stop    Then delete /x/f/c19 and /x/f/ts_same-c19 and /x2/f/ts_other-c19
+PASS the source still gets its subscription, has its prepared transaction, no slot left, no archive error 5|1|0|0
+PASS clone of an unmodified PostgreSQL 19 with a slot in use 1.9 s
+PASS port in use: ingotsql-clone: Port 5451 is in use.
+== money: 7 checks with 1047 comparisons, 0 failed, 184 s. Compared: in each clone all money, the last transaction and the number of them for 8 clients, 15 settings and objects, a write on each side, its own number; in 3 clones every table and index (pg_amcheck)
+== kill
+PASS source killed 0.00 s after the first file  tool: 1 ingotsql-clone: WARNING:  aborting backup due to backend exiting before pg_backup_stop was | clone does not start: 2026-12-28 05:46:24.352 GMT [28509] FATAL:  configuration file "/x/f/k0/postgresql.conf" contains errors
+PASS source killed 0.05 s after the first file  tool: 1 ingotsql-clone: WARNING:  aborting backup due to backend exiting before pg_backup_stop was | clone does not start: 2026-12-28 05:46:37.640 GMT [28667] FATAL:  configuration file "/x/f/k1/postgresql.conf" contains errors
+PASS source killed 0.10 s after the first file  tool: 1 ingotsql-clone: WARNING:  aborting backup due to backend exiting before pg_backup_stop was | clone does not start: 2026-12-28 05:46:51.402 GMT [28857] FATAL:  configuration file "/x/f/k2/postgresql.conf" contains errors
+PASS source killed 0.15 s after the first file  tool: 1 ingotsql-clone: WARNING:  aborting backup due to backend exiting before pg_backup_stop was | clone does not start: 2026-12-28 05:47:13.933 GMT [29286] FATAL:  configuration file "/x/f/k3/postgresql.conf" contains errors
+PASS source killed 0.20 s after the first file  tool: 1 ingotsql-clone: WARNING:  aborting backup due to backend exiting before pg_backup_stop was | clone does not start: 2026-12-28 05:47:28.560 GMT [29485] FATAL:  configuration file "/x/f/k4/postgresql.conf" contains errors
+PASS source killed 0.25 s after the first file  tool: 1 ingotsql-clone: WARNING:  aborting backup due to backend exiting before pg_backup_stop was | clone does not start: 2026-12-28 05:47:50.994 GMT [29994] FATAL:  configuration file "/x/f/k5/postgresql.conf" contains errors
+PASS source killed 0.30 s after the first file  tool: 1 Traceback (most recent call last): | clone does not start: 2026-12-28 05:48:07.963 GMT [30221] FATAL:  configuration file "/x/f/k6/postgresql.conf" contains errors
+PASS source killed 0.35 s after the first file  tool: 1 ingotsql-clone: FATAL:  terminating connection due to unexpected postmaster exit server cl | clone does not start: 2026-12-28 05:48:28.829 GMT [30678] FATAL:  configuration file "/x/f/k7/postgresql.conf" contains errors
+PASS no confirmed transaction of the source is lost 
+== kill: 9 checks with 145 comparisons, 0 failed, 131 s. Compared: after each of 8 crashes of the source all its money, the last transaction and the number of them for 8 clients, and whether the half clone starts
+== flush
+PASS each file 37.8 s, slowest transaction 448 ms in 8 s before and 1552 ms during the clone | Everything took 37.4 s: checkpoint of the source 4.2, files 0.63, WAL 0.1, first start 30.8, flush 0.2, second start 1.3.
+PASS one flush 17.3 s, slowest transaction 433 ms in 8 s before and 567 ms during the clone | Everything took 16.2 s: checkpoint of the source 9.9, files 0.49, WAL 0.1, first start 2.4, flush 1.6, second start 1.4.
+PASS recovery starts at the checkpoint of the backup, margin 1min log ('0/52002EB0', '0/52523F18'), label ('0/52002EB0', '0/52523F18')
+   05:49:53.823 LOG:  starting PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit
+   05:49:53.824 LOG:  listening on Unix socket "/tmp/ingotsql-clone-_5cssy1_/.s.PGSQL.5601"
+   05:49:53.855 LOG:  database system was interrupted; last known up at 2026-12-28 05:49:49 UTC
+   05:49:53.855 LOG:  creating missing WAL directory "pg_wal/summaries"
+   05:49:53.855 LOG:  starting backup recovery with redo LSN 0/52002EB0, checkpoint LSN 0/52523F18, on timeline ID 1
+   05:49:53.858 LOG:  recovered replication state of node 1 to 0/017F63E8
+   05:49:53.871 LOG:  redo starts at 0/52002EB0
+   05:49:53.993 LOG:  completed backup recovery with redo LSN 0/52002EB0 and end LSN 0/5271E728
+   05:49:53.993 LOG:  consistent recovery state reached at 0/5271E728
+   05:49:53.993 LOG:  redo done at 0/5271E728 system usage: CPU: user: 0.01 s, system: 0.03 s, elapsed: 0.12 s
+   05:49:54.007 LOG:  recovering prepared transaction 666 of epoch 0 from shared memory
+   05:49:54.012 LOG:  checkpoint starting: end-of-recovery fast wait
+   05:49:54.094 LOG:  checkpoint complete: end-of-recovery fast wait: wrote 979 buffers (6.0%), wrote 34 SLRU buffers; 0 WAL file(s) added, 0 remo
+   05:49:54.149 LOG:  database system is ready to accept connections
+   05:49:55.837 LOG:  received fast shutdown request
+   05:49:55.838 LOG:  aborting any active transactions
+   05:49:55.866 LOG:  shutting down
+   05:49:55.866 LOG:  checkpoint starting: shutdown fast
+   05:49:55.868 LOG:  checkpoint complete: shutdown fast: wrote 2 buffers (0.0%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled
+   05:49:55.883 LOG:  database system is shut down
+   05:49:57.903 LOG:  redirecting log output to logging collector process
+   05:49:57.903 HINT:  Future log output will appear in directory "log".
+PASS each file 20.4 s, slowest transaction 1384 ms in 8 s before and 2969 ms during the clone | Everything took 16.4 s: checkpoint of the source 6.6, files 0.52, WAL 0.2, first start 7.8, flush 0.0, second start 0.5.
+PASS one flush 23.0 s, slowest transaction 315 ms in 8 s before and 810 ms during the clone | Everything took 22.8 s: checkpoint of the source 17.9, files 0.47, WAL 0.1, first start 1.7, flush 1.1, second start 0.9.
+PASS recovery starts at the checkpoint of the backup, margin 1min log ('0/56000F00', '0/565CBE60'), label ('0/56000F00', '0/565CBE60')
+PASS each file 31.4 s, slowest transaction 607 ms in 8 s before and 905 ms during the clone | Everything took 31.0 s: checkpoint of the source 7.1, files 0.68, WAL 0.2, first start 20.7, flush 0.1, second start 1.0.
+PASS one flush 9.6 s, slowest transaction 271 ms in 8 s before and 419 ms during the clone | Everything took 9.3 s: checkpoint of the source 3.5, files 0.63, WAL 0.1, first start 2.4, flush 1.5, second start 0.9.
+PASS recovery starts at the checkpoint of the backup, margin 1min log ('0/5A000D48', '0/5A41F600'), label ('0/5A000D48', '0/5A41F600')
+PASS each file 4.8 s, slowest transaction 119 ms in 8 s before and 96 ms during the clone | Everything took 4.6 s: checkpoint of the source 1.0, files 0.29, WAL 0.1, first start 2.8, flush 0.0, second start 0.4.
+PASS one flush 3.2 s, slowest transaction 166 ms in 8 s before and 108 ms during the clone | Everything took 3.1 s: checkpoint of the source 0.9, files 0.32, WAL 0.1, first start 0.6, flush 0.8, second start 0.3.
+PASS recovery starts at the checkpoint of the backup, margin 1min log ('0/5E001510', '0/5E55BEB0'), label ('0/5E001510', '0/5E55BEB0')
+PASS each file 5.3 s, slowest transaction 78 ms in 8 s before and 128 ms during the clone | Everything took 5.2 s: checkpoint of the source 0.9, files 0.37, WAL 0.1, first start 3.4, flush 0.0, second start 0.3.
+PASS one flush 3.9 s, slowest transaction 170 ms in 8 s before and 215 ms during the clone | Everything took 3.8 s: checkpoint of the source 1.3, files 0.28, WAL 0.1, first start 0.8, flush 0.8, second start 0.3.
+PASS recovery starts at the checkpoint of the backup, margin 0 log ('0/62000E08', '0/626A1E60'), label ('0/62000E08', '0/626A1E60')
+PASS tool killed 0 s after the first server had stopped, pg_control says 'shut down': half, start and restart end with [1, 1]
+   2026-12-28 05:53:26.946 GMT [31198] LOG:  could not open configuration file "/x/f/h0/NOT COMPLETE, delete this directory and run ingotsql-clone again": No such file or directory
+   2026-12-28 05:53:26.946 GMT [31198] FATAL:  configuration file "/x/f/h0/postgresql.conf" contains errors
+   postgres: could not access the server configuration file "/proc/self/fd/700": No such file or directory
+PASS tool killed 0.1 s after the first server had stopped, pg_control says 'shut down': half, start and restart end with [1, 1]
+PASS tool killed 0.3 s after the first server had stopped, pg_control says 'shut down': half, start and restart end with [1, 1]
+PASS the source has all its money and every transaction 
+== flush: 19 checks with 206 comparisons, 0 failed, 307 s. Compared: in up to 10 clones, by turns from a copy of the tool that waits for the disk with every file and from the tool itself, all money and the last transaction for 8 clients; where recovery starts, also without the margin; whether a copy starts after the tool was killed 3 times between its first start and the flush
+== blocks
+   Shared 0.18 GB in 978 files. Everything took 1.9 s: checkpoint of the source 0.1, files 0.38, WAL 0.0, first start 0.9, flush 0.2, second start 0.2.
+   The second server has what the source had on 2026-12-28 05:53:46+00. Unlogged tables are empty.
+   When both servers change everything, they need 0.18 GB more. 35.24 GB are free.
+   Connect:  psql "host=/x/f/s port=5461 user=postgres"
+   Stop it:  /build/inst/gapfix/bin/pg_ctl -D /x/f/b_c stop    Then delete /x/f/b_c
+PASS the tool made a second server exit 0
+PASS 180.9 of 181.0 MB of the second server lie at the same place on the disk as in the source (971 files, 968 of them completely. The file system calls 180.9 MB shared)
+PASS 34 MB more on the disk for 181 MB of data 
+PASS all rows are the same in both: 1000000 rows -1650088593079689170065|10 rows 5173527251046306426|100 rows -29964576141454152360
+PASS 100000 rows changed on each side, each server has only its own changes: source 0|100000|200000|1000000, clone 100000|0|100000|1000000
+PASS the rows that nobody changed are the same in both: 800000 rows -3078487656593807683243|10 rows 5173527251046306426|100 rows -29964576141454152360
+   after the writes 24.2 of 194.6 MB lie at the same place
+PASS the first VACUUM of a new table in the source writes it anew: 60.7 of 60.7 MB at the same place before, 0.0 after 
+PASS and both servers have the same rows in it 
+PASS checksums of b: 31158 pages, 0 wrong 
+PASS checksums of b_c: 23726 pages, 0 wrong 
+== blocks: 10 checks with 10 comparisons, 0 failed, 58 s. Compared: the place of each block of 4 kB on the disk in both servers, the used space, all rows in both before and after writes on each side, the checksum of each page
+== ext4
+PASS ext4 to ext4: exit 1 ingotsql-clone: The file system of /var/lib/postgresql/16/main cannot share blocks between files (XFS and Btrfs can). With --copy you get a full copy, which needs the time and the space for all data.
+PASS XFS to ext4: exit 1 ingotsql-clone: /var/lib/postgresql/second_f is not on the same file system as /x/f/a. With --copy you get a full copy, which needs the time and the space for all data.
+PASS ext4 to ext4 with --copy: exit 0 Copied 0.02 GB in 960 files. Everything took 2.5 s: checkpoint of the source 0.3, files 1.22, WAL 0.1, first start 0.4, flush 0.2, second start 0.2.
+PASS the full copy answers 
+== ext4: 4 checks with 4 comparisons, 0 failed, 4 s. Compared: the exit code of the tool, and that nothing is left where it refuses
+== size
+PASS small: 172 MB, clone 2.3 s, 102 MB more on the disk Shared 0.18 GB in 978 files. Everything took 2.2 s: checkpoint of the source 0.3, files 0.31, WAL 0.0, first start 0.8, flush 0.1, second start 0.3.
+PASS 181.0 of 181.0 MB of the second server lie at the same place on the disk as in the source (971 files, 970 of them completely. The file system calls 181.0 MB shared)
+PASS number and sums of all rows are the same in both: 1000000|3500003500000|5500000
+   pg_basebackup 3.8 s (without a start), 216 MB more on the disk
+PASS big: 5107 MB, clone 1.8 s, 102 MB more on the disk Shared 5.36 GB in 982 files. Everything took 1.7 s: checkpoint of the source 0.3, files 0.24, WAL 0.0, first start 0.6, flush 0.1, second start 0.3.
+PASS 5354.3 of 5354.4 MB of the second server lie at the same place on the disk as in the source (975 files, 974 of them completely. The file system calls 5354.3 MB shared)
+PASS number and sums of all rows are the same in both: 34000000|4046000119000000|5797000000
+   pg_basebackup 69.1 s (without a start), 5356 MB more on the disk
+== size: 6 checks with 6 comparisons, 0 failed, 218 s. Compared: the place of each block on the disk, the number and two sums of all rows in both, used space and seconds beside pg_basebackup
+== debian
+   Shared 0.02 GB in 972 files. Everything took 1.4 s: checkpoint of the source 0.3, files 0.26, WAL 0.0, first start 0.4, flush 0.1, second start 0.2.
+   The second server has what the source had on 2026-12-28 05:58:24+00. Unlogged tables are empty.
+   Not loaded there, because it could run jobs or speak to other servers: pg_cron. With --set shared_preload_libraries=... you decide yourself.
+   When both servers change everything, they need 0.02 GB more. 22.47 GB are free.
+   Connect:  psql "host=/var/run/postgresql port=5491 user=postgres"
+   Stop it:  /usr/lib/postgresql/16/bin/pg_ctl -D /x/f/deb16c stop    Then delete /x/f/deb16c
+PASS PostgreSQL 16 of Ubuntu: jobs of pg_cron run in the source only 
+   clone  3||/x/f/deb16c/postgresql.conf|/etc/postgresql/16/f/pg_hba.conf|pg_stat_statements
+   source 8|/var/run/postgresql/16-f.pid|/etc/postgresql/16/f/postgresql.conf|/etc/postgresql/16/f/pg_hba.conf|pg_cron, pg_stat_statements
+PASS version 16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)
+PASS the clone names no process file and loads only pg_stat_statements 
+PASS 23.6 of 23.8 MB of the second server lie at the same place on the disk as in the source (970 files, 962 of them completely. The file system calls 23.6 MB shared)
+== debian: 4 checks with 4 comparisons, 0 failed, 15 s. Compared: rows that a job writes every second in the source and in the clone, 4 settings, the file with the process number, the version, the place of each block
+== end, 0 failed
+ended with 0 at 05:58:29

@@ -1,0 +1,12 @@
+       postgres (PostgreSQL) 19.0, 6.8.0-155-generic, the sums of the source: 0|0|0||0
+ok     before the flush: it does not start and says: 2026-12-28 05:40:43.128 GMT [25202] LOG:  could not open configuration file "/pf/disk/m/NOT COMPLETE, delete this directory and run ingotsql-clone again": No such file or directory
+       with other settings it does not start either: 2026-12-28 05:40:43.384 GMT [25212] PANIC:  could not read file "global/pg_control": read 0 of 312
+ok     right after the tool: it starts, the sums agree: -249649|-249649|-249649|-249649|1403, pg_amcheck ends with 0 
+ok     right after the tool: it starts, the sums agree: -245453|-245453|-245453|-245453|2134, pg_amcheck ends with 0 
+ok     right after the tool: it starts, the sums agree: -321579|-321579|-321579|-321579|2620, pg_amcheck ends with 0 
+       without the flush: it starts, the sums do not agree: -326888|-330952|-330952|-326888|2978, pg_amcheck ends with 0 
+       without the flush: it starts, the sums do not agree: -269193|-293516|-293516|-269193|3458, pg_amcheck ends with 0 
+ok     without the flush 2 of 2 are wrong, so this test sees what a power failure takes away
+ok     the source after 6 power failures: -318023|-318023|-318023|-318023|3736
+0 not ok
+ended with 0 at 05:43:26

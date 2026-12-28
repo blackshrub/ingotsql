@@ -313,11 +313,12 @@ def money():
             say(not r.returncode and not told, f"pg_amcheck in clone {k}: exit {r.returncode}", told[-3:] or "")
             ctl(SOURCE, new, "restart")
         if SOURCE == PLAIN and k == 2:      # the trial that costs nothing: IngotSQL opens the clone of an unmodified server
+            ask = "SELECT " + ", ".join(f"(SELECT concat(count(*), ' rows ', sum(hashtextextended(t::text, 0))) FROM {x} t)" for x in ("a1", "a2", "a3", "done", "filler"))
+            before = sql(port, ask)
             ctl(PLAIN, new, "stop")
             print("   pg_checksums --map:", run(OURS / "pg_checksums", "--map", "-D", new).stdout.strip().split("\n")[-1])
             ctl(OURS, new, "start")
-            found = wrong(port, before)
-            say(not found and sql(port, "SHOW integrity_map") == "on", "IngotSQL opens this clone, and everything is in it", found or "")
+            say(sql(port, ask) == before and sql(port, "SHOW integrity_map") == "on", "IngotSQL opens this clone, and every row is as before:", before)
         ctl(OURS, new, "stop")
         right += not bad
         if bad:

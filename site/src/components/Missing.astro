@@ -4,7 +4,7 @@ const missing = [
   ['Nobody from outside has reviewed it,', 'and it has held no production data so far.'],
   ['There is no release yet.', 'You build it from the source, and we do not promise yet how soon a security fix of PostgreSQL arrives here.'],
   ['It does not fail over by itself.', 'Your tools have to switch to the standby.'],
-  ['Thousands of connections need a pooler, such as PgBouncer.', 'With 10,000 direct ones, without huge pages, PostgreSQL and IngotSQL both ran out of 32 GB of memory.'],
+  ['Thousands of connections need a pooler, such as PgBouncer.', '10,000 direct ones took 29 GB of memory with huge pages, here and in PostgreSQL. Vitess took 6.7 GB.'],
   ['12 checks in PostgreSQL’s recovery tests fail with our default settings,', 'and 33 more did not run after them. They expect that old WAL goes away at once, and IngotSQL keeps it for a minute. Without that minute all of them pass.'],
   ['Some files have no fingerprint yet:', 'the WAL, the control file, the commit log and the free space map.'],
   ['We cut the power of virtual machines with ext4,', 'not of real hardware.'],
