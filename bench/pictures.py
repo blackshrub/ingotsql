@@ -354,7 +354,7 @@ def cost(d, narrow):
     data = {place: load(f"2026-12-27-map-cost-{place}.json")["cost_percent"] for place in ("memory", "disk")}
     found = {(name, place): data[place][f"{key}: map_on against postgresql"] for name, key in rows for place in data}
     rows.sort(key=lambda row: -max(found[row[0], place]["median"] for place in data))
-    reach = 12
+    reach = 17
     must(all(-reach < v["low"] <= v["median"] <= v["high"] < reach for v in found.values()), f"every interval lies within {reach}%")
     signed = lambda v: ("+" if v > 0 else "\u2212" if v < 0 else "") + f"{abs(v)}%"
     title = "Extra time against PostgreSQL 19.0"
@@ -386,9 +386,9 @@ def cost(d, narrow):
             m = base - 5
             marks.append(f'<g id="{name}.{place}"><path class="way" d="M{n(zero + v["low"] * scale)} {m}H{n(zero + v["high"] * scale)}"/>'
                          f'<circle class="{"ring" if place == "memory" else "dot"}" cx="{n(zero + v["median"] * scale)}" cy="{m}" r="5"/></g>')
-    for step in (-10, -5, 5, 10):
+    for step in (-15, -10, -5, 5, 10, 15):
         d.path(f"M{n(zero + step * scale)} {top + 14}V{y}", "thin", 0, f"at{step}")
-    for step in (-10, 0, 10) if narrow else (-10, -5, 0, 5, 10):
+    for step in (-10, 0, 10) if narrow else (-15, -10, -5, 0, 5, 10, 15):
         d.text(zero + step * scale, y + 18, signed(step) if step else "0", 0, "m", "middle")
     d.path(f"M{n(zero)} {top - 12}V{y}", "way", 0, "at0")
     for m in marks:

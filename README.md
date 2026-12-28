@@ -156,14 +156,15 @@ synchronous standby.
   <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/cost-narrow-dark.svg">
   <source media="(max-width: 1279px)" srcset="pictures/cost-narrow-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="pictures/cost-dark.svg">
-  <img src="pictures/cost-light.svg" alt="Extra time against PostgreSQL 19.0, median: checkpoint after 300 new tables +8.0% in memory and +0.1% on a disk, scan of a table +5.6% in memory and +6.1% on a disk, write −0.2% in memory and +4.3% on a disk, 300 new tables +2.5% in memory and +2.9% on a disk, read +1.6% in memory and +1.8% on a disk, load −3.5% in memory and −7.4% on a disk.">
+  <img src="pictures/cost-light.svg" alt="Extra time against PostgreSQL 19.0, median: checkpoint after 300 new tables +14.3% in memory and +0.1% on a disk, scan of a table +5.7% in memory and +6.2% on a disk, 300 new tables +3.5% in memory and +5.6% on a disk, read +1.5% in memory and +3.0% on a disk, write +1.3% in memory and +2.3% on a disk, load +0.9% in memory and −7.5% on a disk.">
 </picture>
 </p>
 
-On an idle rented server IngotSQL handled 309,554 new orders per minute and PostgreSQL 19.0 322,694. That is 4% less,
-within the spread of the rounds ([raw data](evidence/2026-12-27-transactions.json)). Single operations show the map. Scanning a table took 6% longer,
-a write transaction on a disk 4%, a read transaction 2%. The largest cost is a checkpoint right after 300 new tables: 8.0% in
-memory (6.1 to 11.1), 0.1% on a disk. New tables took 2.5% and 2.9% longer, loading less time
+On an idle rented server IngotSQL handled 309,554 new orders per minute and PostgreSQL 19.0 322,694. That is 4% less, within
+the spread of the rounds ([raw data](evidence/2026-12-27-transactions.json)). Single operations show the map. Scanning a
+table took 5.7% longer in memory and 6.2% on a disk, a write transaction 1.3% and 2.3%, a read transaction 1.5% and 3.0%,
+300 new tables 3.5% and 5.6%. The largest cost is a checkpoint right after them: 14.3% in memory (13.5 to 15.4), 0.1% on a
+disk. Loading a table took 7.5% less time on a disk, and in memory about the same
 ([memory](evidence/2026-12-27-map-cost-memory.json), [disk](evidence/2026-12-27-map-cost-disk.json)).
 
 A start after a power cut takes [14.9 s instead of 7.3 s](evidence/2026-12-26-margin.json), with a small database [546

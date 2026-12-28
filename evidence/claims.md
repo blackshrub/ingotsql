@@ -319,54 +319,54 @@ once it wanted to stop a process that had just ended, once it put `psql` back be
 
 Extra time with the map on, compared with the same build with the map off and with PostgreSQL 19.0. All three ran at the
 same moment on one processor of a rented server that did nothing else (Intel Xeon Gold 6336Y @ 2.40GHz, Ubuntu 24.04.5 LTS,
-[details](2026-12-27-rented-machine.txt)), with all seven patches. In each of 20 rounds they started with new data, whose
+[details](2026-12-27-map-cost-machine.txt)), with all nine patches. In each of 20 rounds they started with new data, whose
 files were once in memory and once on a disk. The table has 3,000,000 rows and does not fit in `shared_buffers`, so nearly
-every page is checked again when it is read. Median and 95% interval. A minus means less time.
+every page is checked again when it is read. Each server makes the same 60,000 write transactions. Median and 95% interval.
+A minus means less time.
 
 | | In memory, against the map off | In memory, against PostgreSQL | On a disk, against the map off | On a disk, against PostgreSQL |
 | --- | --- | --- | --- | --- |
-| Read transactions | +0.4% (-0.3% to +1.7%) | +1.6% (+1.1% to +2.6%) | +0.0% (-1.3% to +0.7%) | +1.8% (-0.1% to +3.1%) |
-| CPU time of the server for one of them | +0.1% (-0.8% to +1.1%) | +2.8% (+1.7% to +4.1%) | -0.0% (-0.5% to +1.2%) | +4.2% (+2.6% to +5.1%) |
-| Write transactions | +1.4% (+0.1% to +2.4%) | -0.2% (-1.2% to +0.8%) | +1.5% (+0.4% to +3.7%) | +4.3% (+2.1% to +6.8%) |
-| CPU time of the server for one of them | +1.1% (-0.2% to +2.5%) | +3.0% (+2.2% to +3.7%) | +0.8% (-0.8% to +3.9%) | +7.2% (+6.1% to +9.4%) |
-| Scan of a whole table | +5.1% (+4.2% to +6.0%) | +5.6% (+5.1% to +7.3%) | +5.4% (+4.7% to +6.6%) | +6.1% (+4.5% to +7.1%) |
-| Loading 700,000 rows and an index | +1.2% (+0.6% to +1.4%) | -3.5% (-5.0% to -3.0%) | +4.9% (-2.5% to +7.2%) | -7.4% (-8.3% to -5.9%) |
-| Creating 300 tables | +2.7% (+2.2% to +3.2%) | +2.5% (+1.9% to +2.8%) | +4.0% (+3.4% to +4.6%) | +2.9% (+1.0% to +4.9%) |
-| Checkpoint right after that | +15.5% (+11.5% to +17.7%) | +8.0% (+6.1% to +11.1%) | +5.1% (+4.9% to +5.9%) | +0.1% (-0.1% to +0.1%) |
+| Read transactions | +0.5% (-0.4% to +1.0%) | +1.5% (-0.2% to +3.1%) | +0.9% (-0.4% to +2.0%) | +3.0% (+1.7% to +3.3%) |
+| CPU time of the server for one of them | +0.6% (-0.1% to +1.3%) | +2.9% (+1.0% to +3.8%) | +2.2% (+1.2% to +3.0%) | +4.8% (+3.7% to +5.7%) |
+| Write transactions | -0.7% (-1.1% to +1.9%) | +1.3% (+0.5% to +2.4%) | -0.0% (-2.2% to +1.4%) | +2.3% (+1.5% to +4.3%) |
+| CPU time of the server for one of them | +1.1% (+0.4% to +2.3%) | +4.3% (+3.5% to +4.8%) | +0.9% (-0.2% to +1.7%) | +6.1% (+5.0% to +7.1%) |
+| Scan of a whole table | +5.7% (+4.3% to +7.2%) | +5.7% (+4.5% to +6.5%) | +6.0% (+4.9% to +7.2%) | +6.2% (+5.5% to +7.8%) |
+| Loading 700,000 rows and an index | +1.3% (-3.4% to +3.2%) | +0.9% (-2.1% to +3.6%) | +1.7% (-0.8% to +4.0%) | -7.5% (-7.9% to -5.8%) |
+| Creating 300 tables | +3.2% (+2.6% to +3.6%) | +3.5% (+3.1% to +4.0%) | +4.4% (+3.0% to +5.9%) | +5.6% (+5.3% to +6.3%) |
+| Checkpoint right after that | +15.5% (+13.9% to +18.5%) | +14.3% (+13.5% to +15.4%) | +4.8% (+4.7% to +4.9%) | +0.1% (+0.0% to +0.1%) |
 
-With the data in memory the map adds time to write transactions, the scan of a table, loading a table, creating 300 tables
-and a checkpoint with 300 new tables. For the other 3 the interval includes zero. With the data on a disk the map adds time
-to write transactions, the scan of a table, creating 300 tables and a checkpoint with 300 new tables. For the other 4 the
-interval includes zero. The checkpoint on the disk took 1.29 s with the map, 1.23 s without it and 1.28 s with PostgreSQL.
-Raw data: [memory](2026-12-27-map-cost-memory.json), [disk](2026-12-27-map-cost-disk.json).
+With the data in memory the map costs time in writes (CPU time), the scan of a table, creating 300 tables and a checkpoint
+with 300 new tables. For the other 4 the interval includes zero. With the data on a disk the map costs time in reads (CPU
+time), the scan of a table, creating 300 tables and a checkpoint with 300 new tables. For the other 4 the interval includes
+zero. The checkpoint on the disk took 1.31 s with the map, 1.25 s without it and 1.31 s with PostgreSQL. Raw data:
+[memory](2026-12-27-map-cost-memory.json), [disk](2026-12-27-map-cost-disk.json).
 
 Earlier versions of our build ran on the other processor at the same time, next to this one and all with the map on. The
 fifth patch keeps parts of the map in memory and gives small tables shared files. The seventh lets a background process make
 WAL files in advance. Without it a session that needs a new file makes it and waits, and `crash_recovery_margin` causes more
 of that than PostgreSQL has, because it keeps old files that PostgreSQL would use again.
 
-| | In memory, seven patches against four | In memory, seven against six | On a disk, seven against four | On a disk, seven against six |
+| | In memory, nine patches against four | In memory, nine against six | On a disk, nine against four | On a disk, nine against six |
 | --- | --- | --- | --- | --- |
-| Read transactions | -1.5% (-2.2% to +0.3%) | -1.5% (-2.7% to +0.1%) | -0.8% (-2.1% to +0.3%) | -1.0% (-2.1% to -0.6%) |
-| CPU time of the server for one of them | -2.8% (-3.6% to -1.2%) | -1.8% (-2.6% to -1.0%) | -1.1% (-2.5% to -0.2%) | -1.5% (-2.5% to -0.9%) |
-| Write transactions | -1.0% (-2.5% to +0.4%) | -0.4% (-1.6% to +0.0%) | -16.4% (-17.1% to -14.3%) | -15.4% (-16.6% to -12.8%) |
-| CPU time of the server for one of them | -1.9% (-2.8% to -0.5%) | -1.0% (-1.4% to +0.1%) | -2.6% (-3.4% to -1.1%) | -2.2% (-3.6% to -0.7%) |
-| Scan of a whole table | +0.8% (-0.3% to +2.1%) | -0.1% (-0.6% to +0.8%) | +5.2% (+3.8% to +6.6%) | +4.1% (+3.1% to +6.1%) |
-| Loading 700,000 rows and an index | -5.3% (-6.6% to -4.9%) | -5.0% (-5.6% to -4.7%) | -15.0% (-17.0% to -13.9%) | -14.8% (-16.0% to -13.0%) |
-| Creating 300 tables | -3.2% (-3.6% to -2.3%) | -0.1% (-0.6% to +0.3%) | -7.6% (-13.9% to -6.7%) | -1.3% (-9.6% to +0.1%) |
-| Checkpoint right after that | -0.4% (-3.9% to +1.4%) | -0.6% (-5.9% to +0.5%) | -18.5% (-19.4% to -18.2%) | -0.0% (-1.6% to -0.0%) |
+| Read transactions | -0.3% (-1.3% to +0.5%) | -0.8% (-2.1% to +0.1%) | -0.5% (-2.2% to +0.1%) | -0.3% (-2.3% to +0.8%) |
+| CPU time of the server for one of them | -0.0% (-1.1% to +0.5%) | -1.1% (-2.8% to -0.5%) | -0.9% (-2.6% to -0.1%) | -1.2% (-2.8% to -0.3%) |
+| Write transactions | +0.4% (-1.7% to +1.5%) | +0.4% (-1.1% to +2.7%) | -8.2% (-9.8% to -7.4%) | -7.6% (-10.1% to -5.7%) |
+| CPU time of the server for one of them | +0.3% (-0.8% to +1.6%) | -0.3% (-0.9% to +0.6%) | +0.6% (-0.1% to +1.6%) | +1.0% (-0.6% to +2.9%) |
+| Scan of a whole table | +0.8% (-0.3% to +2.0%) | -0.1% (-7.0% to +1.2%) | +0.6% (-0.1% to +1.5%) | +0.2% (-0.5% to +1.6%) |
+| Loading 700,000 rows and an index | -1.5% (-3.1% to -0.9%) | -0.7% (-1.0% to -0.3%) | -13.6% (-14.6% to -11.7%) | -13.1% (-14.8% to -10.6%) |
+| Creating 300 tables | -2.0% (-2.3% to -1.7%) | -0.0% (-0.2% to +0.2%) | -7.1% (-8.4% to -5.8%) | -0.1% (-0.7% to +0.3%) |
+| Checkpoint right after that | -4.6% (-6.5% to -3.3%) | -5.1% (-6.4% to -4.6%) | -19.2% (-19.7% to -19.0%) | +0.0% (-0.0% to +0.0%) |
 
-In memory the newest version is not slower than the older ones in anything. Loading a table takes 5.3% less time than with
-four patches and 5.0% less than with six, and creating 300 tables 3.2% less than with four.
+The newest version is not slower than the older ones in anything. In memory, creating 300 tables takes 2.0% less time than
+with four patches, the checkpoint after that 4.6% less, and loading a table 1.5% less.
 
-On a disk it saves more, because a session no longer makes WAL files itself. A write transaction takes 16.4% less time than
-with four patches and 15.4% less than with six, and loading a table 15.0% and 14.8% less. The checkpoint with 300 new tables
-takes 18.5% less than with four.
+On a disk it saves more, because a session no longer makes WAL files itself. A write transaction takes 8.2% less time than
+with four patches and 7.6% less than with six, and loading a table 13.6% and 13.1% less. The checkpoint with 300 new tables
+takes 19.2% less than with four.
 
-One thing became slower there: the scan of a table takes 5.2% longer than with four patches and 4.1% longer than with six.
-It comes right after two seconds of writes, and the newest version finishes 19% more of them, so more pages have changed
-when the scan starts. In memory, where all versions finish the same number, the scans take the same time. We think that this
-is the reason, but have not tested it.
+In a measurement before this one, with seven patches, the scan of a table on a disk took 5.2% longer than with four. Every
+version wrote for two seconds there, so the faster one had changed more pages when the scan began. With the same number of
+write transactions for all the difference is gone: +0.6% (-0.1% to +1.5%).
 
 Raw data: [memory](2026-12-27-map-cost-earlier-memory.json), [disk](2026-12-27-map-cost-earlier-disk.json).
 
