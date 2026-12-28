@@ -9,6 +9,8 @@ four commands, and go back the same way](#switch-and-go-back)**.
 
 Early work. Try it with a copy of your server first, and do not keep production data on it yet.
 
+The main numbers in pictures: [ingotsql.com](https://ingotsql.com).
+
 <p>
 <picture>
   <source media="(max-width: 1279px) and (prefers-color-scheme: dark)" srcset="pictures/pages-narrow-dark.svg">
