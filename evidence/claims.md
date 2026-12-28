@@ -329,6 +329,18 @@ we do not know. The first copy of a table in PostgreSQL's own logical replicatio
 | --- | --- | --- | --- | --- |
 | 41 | The snapshot of a new slot shows every row as it was | 1,000 of 1,000 rows right | 100 rows missing and 100 with their later value, without an error. Through the index 200 are missing | [snapshot](2026-12-28-exported-snapshot.txt) |
 
+### A stopped server, checked without our programs
+
+[docs/format.md](../docs/format.md) describes every byte that we add to a data folder. [read_map.py](../bench/damage/read_map.py)
+follows it in Python, without other packages, and compares every page of a stopped server with the map.
+[read_map_test.py](../bench/damage/read_map_test.py) makes tables of 1 to 5,000 pages, indexes, a second tablespace, copied
+databases and a table of two files. Then it damages nine pages: an old version put back, two pages of other tables, three
+emptied and three with a flipped bit. The two older layouts on that page come from our code and were not tested.
+
+| # | Claim | IngotSQL | PostgreSQL 19.0 | Raw data |
+| --- | --- | --- | --- | --- |
+| 42 | A program that is not ours can find every damaged page of a stopped server | 9 of 9 named, and none of the 20,495 others with an entry | `pg_checksums` names 3 of 9, those with a flipped bit | [output](2026-12-28-file-format.txt) |
+
 ## What it costs
 
 Extra time with the map on, compared with the same build with the map off and with PostgreSQL 19.0. All three ran at the
@@ -652,6 +664,7 @@ sh $T/sandbox.sh bench/connections/middle.py $W/run/attacks --engine postgresql=
 for v in pg19 ours; do make -C extension/table_sum PG_CONFIG=$I/$v/bin/pg_config clean install; done
 CPUS=8 LIMIT=280 sh $T/sandbox.sh bench/switch/switch.py $W/run/switch --vanilla $I/pg19/bin --ours $I/ours/bin --earlier $PG17/bin --seconds 6
 CPUS=8 LIMIT=200 sh $T/sandbox.sh bench/switch/moment.py $W/run/moment --vanilla $I/pg19/bin --ours $I/ours/bin --times 100
+LIMIT=600 sh $T/sandbox.sh $T/read_map_test.py $W/run/format --vanilla $I/pg19/bin --ours $I/ours/bin
 for old in $PG15 $PG16 $PG17 $PG18; do
   LIMIT=900 sh $T/sandbox.sh bench/switch/older.py $W/run/from-${old##*/} --old $old/bin --ours $I/ours/bin --seconds 1
   LIMIT=500 sh $T/sandbox.sh bench/switch/moment.py $W/run/moment-${old##*/} --old $old/bin --ours $I/ours/bin --times 30

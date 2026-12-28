@@ -1,0 +1,31 @@
+bench/damage/read_map_test.py, 2026-12-28, IngotSQL with ten patches and PostgreSQL 19.0. The lines in the middle that begin with a path are the output of read_map.py.
+
+pass sizes 40
+pass two segments 199
+pass new files 20500 pages fit, 131061 have no entry, 0 do not fit []
+pass after changes 20504 pages fit, 131061 have no entry, 0 do not fit []
+pass damage is damage 
+pass exactly the damaged pages 20495 pages fit, 131061 have no entry, 9 do not fit []
+base/5/16384 block 0: its checksum is wrong
+base/5/16389 block 7: it is not the version that was written last
+base/5/16399 block 64: it is empty, but something was written there
+base/5/16404 block 4320: it is not the version that was written last
+base/5/16404_vm block 0: its checksum is wrong
+base/5/16409 block 3: it is empty, but something was written there
+base/5/16437.1 block 131075: it is empty, but something was written there
+base/16435/16394 block 63: it is not the version that was written last
+pg_tblspc/16418/PG_19_202610061/5/16419 block 69: its checksum is wrong
+20495 pages fit, 131061 have no entry, 9 do not fit
+
+pass PostgreSQL's pg_checksums --check names nothing else 3 of 9: base/5/16384 block 0, base/5/16404_vm block 0, pg_tblspc/16418/PG_19_202610061/5/16419 block 69
+pass pg_checksums --map names the same []
+pass the same pages after --map 20495 pages fit, 131061 have no entry, 9 do not fit
+pass pages put back 20504 pages fit, 131061 have no entry, 0 do not fit []
+pass a file that lost its last page 20503 pages fit, 131061 have no entry, 1 do not fit base/16435/16404 block 4999: the file ends before it
+pass page put back 20504 pages fit, 131061 have no entry, 0 do not fit []
+pass a running server is refused the server runs or was not stopped cleanly
+pass no id after a start without the map there is no integrity map
+pass after pg_checksums --map 20568 pages fit, 131061 have no entry, 0 do not fit []
+pass only empty pages are without an entry 131061
+pass the server still reads all 
+all passed
