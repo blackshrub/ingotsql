@@ -1,0 +1,304 @@
+{
+ "version_15": {
+  "first_server": "15.20",
+  "comparisons": 30,
+  "equal": 30,
+  "looked_for_waiting_clients": 15308,
+  "saw_the_tool": 14156,
+  "saw_waiting_clients": 0,
+  "saw_the_planted_wait": true,
+  "seconds": 180.3,
+  "clients": 37,
+  "transactions_committed": 600035,
+  "clients_with_an_error": 0,
+  "held_up_by_a_lock": 10,
+  "waited_until_the_lock_was_gone": 10,
+  "commit_that_hung": {
+   "hung": true,
+   "equal": true,
+   "compare_waited_for_it": true
+  },
+  "one_changed_row": {
+   "found": true,
+   "said": [
+    "DIFFERENT: 8 tables with 872983 rows in 2 databases.",
+    "  postgres, first server: 20001 rows, number 47b44bb795d14b41145fb94474424844 in public.account",
+    "  postgres, second server: 20001 rows, number e75cdef57d549ca28e821d786a456f27 in public.account"
+   ],
+   "equal_when_it_was_changed_back": true
+  },
+  "equal_after_the_clients_stopped": true,
+  "balances_right_on_both": true,
+  "transactions_sent_before_their_commit": 207,
+  "committed_during_the_three_comparisons_after_them": {
+   "postgres": [ 11441, 9778, 13217 ],
+   "other": [ 5138, 4308, 6533 ]
+  },
+  "seconds_of_each_comparison": [ 6.98, 4.07, 7.8, 4.99, 4.41, 5.49, 3.61, 6.57, 6.72, 6.71, 3.92, 7.84, 4.58, 6.29, 7.91, 4.78, 6.01, 7.07, 7.22, 5.17, 6.95, 5.59, 5.87, 7.18, 5.4, 5.21, 6.22, 4.19, 6.11, 7.36 ],
+  "committed_during_each_comparison": {
+   "postgres": [ 6585, 5660, 14491, 9244, 8909, 9546, 7473, 14198, 13190, 13542, 8144, 16524, 9210, 13087, 17413, 10006, 13137, 15186, 13407, 11094, 12110, 9876, 9828, 14782, 10983, 8988, 11359, 8944, 12496, 13547 ],
+   "other": [ 6953, 3706, 10073, 4997, 4166, 6034, 3335, 6981, 9415, 6845, 4063, 9005, 4543, 5791, 8270, 4447, 5071, 7365, 8262, 4683, 7706, 6360, 7044, 9260, 5230, 4762, 8183, 4369, 5741, 8538 ]
+  },
+  "wrong": [],
+  "passed": true
+ },
+ "version_16": {
+  "first_server": "16.16",
+  "comparisons": 30,
+  "equal": 30,
+  "looked_for_waiting_clients": 14353,
+  "saw_the_tool": 13214,
+  "saw_waiting_clients": 0,
+  "saw_the_planted_wait": true,
+  "seconds": 179.0,
+  "clients": 37,
+  "transactions_committed": 614638,
+  "clients_with_an_error": 0,
+  "held_up_by_a_lock": 10,
+  "waited_until_the_lock_was_gone": 10,
+  "commit_that_hung": {
+   "hung": true,
+   "equal": true,
+   "compare_waited_for_it": true
+  },
+  "one_changed_row": {
+   "found": true,
+   "said": [
+    "DIFFERENT: 8 tables with 867269 rows in 2 databases.",
+    "  postgres, first server: 20001 rows, number c18bb15e8b4cf5e5098b6bd8b1bff339 in public.account",
+    "  postgres, second server: 20001 rows, number bb4e173dc0be70c8a8b0868d53153f84 in public.account"
+   ],
+   "equal_when_it_was_changed_back": true
+  },
+  "equal_after_the_clients_stopped": true,
+  "balances_right_on_both": true,
+  "transactions_sent_before_their_commit": 195,
+  "committed_during_the_three_comparisons_after_them": {
+   "postgres": [ 14784, 12266, 10115 ],
+   "other": [ 6153, 4835, 4220 ]
+  },
+  "seconds_of_each_comparison": [ 2.93, 4.32, 6.47, 3.94, 6.93, 7.68, 4.9, 6.37, 8.0, 4.74, 5.82, 5.76, 3.89, 6.49, 5.93, 4.88, 4.59, 6.63, 7.58, 4.34, 6.86, 5.22, 5.11, 8.97, 6.9, 4.9, 6.39, 7.73, 5.43, 7.27 ],
+  "committed_during_each_comparison": {
+   "postgres": [ 4798, 7525, 11051, 8928, 15119, 14168, 10056, 15112, 18063, 10043, 13112, 13242, 8658, 14943, 13805, 9538, 10461, 14993, 16558, 9168, 14282, 10334, 11101, 18989, 14668, 10495, 10257, 17034, 11373, 14410 ],
+   "other": [ 3127, 4892, 7100, 3606, 5966, 8406, 4296, 5957, 9413, 4974, 5274, 6204, 2675, 6092, 5889, 4450, 4381, 6974, 6250, 3672, 6833, 5569, 4950, 9492, 6149, 4169, 7464, 7233, 4999, 6998 ]
+  },
+  "wrong": [],
+  "passed": true
+ },
+ "version_17": {
+  "first_server": "17.12",
+  "comparisons": 30,
+  "equal": 30,
+  "looked_for_waiting_clients": 15430,
+  "saw_the_tool": 14065,
+  "saw_waiting_clients": 0,
+  "saw_the_planted_wait": true,
+  "seconds": 228.8,
+  "clients": 37,
+  "transactions_committed": 840689,
+  "clients_with_an_error": 0,
+  "held_up_by_a_lock": 10,
+  "waited_until_the_lock_was_gone": 10,
+  "commit_that_hung": {
+   "hung": true,
+   "equal": true,
+   "compare_waited_for_it": true
+  },
+  "one_changed_row": {
+   "found": true,
+   "said": [
+    "DIFFERENT: 8 tables with 1117600 rows in 2 databases.",
+    "  postgres, first server: 20001 rows, number e6b8af663352a3f1a292af4d3879f352 in public.account",
+    "  postgres, second server: 20001 rows, number b393089316bca27f087785c5c5fe3c7a in public.account"
+   ],
+   "equal_when_it_was_changed_back": true
+  },
+  "equal_after_the_clients_stopped": true,
+  "balances_right_on_both": true,
+  "transactions_sent_before_their_commit": 253,
+  "committed_during_the_three_comparisons_after_them": {
+   "postgres": [ 12477, 7944, 15057 ],
+   "other": [ 6157, 5492, 8081 ]
+  },
+  "seconds_of_each_comparison": [ 6.69, 6.42, 5.88, 6.31, 6.22, 6.29, 6.07, 7.0, 7.49, 8.29, 6.82, 7.3, 8.01, 7.19, 7.21, 8.09, 5.22, 8.25, 7.21, 5.82, 6.97, 6.42, 6.6, 13.39, 9.38, 8.23, 11.81, 15.15, 5.05, 5.8 ],
+  "committed_during_each_comparison": {
+   "postgres": [ 8334, 11411, 12682, 16016, 14213, 15769, 16975, 18790, 19493, 22059, 20167, 19418, 21123, 21336, 20042, 20874, 12777, 18498, 18757, 12974, 15622, 16239, 15104, 35772, 21746, 20643, 32728, 29119, 5558, 7964 ],
+   "other": [ 7128, 7696, 5543, 5835, 5708, 5935, 5972, 6359, 8494, 8701, 6523, 7015, 7185, 5325, 7533, 7270, 5246, 8709, 6933, 5349, 7568, 6235, 6237, 14094, 8216, 6582, 12088, 12916, 7467, 8060 ]
+  },
+  "wrong": [],
+  "passed": true
+ },
+ "version_18": {
+  "first_server": "18.7",
+  "comparisons": 30,
+  "equal": 30,
+  "looked_for_waiting_clients": 14814,
+  "saw_the_tool": 13641,
+  "saw_waiting_clients": 0,
+  "saw_the_planted_wait": true,
+  "seconds": 190.9,
+  "clients": 37,
+  "transactions_committed": 669721,
+  "clients_with_an_error": 0,
+  "held_up_by_a_lock": 10,
+  "waited_until_the_lock_was_gone": 10,
+  "commit_that_hung": {
+   "hung": true,
+   "equal": true,
+   "compare_waited_for_it": true
+  },
+  "one_changed_row": {
+   "found": true,
+   "said": [
+    "DIFFERENT: 8 tables with 927749 rows in 2 databases.",
+    "  postgres, first server: 20001 rows, number 0d7465cc2bc08db95dbf17c2cd9bd2f1 in public.account",
+    "  postgres, second server: 20001 rows, number 02148e26f7eb1b3f51f0a46352eedbdb in public.account"
+   ],
+   "equal_when_it_was_changed_back": true
+  },
+  "equal_after_the_clients_stopped": true,
+  "balances_right_on_both": true,
+  "transactions_sent_before_their_commit": 216,
+  "committed_during_the_three_comparisons_after_them": {
+   "postgres": [ 16357, 15009, 15397 ],
+   "other": [ 6433, 5443, 6725 ]
+  },
+  "seconds_of_each_comparison": [ 4.19, 5.63, 8.21, 4.78, 4.61, 7.26, 5.89, 3.45, 6.12, 4.82, 4.19, 6.9, 4.89, 6.59, 5.6, 4.41, 5.3, 7.28, 4.44, 5.37, 8.51, 7.72, 10.13, 9.72, 7.29, 5.69, 5.93, 8.37, 6.82, 8.7 ],
+  "committed_during_each_comparison": {
+   "postgres": [ 6241, 9791, 14545, 9960, 9687, 13320, 13916, 8664, 13471, 11103, 9745, 16605, 11614, 16020, 12001, 9542, 12613, 16554, 10247, 11264, 18981, 16216, 22022, 20228, 15580, 12804, 12580, 17655, 14723, 18765 ],
+   "other": [ 5111, 6172, 8238, 4397, 3991, 7167, 5394, 2956, 6838, 4508, 3403, 6996, 4331, 5552, 5903, 3690, 4863, 7368, 3238, 4774, 9004, 6656, 9022, 11989, 6301, 4570, 5806, 7625, 5649, 8344 ]
+  },
+  "wrong": [],
+  "passed": true
+ },
+ "planted_mistakes": {
+  "what arrived after the place in the log counts too": {
+   "first_server": "17.12",
+   "comparisons": 9,
+   "equal": 0,
+   "looked_for_waiting_clients": 4147,
+   "saw_the_tool": 3830,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 41.5,
+   "clients": 37,
+   "transactions_committed": 132939,
+   "clients_with_an_error": 0,
+   "held_up_by_a_lock": 3,
+   "waited_until_the_lock_was_gone": 3,
+   "seconds_of_each_comparison": [ 5.35, 4.06, 4.98, 4.15, 3.29, 4.45, 3.82, 5.42, 5.31 ],
+   "committed_during_each_comparison": {
+    "postgres": [ 11445, 10490, 8209, 4201, 3110, 5703, 7629, 13692, 10724 ],
+    "other": [ 6929, 5184, 6341, 4832, 3497, 7373, 5816, 5158, 7293 ]
+   },
+   "wrong": [
+    "DIFFERENT: 8 tables with 106557 rows in 2 databases.\n  other, first server: 20001 rows, number c8922b7293992dc664ea70b62efdd018 in public.account\n  other, first server: 5076 rows, number eabf0c813f178db8d08b6bd302305224 in public.history\n  other, first server: 20000 rows, number b263d5c3b3b97b86b50c945bcf52e927 in public.stock\n  other, second server: 20001 rows, number cd2751e09d45508db322f6aad8be",
+    "DIFFERENT: 8 tables with 130050 rows in 2 databases.\n  other, first server: 20001 rows, number 7cdd34f3dcb55ba80529518e2da196cf in public.account\n  other, first server: 10905 rows, number a40f638f9de55ffe520fa816431ec917 in public.history\n  other, first server: 20000 rows, number 2b609b0adb81b8bf12a8ea8dfd36aa41 in public.stock\n  other, second server: 20001 rows, number 37ebec6ddb20914a2048af4c08a",
+    "DIFFERENT: 8 tables with 145225 rows in 2 databases.\n  other, first server: 20001 rows, number 4c32d7bc53c36e5087edcd0447aa36bc in public.account\n  other, first server: 14143 rows, number 8c6f1b97b99180942af1509e7db8768e in public.history\n  other, first server: 20000 rows, number 377188719cc5e9093f520c01ddc2d676 in public.stock\n  other, second server: 20001 rows, number c7353cfad269d995e243a367192",
+    "DIFFERENT: 8 tables with 169008 rows in 2 databases.\n  other, first server: 20001 rows, number 1d019f23c01d5a39bfaebfbe2d626dd7 in public.account\n  other, first server: 19660 rows, number 4819c8804c0e20f89ffdc8e46387118f in public.history\n  other, first server: 20000 rows, number 97045b40e43c91b67f320db68e00974a in public.stock\n  other, second server: 20001 rows, number 72f1abab4f7760791b5bd43b73d",
+    "DIFFERENT: 8 tables with 182665 rows in 2 databases.\n  other, first server: 20001 rows, number 20f07729905dc986900a142106631046 in public.account\n  other, first server: 22636 rows, number 7aa3d6899702c556918758c6115f6184 in public.history\n  other, first server: 20000 rows, number 9a2eeb432bcfd956235f71145a08b21f in public.stock\n  other, second server: 20001 rows, number ea0d041fd4efde42eba813cc585",
+    "DIFFERENT: 8 tables with 196711 rows in 2 databases.\n  other, first server: 20001 rows, number 216c08850154955324eb21464f9e37ae in public.account\n  other, first server: 26963 rows, number f26430faf410b16f3b25ac171198eb7d in public.history\n  other, first server: 20000 rows, number c50293525aeef1505d26ce8057e07057 in public.stock\n  other, second server: 20001 rows, number e79d4b66bc5d47102acffc16819",
+    "DIFFERENT: 8 tables with 217610 rows in 2 databases.\n  other, first server: 20001 rows, number fc76f07a800339ff682aa6deeb39b861 in public.account\n  other, first server: 32449 rows, number 0e189e10329d323c5de5ca1f30343d86 in public.history\n  other, first server: 20000 rows, number b6cfae4ac0c97d2cdef301aeb59efa96 in public.stock\n  other, second server: 20001 rows, number 92ddab0feaee52da6093a05246f",
+    "DIFFERENT: 8 tables with 239690 rows in 2 databases.\n  other, first server: 20001 rows, number eb57609fe4c9aec0bff2934154f8d395 in public.account\n  other, first server: 35839 rows, number 07742e7106f61ece47a1ea4b81fbe6c4 in public.history\n  other, first server: 20000 rows, number 0e6a9f66635b185bcbfd3551004d09ef in public.stock\n  other, second server: 20001 rows, number da7ec64e97158218d6a27ff507e",
+    "DIFFERENT: 8 tables with 262177 rows in 2 databases.\n  other, first server: 20001 rows, number cda70df2ef2568ae352b78208ed58028 in public.account\n  other, first server: 40304 rows, number 857606b1413a97c5a907ccc2736092c3 in public.history\n  other, first server: 20000 rows, number 5f191236fb9c8679d3a403dce4183e58 in public.stock\n  other, second server: 20001 rows, number 4562b28f01ce21e7fa6b468ba96"
+   ],
+   "passed": false
+  },
+  "the changes before that place are not waited for": {
+   "first_server": "17.12",
+   "comparisons": 9,
+   "equal": 0,
+   "looked_for_waiting_clients": 3128,
+   "saw_the_tool": 2793,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 41.7,
+   "clients": 37,
+   "transactions_committed": 136254,
+   "clients_with_an_error": 0,
+   "held_up_by_a_lock": 3,
+   "waited_until_the_lock_was_gone": 2,
+   "seconds_of_each_comparison": [ 8.39, 3.21, 5.0, 3.52, 3.54, 3.31, 5.3, 5.99, 2.61 ],
+   "committed_during_each_comparison": {
+    "postgres": [ 22148, 8335, 4880, 4071, 3351, 5219, 13845, 16310, 5097 ],
+    "other": [ 9889, 3626, 4761, 5378, 3436, 5906, 5808, 5136, 3803 ]
+   },
+   "wrong": [
+    "DIFFERENT: 8 tables with 123521 rows in 2 databases.\n  postgres, first server: 20001 rows, number 6b2664ed73700ceca8264da8be778819 in public.account\n  postgres, first server: 37647 rows, number 10e133b46beb426c2805a9cc2822c7cc in public.history\n  postgres, first server: 20000 rows, number c826227a494c0b437430b968f874276a in public.stock\n  postgres, second server: 20001 rows, number 4a3df75138fd981",
+    "DIFFERENT: 8 tables with 142018 rows in 2 databases.\n  postgres, first server: 20001 rows, number 7181dd525bd48cbc0d8e6a3aa6f052a3 in public.account\n  postgres, first server: 50269 rows, number bbc5debc991c83c09ca8544945125799 in public.history\n  postgres, first server: 20000 rows, number 2991cb6d3540eab257f7c075996cab3b in public.stock\n  postgres, second server: 20001 rows, number 441b41c1b0dd334",
+    "DIFFERENT: 8 tables with 162140 rows in 2 databases.\n  other, first server: 20001 rows, number af5f7ae570ae787d037b2442b4b7b5bf in public.account\n  other, first server: 15289 rows, number cf095ab652e8e7600e35188d5e186e87 in public.history\n  other, first server: 20000 rows, number 444f5d0fa3de61507274e54fbfec7bb8 in public.stock\n  other, second server: 20001 rows, number d5e22d027326c564dec21913d72",
+    "DIFFERENT: 8 tables with 175316 rows in 2 databases.\n  postgres, first server: 20001 rows, number 1a31e7c2d4edc9658d5ac262a9fed88b in public.account\n  postgres, first server: 75809 rows, number a986551e4bda526b79738eff486530f0 in public.history\n  postgres, first server: 20000 rows, number af44899f62ae350e9a35e89d1efac530 in public.stock\n  postgres, second server: 20001 rows, number 3bb99b1742c99d1",
+    "DIFFERENT: 8 tables with 187122 rows in 2 databases.\n  postgres, first server: 20001 rows, number 35f2ffe8c5bd2d9e2039dfdf6257bea9 in public.account\n  postgres, first server: 84044 rows, number 7a66625cddd99f2dc18b7eb9844b1b21 in public.history\n  postgres, first server: 20000 rows, number 1b06f9b61a9c13c883f672781170dc30 in public.stock\n  postgres, second server: 20001 rows, number d72c85220d1425e",
+    "DIFFERENT: 8 tables with 203210 rows in 2 databases.\n  other, first server: 20001 rows, number 4e045503b1ec48ddb10d880d83e54b77 in public.account\n  other, first server: 27187 rows, number 2609e352ef6a131215b6b39e816727d2 in public.history\n  other, first server: 20000 rows, number 430eafb836c0ebffe62171ddd8d9a491 in public.stock\n  other, second server: 20001 rows, number 119b9769872f1b9feca3e0edb33",
+    "DIFFERENT: 8 tables with 224556 rows in 2 databases.\n  postgres, first server: 20001 rows, number 47f8450b7b1b67b3d064e2f8409546b8 in public.account\n  postgres, first server: 114018 rows, number 51933aa51b5431dc61073fd7fab74dc6 in public.history\n  postgres, first server: 20000 rows, number e4c6bcdc0c1657689952c09023f154c2 in public.stock\n  postgres, second server: 20001 rows, number 372018d5d68d24",
+    "DIFFERENT: 8 tables with 253293 rows in 2 databases.\n  postgres, first server: 20001 rows, number f8c6171f26f8bba33830a2f331373663 in public.account\n  postgres, first server: 138088 rows, number 3edea3572ed52f92d37e36e6f84153e5 in public.history\n  postgres, first server: 20000 rows, number 49c7682b44c4229d170e584c11d3503d in public.stock\n  postgres, second server: 20001 rows, number 6fefdf807c16c7",
+    "DIFFERENT: 8 tables with 266245 rows in 2 databases.\n  postgres, first server: 20001 rows, number c5720f6c926dab9191bea0e3a3f07867 in public.account\n  postgres, first server: 148491 rows, number 4ddf6c43d39ad4ed593acfae2c898938 in public.history\n  postgres, first server: 20000 rows, number ef053af16015734553bb0ac1a84826c3 in public.stock\n  postgres, second server: 20001 rows, number f6fd32af525e28"
+   ],
+   "passed": false
+  },
+  "nothing keeps old rows on the new server until the snapshot is there": {
+   "first_server": "17.12",
+   "comparisons": 9,
+   "equal": 0,
+   "looked_for_waiting_clients": 5763,
+   "saw_the_tool": 5452,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 73.9,
+   "clients": 37,
+   "transactions_committed": 238452,
+   "clients_with_an_error": 0,
+   "held_up_by_a_lock": 3,
+   "waited_until_the_lock_was_gone": 3,
+   "seconds_of_each_comparison": [ 2.55, 2.3, 10.58, 9.22, 4.8, 13.78, 13.29, 4.0, 12.8 ],
+   "committed_during_each_comparison": {
+    "postgres": [ 5744, 6090, 22112, 9669, 7594, 31598, 27554, 8177, 27771 ],
+    "other": [ 2783, 2214, 13603, 12201, 10732, 17796, 11406, 3395, 12239 ]
+   },
+   "wrong": [
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3819968 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3821951 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3825890 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3831711 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3841383 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3846669 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3859284 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3863713 is not running anymore.\n",
+    "ingotsql-switch: ERROR:  could not import the requested snapshot DETAIL:  The source process with PID 3868308 is not running anymore.\n"
+   ],
+   "passed": false
+  },
+  "a commit that the log has already, but that still counts as running, stays hidden": {
+   "first_server": "17.12",
+   "comparisons": 9,
+   "equal": 0,
+   "looked_for_waiting_clients": 3386,
+   "saw_the_tool": 3155,
+   "saw_waiting_clients": 0,
+   "saw_the_planted_wait": true,
+   "seconds": 34.4,
+   "clients": 37,
+   "transactions_committed": 106211,
+   "clients_with_an_error": 0,
+   "held_up_by_a_lock": 3,
+   "waited_until_the_lock_was_gone": 3,
+   "seconds_of_each_comparison": [ 4.32, 2.93, 5.07, 2.47, 3.62, 5.02, 3.19, 2.42, 4.79 ],
+   "committed_during_each_comparison": {
+    "postgres": [ 5220, 6856, 12144, 2424, 3686, 4866, 3975, 5162, 11303 ],
+    "other": [ 5640, 3699, 7160, 2840, 3317, 6633, 6018, 3882, 6363 ]
+   },
+   "wrong": [
+    "DIFFERENT: 8 tables with 102410 rows in 2 databases.\n  other, first server: 20001 rows, number 496a5673f7644f92ee12831460f7c0c6 in public.account\n  other, first server: 5010 rows, number 5eb0b9e98bb819ede2fb6f9c9800653b in public.history\n  other, first server: 20000 rows, number 5e0ec82df6b323a2c1801f76ac3da977 in public.stock\n  other, second server: 20001 rows, number ac81b8e904d63bb7c4e6044dd095",
+    "DIFFERENT: 8 tables with 117312 rows in 2 databases.\n  other, first server: 20001 rows, number 160fcb8f5551a81fdc580cbbda15eba2 in public.account\n  other, first server: 8405 rows, number cd14f819aaf5978046d977c051c1dede in public.history\n  other, first server: 20000 rows, number a18720bcf222cb1e963dba910f8cd573 in public.stock\n  other, second server: 20001 rows, number bcbb157cc02395ad7633beb86c0b",
+    "DIFFERENT: 8 tables with 134595 rows in 2 databases.\n  other, first server: 20001 rows, number 35c301cbfc7f56ef93d6107e5e6885de in public.account\n  other, first server: 12318 rows, number 56b4f4e461a424e0efaf52cd15dd19e9 in public.history\n  other, first server: 20000 rows, number 5ec07a9e27a71408648a09a894a43cac in public.stock\n  other, second server: 20001 rows, number 08f24ebe938464434dd282a480b",
+    "DIFFERENT: 8 tables with 155674 rows in 2 databases.\n  other, first server: 20001 rows, number 7032ac041aef42d22c5c6f7b62c42ae2 in public.account\n  other, first server: 17695 rows, number db843ce28734116edba89feb4edc94f2 in public.history\n  other, first server: 20000 rows, number 9c215a4d676ab2f962331013ba7509f4 in public.stock\n  other, second server: 20001 rows, number dad8d934780f49da5f0a5d8dfe1",
+    "DIFFERENT: 8 tables with 167993 rows in 2 databases.\n  other, first server: 20001 rows, number ceee04512bd2aaa5370c8486345625ce in public.account\n  other, first server: 19413 rows, number fd771ed0ac14d390c7fb8605a2875417 in public.history\n  other, first server: 20000 rows, number 1248f693a328c46cfdc2c3a5590c1dfa in public.stock\n  other, second server: 20001 rows, number 3c60150a33c41aecec5a2c8a9c1",
+    "DIFFERENT: 8 tables with 182704 rows in 2 databases.\n  other, first server: 20001 rows, number 9ab0a7e9e9028b6980ef8a379ab5a05f in public.account\n  other, first server: 22600 rows, number 1941edba9dbdfaff53111526b8721eb9 in public.history\n  other, first server: 20000 rows, number a163f8fb8f794cb65df57cbb38c59e20 in public.stock\n  other, second server: 20001 rows, number 514ef8e1aaee099f26b6e0b0c64",
+    "DIFFERENT: 8 tables with 196962 rows in 2 databases.\n  other, first server: 20001 rows, number 3eb681ac59cad17fcc8690f6b67df010 in public.account\n  other, first server: 27555 rows, number abafc34598e9c2223926659c1849bf8b in public.history\n  other, first server: 20000 rows, number f6c9f4c18ce2d7304c360206bc2da122 in public.stock\n  other, second server: 20001 rows, number d7abd612ed9bf460cec1dee4852",
+    "ingotsql-switch: ERROR:  invalid snapshot data in file \"pg_snapshots/00000044-00000005-1\"\n",
+    "DIFFERENT: 8 tables with 222841 rows in 2 databases.\n  other, first server: 20001 rows, number f67cf7fd70b3a8338fe6f8310dc28ed5 in public.account\n  other, first server: 35129 rows, number 747cf4d158f9807a0bc491458eae79b5 in public.history\n  other, first server: 20000 rows, number 139ce6ca6a622a653223fefbfa5db301 in public.stock\n  other, second server: 20001 rows, number 9d5c42946e427ad132d7aaf17dd"
+   ],
+   "passed": false
+  }
+ }
+}

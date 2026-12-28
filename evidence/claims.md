@@ -1,7 +1,7 @@
 # Claims
 
-A claim counts only when it has a row here with its test and its raw data. Every number below was measured on 2026-12-26
-or 2026-12-27 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on. What the integrity
+A claim counts only when it has a row here with its test and its raw data. Every number below was measured from 2026-12-26
+to 2026-12-28 on one machine (Xeon Gold 6138, 64 threads, shared with other work), with data checksums on. What the integrity
 map costs and the transactions were measured on a rented server that did nothing else.
 
 ## Proven
@@ -9,7 +9,7 @@ map costs and the transactions were measured on a rented server that did nothing
 600 pages were damaged on the disk while both servers were stopped, 100 for each kind in the list below. Then the servers
 started again, and every row on those pages was asked for by primary key.
 
-| # | Claim | Ours | PostgreSQL 19.0 | pgrust 0.4-beta | Raw data |
+| # | Claim | IngotSQL | PostgreSQL 19.0 | pgrust 0.4-beta | Raw data |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Without a standby, no damaged page gives a wrong answer | 600 errors, 0 wrong | 300 errors, 300 wrong | 300 errors, 300 wrong | [damage](2026-12-26-damage.json) |
 | 2 | With a standby, the query gets the right answer | 600 right | 300 errors, 300 wrong | 300 errors, 300 wrong | [damage](2026-12-26-damage.json) |
@@ -29,7 +29,7 @@ settings 12 checks in 6 of the 59 files of `src/test/recovery` fail, and 33 chec
 at a failure. All 12 expect that old WAL is removed at once, or that a replication slot becomes invalid because its WAL is
 gone. `crash_recovery_margin` keeps that WAL a minute longer.
 
-The other rows show the first measurements: rows 1 to 7 with one patch, rows 9 and 10 with three, rows 11 to 15 with four.
+IngotSQL is PostgreSQL 19.0 with nine patches, which came one after another. The other rows show the first measurements: rows 1 to 7 with one patch, rows 9 and 10 with three, rows 11 to 15 with four.
 The tests ran again with every later patch. The files of row 7 hold only names and results, so they are the same for every
 version.
 
@@ -98,7 +98,7 @@ Some disks say that a flush is done while the data is still in their cache. In t
 flushes at the moment of the power cut. Both databases have a synchronous standby on a disk that tells the truth, and both
 primaries start again on what is left.
 
-| # | Claim | Ours | PostgreSQL 19.0 |
+| # | Claim | IngotSQL | PostgreSQL 19.0 |
 | --- | --- | --- | --- |
 | 11 | No confirmed transaction is lost | 400 cuts, 0 of 16,772 lost | 400 cuts, 2,174 of 19,093 lost |
 | 12 | The primary starts and all its answers are right | 399 of 400 | 109 of 400 |
@@ -141,7 +141,7 @@ WAL, restores a backup, or starts a copy of the data directory. Each situation h
 with every confirmed transaction and the standby follows it. In 9 the start is refused, also at the second try. In 5
 transactions are gone, because nobody has them or because the owner decided to go on without them, and the log must say so.
 
-| # | Claim | Ours | PostgreSQL 19.0 |
+| # | Claim | IngotSQL | PostgreSQL 19.0 |
 | --- | --- | --- | --- |
 | 15 | Every staged failure ends as it should | 60 of 60 | 29 of 60 |
 
@@ -173,7 +173,7 @@ change the same few pages for 12 seconds while the disk damages one after the ot
 its page back. In 4 the page is not needed any more and recovery has to go on. In 3 nobody can give the right page, and
 queries have to say so. In 1 a sequence must not give a value twice.
 
-| # | Claim | Ours | PostgreSQL 19.0 |
+| # | Claim | IngotSQL | PostgreSQL 19.0 |
 | --- | --- | --- | --- |
 | 16 | Every situation with a damaged page on the standby ends as it should | 22 of 22 | 3 of 22 |
 
@@ -237,7 +237,7 @@ file is then missing, and with it the commits in it.
 them are in that file or a commit has to wait, kills all processes, gives the file its old name back and starts the server
 again ([raw data](2026-12-27-new-wal-name.json)).
 
-| # | Claim | Ours | PostgreSQL 19.0 |
+| # | Claim | IngotSQL | PostgreSQL 19.0 |
 | --- | --- | --- | --- |
 | 18 | No confirmed transaction is lost when the power goes in that moment | 0 of 75 with an old file, 0 of 17 with a file made in advance. The commit waits | 3 of 74 lost with an old file |
 
@@ -251,7 +251,7 @@ their key with ML-KEM (FIPS 203). OpenSSL 3.5 does this by itself. The default o
 off, and our eighth patch switches it on. All cryptography comes from OpenSSL. Both servers ran with the settings that
 `initdb` leaves, and with OpenSSL 3.5.10 on both sides.
 
-| # | Claim | Ours | PostgreSQL 19.0 | Raw data |
+| # | Claim | IngotSQL | PostgreSQL 19.0 | Raw data |
 | --- | --- | --- | --- | --- |
 | 19 | The key exchange uses ML-KEM without any setting | X25519MLKEM768, also when the client offers it only as its second choice | X25519 | [connections](2026-12-27-eight-patches-connections.json) |
 | 20 | Password logins work with every kind of server certificate | 4 of 4: RSA, Ed25519, ML-DSA-65, ML-DSA-87 | 1 of 4: RSA. The others end with "could not find digest for NID UNDEF" | the same file |
@@ -280,9 +280,40 @@ we planted in the tool, and the test noticed all of them.
 | 23 | Both servers have the same content, while people write | equal 3 of 3 times, and one changed row was found | the same file |
 | 24 | The tool refuses where going on would lose data | 6 of 6: another major version, a missing extension, a role that sees less, an old server that still runs, one that was killed, one that went on alone | the same file |
 | 25 | `pg_upgrade` from PostgreSQL 15.20, 16.16, 17.12 and 18.7 keeps every table as it was | 4 of 4, one number per table | [upgrade](2026-12-27-seven-patches-upgrade.txt) |
-| 26 | It works with the packages that people have: PostgreSQL 19 from apt.postgresql.org on Ubuntu 24.04, there and back, and an upgrade from PostgreSQL 16 | 21 of 21 steps, with German messages on both servers | [packages](2026-12-27-nine-patches-switch-packages.txt) |
+| 26 | It works with the packages that people have: PostgreSQL 19 from apt.postgresql.org and PostgreSQL 16 from Ubuntu 24.04, there and back, and an upgrade from that 16 | 37 of 37 steps, with German messages on both servers | [packages](2026-12-28-switch-packages.txt) |
 | 27 | Comparing makes nobody wait | equal 100 of 100 times while 32 clients committed 125,130 transactions. The test looked 9,751 times for a client that waits for the tool, and there was none. No client got an error | [moment](2026-12-27-eight-patches-moment.json) |
 | 28 | An old page is noticed after the move, even if nobody has changed it since. `join` fills the map before the first start | 1 of 1. In PostgreSQL its checksum is right (rows 1 to 3) | [switch](2026-12-27-nine-patches-switch.json) |
+
+The tool is newer than these files, because it has learned the way from version 15 to 18 since. The version that is here now
+gave the same: [0 of 111,790 lost, 0 twice](2026-12-28-switch-same-version.json), and equal
+[100 of 100 times](2026-12-28-switch-same-version-moment.json) while 32 clients committed 70,104 transactions.
+In the same test the disk of the PostgreSQL 19 standby loses one write. PostgreSQL reads that table without an error, and
+`compare` names it.
+
+### From PostgreSQL 15 to 18, and back
+
+The files of these versions are different, so `ingotsql-switch` uses logical replication. [older.py](../bench/switch/older.py) moves PostgreSQL
+15.20, 16.16, 17.12 and 18.7 to our build, back, and to our build again, while clients transfer money. They connect again by themselves
+and ask whether their last transaction arrived. 28 times something goes wrong in the middle: a signal stops the tool, a server is
+killed or does not answer, a login is refused, a client holds a lock. Then `take-over` has to finish the move, or everything
+has to be as before. The longest pause in these files is 22.8 s, on the shared machine and with these faults. It says nothing
+about speed. Two of the runs (from 16, and from 15 to an unmodified 19) are second runs. In the first ones the test itself failed:
+once it wanted to stop a process that had just ended, once it put `psql` back before the tool missed it.
+
+| # | Claim | Result | Raw data |
+| --- | --- | --- | --- |
+| 29 | No confirmed transaction is lost or done twice | 0 of 1,087,645 lost, 0 twice | from [15](2026-12-28-switch-from-15.txt), [16](2026-12-28-switch-from-16.txt), [17](2026-12-28-switch-from-17.txt) and [18](2026-12-28-switch-from-18.txt) |
+| 30 | At no moment do both servers accept changes | 0 of 77,768 looks | the same files |
+| 31 | After something went wrong in the middle, one server accepts changes and the other one follows, at once or after the next `take-over` | 28 of 28 times on each version | the same files |
+| 32 | Comparing makes nobody wait here too, and locks no table | equal 30 of 30 times on each version while 32 clients wrote. The test looked 59,905 times for a client that waits for the tool, and there was none. Four mistakes that we planted in the tool were noticed in 36 of 36 comparisons | [moment](2026-12-28-older-versions-moment.json) |
+| 33 | `compare` says equal only when it can know it. Its login may not replicate, a second subscription runs, a table is still being copied, no slot is free, a prepared transaction stays open | 30 of 30 checks on each version | [obstacles](2026-12-28-older-versions-obstacles.json) |
+| 34 | A client that begins its transactions with `READ WRITE`, as `lib/pq` does, writes nothing on the server that is closed. The setting `default_transaction_read_only` alone does not stop it | every write refused, there and on the way back, and every confirmed row on both servers | [mistakes](2026-12-28-older-versions-mistakes.txt) |
+| 35 | What people do by mistake does no harm: an address that leads to another server, two `take-over` at once, a table, view, role or grant changed on one server only. The tool refuses and names it, and nothing has changed | 94 of 94 checks on each version, with the rows above and below | the same file |
+| 36 | A table made after `join` loses no rows either, while somebody's transaction that wrote to it is open. PostgreSQL before 15.13, 16.9 and 17.5 forgets its later changes then, and says nothing | every confirmed row is there, on 17.4 too. Without the lock that the tool takes for a moment, 250 of 280 rows were missing there | the same file |
+| 37 | The same change on both servers can still give them different rows: a new column that each one fills with `now()` or a random value, or a table that gets another name while somebody writes to it. `take-over` stops and names the column or the table | it named the four columns and the table, and none of the four columns that are the same on both: empty, with a constant, or only longer | the same file |
+| 38 | A standby that takes the place of the closed server refuses every write too, also from a session that was there before. It goes on following, and `take-over` back to it works | every write refused, and a later row arrived | the same file |
+| 39 | When `take-over` is killed at the worst moment and somebody still writes on the old server, the next `take-over` or `finish` names the tables | both named them, and the old server refused every write from then on | the same file |
+| 40 | This is no advantage over PostgreSQL 19: with an unmodified 19.0 as the new server the test of rows 29 to 31 passes too | 0 of 608,888 lost, 0 twice | from [15](2026-12-28-switch-from-15-to-postgresql-19.txt) and [17](2026-12-28-switch-from-17-to-postgresql-19.txt) |
 
 ## What it costs
 
@@ -355,7 +386,7 @@ slices of 3 seconds that run at the same moment for both. The difference is the 
 not the ratio of the two columns before it. The interval holds 95%, or it is the lowest and the highest of 3 runs. Raw data:
 [first minute and starts](2026-12-26-margin.json), [after 100 s of load](2026-12-26-margin-warm.json).
 
-| Situation | PostgreSQL 19.0 | Ours | Difference | Interval |
+| Situation | PostgreSQL 19.0 | IngotSQL | Difference | Interval |
 | --- | --- | --- | --- | --- |
 | Transactions per second, first minute | 493 | 488 | -3.2% | -4.7% to -0.5% |
 | The same after 100 s of load | 603 | 599 | -2.5% | -4.9% to +0.5% |
@@ -405,7 +436,7 @@ or changes one of 10,000,000 rows, with [sysbench](https://github.com/akopytov/s
 Median and range of the rounds. "Ahead" and "behind" mean that all rounds of the one were better than all rounds of the
 other. A database that failed in most rounds is behind one that never failed.
 
-| | PostgreSQL 19.0 | Ours | Vitess 24.0.6 | Ours against PostgreSQL | Ours against Vitess |
+| | PostgreSQL 19.0 | IngotSQL | Vitess 24.0.6 | IngotSQL against PostgreSQL | IngotSQL against Vitess |
 | --- | --- | --- | --- | --- | --- |
 | New orders per minute | 322,694 (320,816 to 332,947) | 309,554 (305,642 to 327,204) | 75,984 (75,744 to 76,172) | tie | ahead |
 | 99th percentile of a new order, ms | 35.7 (31.5 to 35.7) | 41.9 (35.7 to 44) | 126 (126 to 130) | tie | ahead |
@@ -454,7 +485,7 @@ ClickBench asks 43 questions about one table with 99,997,497 rows of web traffic
 memory, the size of the machine that ClickBench uses most, and the settings and load commands that ClickBench has for it.
 They ran one after the other. Raw data: [clickbench](2026-12-27-clickbench.json).
 
-| | ClickHouse 26.12.8.12 | DuckDB 2.0.1 | PostgreSQL 19.0 | Ours |
+| | ClickHouse 26.12.8.12 | DuckDB 2.0.1 | PostgreSQL 19.0 | IngotSQL |
 | --- | --- | --- | --- | --- |
 | All 43 queries, first run, s | 26.1 | 65.6 | 3,109.6 | 3,598.5 |
 | All 43 queries, the faster of two more runs, s | 15.8 | 34.0 | 2,966.7 | 3,488.4 |
@@ -540,6 +571,8 @@ What to know about these numbers:
 - Pages that nobody has written since the map was started, if nobody ran `pg_checksums --map` before, for example on a new
   standby from `pg_basebackup`. Until their next write only the checksum protects them.
 - How long `pg_checksums --map` takes on a large database. It reads one page after the other.
+- Moving from PostgreSQL 15 to 18 between two machines or over a slow network, from a managed service, or next to other tools that
+  replicate from the same server. How long nobody can write was seen only on the shared machine.
 - Other machines, other disks, larger databases and longer runs.
 
 ## Repeat it
@@ -595,8 +628,8 @@ CPUS=24 MEMORY=24 LIMIT=600 sh $T/sandbox.sh $T/margin.py $W/run/margin --vanill
   --client $I/pg19/bin
 ```
 
-Rows 19 to 21 need OpenSSL 3.5 in both builds, and `$OLD` is a folder with a `libpq` that uses an older one. Rows 22 to 24
-and 27 need the extension in both, and `$PG17` is a server of another version. `package.sh` installs packages and changes servers, so
+Rows 19 to 21 need OpenSSL 3.5 in both builds, and `$OLD` is a folder with a `libpq` that uses an older one. Rows 22 to 24,
+27 and 29 to 40 need the extension in both, `$PG17` is a server of another version, and so are `$PG15` to `$PG18`. `package.sh` installs packages and changes servers, so
 run it as root on an empty Ubuntu 24.04 that you can throw away:
 
 ```sh
@@ -605,6 +638,12 @@ sh $T/sandbox.sh bench/connections/middle.py $W/run/attacks --engine postgresql=
 for v in pg19 ours; do make -C extension/table_sum PG_CONFIG=$I/$v/bin/pg_config clean install; done
 CPUS=8 LIMIT=280 sh $T/sandbox.sh bench/switch/switch.py $W/run/switch --vanilla $I/pg19/bin --ours $I/ours/bin --earlier $PG17/bin --seconds 6
 CPUS=8 LIMIT=200 sh $T/sandbox.sh bench/switch/moment.py $W/run/moment --vanilla $I/pg19/bin --ours $I/ours/bin --times 100
+for old in $PG15 $PG16 $PG17 $PG18; do
+  LIMIT=900 sh $T/sandbox.sh bench/switch/older.py $W/run/from-${old##*/} --old $old/bin --ours $I/ours/bin --seconds 1
+  LIMIT=500 sh $T/sandbox.sh bench/switch/moment.py $W/run/moment-${old##*/} --old $old/bin --ours $I/ours/bin --times 30
+  LIMIT=300 sh $T/sandbox.sh bench/switch/obstacles.py $W/run/obstacles-${old##*/} --old $old/bin --ours $I/ours/bin
+  LIMIT=500 sh $T/sandbox.sh bench/switch/mistakes.py $W/run/mistakes-${old##*/} --old $old/bin --ours $I/ours/bin
+done
 bash bench/switch/package.sh "$HOME/result"
 ```
 

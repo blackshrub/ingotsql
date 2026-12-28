@@ -146,7 +146,7 @@ both side by side, prove that both hold the same rows, change places, and keep t
 | You run | Today | Next |
 | --- | --- | --- |
 | PostgreSQL 19 | [Four commands](docs/switch.md#next-to-the-old-server) and one restart, with a way back | Measure the pause on a machine that does nothing else |
-| PostgreSQL 15 to 18 | [`pg_upgrade`](docs/switch.md#from-postgresql-15-to-18) of a copy | The same commands with logical replication: a short pause, and the old server stays the way back |
+| PostgreSQL 15 to 18 | [Three commands](docs/switch.md#from-postgresql-15-to-18) and one pause, with a way back | Measure the pause on a machine that does nothing else, and move between two machines |
 | PostgreSQL at a cloud provider | `pg_dump` | The same commands, as far as the provider allows logical replication |
 | Oracle | Nothing | PL/SQL and Oracle's types, then a tool that compares both |
 | SQL Server, MySQL, Db2 | Nothing | Not started |

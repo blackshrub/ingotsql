@@ -1,0 +1,711 @@
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 1 after 1.5 s
+ok  a table without a key stops join, with the reason
+ok  and nothing is left on the old server
+ok  join stops when it gets a signal during the copy
+ok  and removes its publication and slots from the old server
+      join: exit 0 after 36.1 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      compare: exit 0 after 7.5 s
+ok  compare says equal while clients write
+ok  compare says equal while clients write, and no slot, snapshot or extension of it is left
+      compare: exit 0 after 6.8 s
+ok  compare says equal while clients write
+ok  compare says equal while clients write, and no slot, snapshot or extension of it is left
+      compare: exit 0 after 5.9 s
+ok  compare says equal while clients write
+ok  compare says equal while clients write, and no slot, snapshot or extension of it is left
+ok  roles, passwords and members are the same
+ok  settings of databases and roles are the same
+ok  owners and rights are the same
+ok  view, function and trigger are the same
+ok  sequence and identity columns are the same
+ok  materialized views have rows
+ok  the unlogged table is empty, and join said so
+ok  the new server refuses changes
+ok  a role logs in with its password
+ok  and not without
+      take-over: exit 0 after 23.1 s
+ok  take-over new: clients that open the server for themselves lose nothing to a deadlock
+      This server accepts changes, and it has everything that the other one had. Nobody could write for 3.0 seconds.
+      The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  take-over new
+ok  take-over new: the other server refuses a write
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: sequences go on above the old values
+ok  take-over new: sequences go on above the old values
+ok  take-over new: no number of a sequence is there twice
+      compare: exit 0 after 6.3 s
+ok  take-over new: compare says equal
+ok  take-over new: compare says equal, and no slot, snapshot or extension of it is left
+      take-over: exit -9 after 13.1 s
+      killed before ^CREATE SUBSCRIPTION ingotsql_switch CONN number 2. Open then: ['old']
+ok  take-over old dies in the middle
+      take-over: exit 0 after 10.6 s
+      This server accepts changes.
+      The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  take-over old again after the kill
+ok  take-over old: the other server refuses a write
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: sequences go on above the old values
+ok  take-over old: sequences go on above the old values
+ok  take-over old: no number of a sequence is there twice
+      compare: exit 0 after 6.2 s
+ok  take-over old: compare says equal
+ok  take-over old: compare says equal, and no slot, snapshot or extension of it is left
+      take-over: exit 1 after 8.8 s
+ok  a table that is only on the open server stops take-over, with its name
+      take-over: exit 1 after 6.0 s
+ok  and so does one that has rows on the closed server
+      take-over: exit -9 after 7.5 s
+      killed before pg_terminate_backend.pid. FROM pg_stat_activity number 1. Open then: []
+ok  take-over new dies in the middle
+      take-over: exit 0 after 18.6 s
+      An earlier take-over stopped halfway. First everything goes back to where it was ...
+      This server accepts changes, and it has everything that the other one had. Nobody could write for 1.3 seconds.
+      The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  take-over new again after the kill
+ok  take-over new: the other server refuses a write
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: sequences go on above the old values
+ok  take-over new: sequences go on above the old values
+ok  take-over new: no number of a sequence is there twice
+      compare: exit 0 after 2.5 s
+ok  take-over new: compare says equal
+ok  take-over new: compare says equal, and no slot, snapshot or extension of it is left
+ok  a table that was made by hand on both came along
+      take-over: exit -9 after 4.9 s
+      killed before create_logical_replication_slot number 2. Open then: []
+ok  take-over old dies in the middle
+      take-over: exit 0 after 16.0 s
+      An earlier take-over stopped halfway. First everything goes back to where it was ...
+      This server is version 15 and does not count changes that found no row here. If you want to be sure that both are equal, run compare first.
+      This server accepts changes, and it has everything that the other one had. Nobody could write for 1.1 seconds.
+      The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  take-over old again after the kill
+ok  take-over old: the other server refuses a write
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: no transaction of a client is lost or there twice
+ok  take-over old: sequences go on above the old values
+ok  take-over old: sequences go on above the old values
+ok  take-over old: no number of a sequence is there twice
+      compare: exit 0 after 2.1 s
+ok  take-over old: compare says equal
+ok  take-over old: compare says equal, and no slot, snapshot or extension of it is left
+      take-over: exit -9 after 3.8 s
+      killed before wal_status number 1. Open then: ['new']
+ok  take-over new dies in the middle
+      take-over: exit 0 after 9.0 s
+      This server accepts changes.
+      The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  take-over new again after the kill
+ok  take-over new: the other server refuses a write
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: no transaction of a client is lost or there twice
+ok  take-over new: sequences go on above the old values
+ok  take-over new: sequences go on above the old values
+ok  take-over new: no number of a sequence is there twice
+      compare: exit 0 after 1.5 s
+ok  take-over new: compare says equal
+ok  take-over new: compare says equal, and no slot, snapshot or extension of it is left
+      take-over: exit 0 after 1.5 s
+ok  take-over of the server that is open already changes nothing
+      finish: exit 0 after 4.2 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (3442 looks, 245 times none did)
+ok  what finish says opens the closed server
+      46435 and 16959 and 79514 and 21687 transactions, 7 and 7 and 7 and 7 broken connections, longest pause 3.5 s
+--- frozen, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 17.4 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      take-over: exit 1 after 3.7 s
+ok  the other server does not answer when a take-over begins: the tool gives up by itself and says what is the matter
+ok  the other server does not answer when a take-over begins: when it answers again, only the server from before accepts changes
+      take-over: exit 0 after 15.6 s
+ok  the other server does not answer when a take-over begins: the same command works
+ok  the other server does not answer when a take-over begins: no transaction of a client is lost or there twice
+ok  the other server does not answer when a take-over begins: no transaction of a client is lost or there twice
+ok  the other server does not answer when a take-over begins: no transaction of a client is lost or there twice
+ok  the other server does not answer when a take-over begins: no transaction of a client is lost or there twice
+      take-over: exit 1 after 15.0 s
+ok  the server that closes stops answering just before that: the tool gives up by itself and says what is the matter
+ok  the server that closes stops answering just before that: when it answers again, only the server from before accepts changes
+      take-over: exit 0 after 19.4 s
+ok  the server that closes stops answering just before that: the same command works
+ok  the server that closes stops answering just before that: no transaction of a client is lost or there twice
+ok  the server that closes stops answering just before that: no transaction of a client is lost or there twice
+ok  the server that closes stops answering just before that: no transaction of a client is lost or there twice
+ok  the server that closes stops answering just before that: no transaction of a client is lost or there twice
+      take-over: exit 1 after 14.5 s
+ok  the closed server stops answering before its last changes have arrived: the tool gives up by itself and says what is the matter
+ok  the closed server stops answering before its last changes have arrived: when it answers again, not more than one server accepts changes
+      take-over: exit 0 after 20.0 s
+ok  the closed server stops answering before its last changes have arrived: the same command works
+ok  the closed server stops answering before its last changes have arrived: no transaction of a client is lost or there twice
+ok  the closed server stops answering before its last changes have arrived: no transaction of a client is lost or there twice
+ok  the closed server stops answering before its last changes have arrived: no transaction of a client is lost or there twice
+ok  the closed server stops answering before its last changes have arrived: no transaction of a client is lost or there twice
+      take-over: exit 1 after 16.3 s
+ok  Ctrl-C while the closed server does not answer: the tool gives up by itself and says what is the matter
+ok  Ctrl-C while the closed server does not answer: when it answers again, not more than one server accepts changes
+      take-over: exit 0 after 22.2 s
+ok  Ctrl-C while the closed server does not answer: the same command works
+ok  Ctrl-C while the closed server does not answer: no transaction of a client is lost or there twice
+ok  Ctrl-C while the closed server does not answer: no transaction of a client is lost or there twice
+ok  Ctrl-C while the closed server does not answer: no transaction of a client is lost or there twice
+ok  Ctrl-C while the closed server does not answer: no transaction of a client is lost or there twice
+      take-over: exit 0 after 15.6 s
+      finish: exit 1 after 6.8 s
+      ingotsql-switch: this server is done and keeps its rows, but the other one cannot be reached: psql: error: connection to server on socket "WORK/old/s/.s.PGSQL.5441" failed: timeout expired
+      If the other one still exists, run finish there too, or its disk can fill up
+ok  finish with the open server when the closed one does not answer
+ok  and that one does not call itself read-only
+      finish: exit 0 after 4.4 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish with the closed one when it answers again
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (1718 looks, 237 times none did)
+ok  what finish says opens the closed server
+      4882 and 4780 and 5621 and 5661 transactions, 7 and 7 and 7 and 7 broken connections, longest pause 13.0 s
+43 of 43 checks in 190 s
+PASS
+
+--- end of frozen
+ok  frozen, with servers of its own
+--- opening, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 15.2 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      take-over: exit 1 after 17.5 s
+ok  the closed server stops answering when the new one opens: the tool gives up by itself and says what is the matter
+ok  the closed server stops answering when the new one opens: the new server accepts changes all the same
+ok  the closed server stops answering when the new one opens: when it answers again, only the new server accepts changes
+      take-over: exit 0 after 8.9 s
+ok  the closed server stops answering when the new one opens: the same command works
+ok  the closed server stops answering when the new one opens: no transaction of a client is lost or there twice
+ok  the closed server stops answering when the new one opens: no transaction of a client is lost or there twice
+ok  the closed server stops answering when the new one opens: no transaction of a client is lost or there twice
+ok  the closed server stops answering when the new one opens: no transaction of a client is lost or there twice
+      take-over: exit 1 after 19.4 s
+ok  the server that opens stops answering meanwhile: the tool gives up by itself and says what is the matter
+ok  the server that opens stops answering meanwhile: when it answers again, not more than one server accepts changes
+      take-over: exit 0 after 9.9 s
+ok  the server that opens stops answering meanwhile: the same command works
+ok  the server that opens stops answering meanwhile: no transaction of a client is lost or there twice
+ok  the server that opens stops answering meanwhile: no transaction of a client is lost or there twice
+ok  the server that opens stops answering meanwhile: no transaction of a client is lost or there twice
+ok  the server that opens stops answering meanwhile: no transaction of a client is lost or there twice
+FATAL:  terminating connection due to administrator command
+      take-over: exit 1 after 15.1 s
+ok  the server that opens is killed while it opens: no server accepts changes
+ok  the server that opens is killed while it opens: the tool says so, and what repairs it
+      take-over: exit 0 after 8.4 s
+ok  the server that opens is killed while it opens: the next take-over works
+ok  the server that opens is killed while it opens: no transaction of a client is lost or there twice
+ok  the server that opens is killed while it opens: no transaction of a client is lost or there twice
+ok  the server that opens is killed while it opens: no transaction of a client is lost or there twice
+ok  the server that opens is killed while it opens: no transaction of a client is lost or there twice
+      take-over: exit 0 after 16.4 s
+ok  Ctrl-C reaches every program of the tool during the opening: the take-over goes on, and only the new server accepts changes
+ok  Ctrl-C reaches every program of the tool during the opening: the other one follows
+      take-over: exit 0 after 6.2 s
+ok  Ctrl-C reaches every program of the tool during the opening: the next take-over works
+ok  Ctrl-C reaches every program of the tool during the opening: no transaction of a client is lost or there twice
+ok  Ctrl-C reaches every program of the tool during the opening: no transaction of a client is lost or there twice
+ok  Ctrl-C reaches every program of the tool during the opening: no transaction of a client is lost or there twice
+ok  Ctrl-C reaches every program of the tool during the opening: no transaction of a client is lost or there twice
+      take-over: exit 0 after 18.3 s
+      finish: exit 0 after 8.5 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (1664 looks, 294 times none did)
+ok  what finish says opens the closed server
+      4361 and 4308 and 4898 and 4973 transactions, 5 and 5 and 5 and 5 broken connections, longest pause 11.4 s
+42 of 42 checks in 165 s
+PASS
+
+--- end of opening
+ok  opening, with servers of its own
+--- killed, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 17.0 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      take-over: exit 1 after 17.7 s
+ok  the server that opens is killed: only the server from before accepts changes
+ok  the server that opens is killed: the tool says what repairs the rest
+      take-over: exit 0 after 17.5 s
+ok  the server that opens is killed: the next take-over works
+ok  the server that opens is killed: no transaction of a client is lost or there twice
+ok  the server that opens is killed: no transaction of a client is lost or there twice
+ok  the server that opens is killed: no transaction of a client is lost or there twice
+ok  the server that opens is killed: no transaction of a client is lost or there twice
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+      take-over: exit 1 after 13.8 s
+ok  the server that closes is killed while it closes: no server accepts changes
+ok  the server that closes is killed while it closes: the tool says so, and what repairs it
+      take-over: exit 0 after 21.2 s
+ok  the server that closes is killed while it closes: the next take-over works
+ok  the server that closes is killed while it closes: no transaction of a client is lost or there twice
+ok  the server that closes is killed while it closes: no transaction of a client is lost or there twice
+ok  the server that closes is killed while it closes: no transaction of a client is lost or there twice
+ok  the server that closes is killed while it closes: no transaction of a client is lost or there twice
+      take-over: exit 1 after 16.0 s
+ok  the closed server is killed during the pause: no server accepts changes
+ok  the closed server is killed during the pause: the tool says so, and what repairs it
+      take-over: exit 0 after 21.6 s
+ok  the closed server is killed during the pause: the next take-over works
+ok  the closed server is killed during the pause: no transaction of a client is lost or there twice
+ok  the closed server is killed during the pause: no transaction of a client is lost or there twice
+ok  the closed server is killed during the pause: no transaction of a client is lost or there twice
+ok  the closed server is killed during the pause: no transaction of a client is lost or there twice
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+WARNING:  terminating connection due to immediate shutdown command
+      finish: exit 1 after 3.7 s
+      ingotsql-switch: this server is done and keeps its rows, but the other one cannot be reached: psql: error: connection to server on socket "WORK/new/s/.s.PGSQL.5442" failed: No such file or directory 	Is the server running locally and accepting connections on that socket?
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+      What the other one wrote last can be missing here.
+      If the other one still exists, run finish there too, or its disk can fill up
+ok  finish with the closed server when the open one is gone
+      finish: exit 0 after 8.4 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish with the open one when it is back
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (1926 looks, 685 times none did)
+ok  what finish says opens the closed server
+      3875 and 3722 and 4458 and 4444 transactions, 7 and 7 and 7 and 7 broken connections, longest pause 13.9 s
+35 of 35 checks in 160 s
+PASS
+
+--- end of killed
+ok  killed, with servers of its own
+--- signals, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 14.2 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      take-over: exit 1 after 11.8 s
+ok  Ctrl-C before the old server closes: only the server from before accepts changes
+ok  Ctrl-C before the old server closes: the other one follows
+      take-over: exit 1 after 10.3 s
+ok  SIGTERM when the old server has just closed: only the server from before accepts changes
+ok  SIGTERM when the old server has just closed: the other one follows
+      take-over: exit 1 after 11.0 s
+ok  Ctrl-C while the last changes arrive: only the server from before accepts changes
+ok  Ctrl-C while the last changes arrive: the other one follows
+      take-over: exit 1 after 10.6 s
+ok  SIGTERM before the replication ends: only the server from before accepts changes
+ok  SIGTERM before the replication ends: the other one follows
+      take-over: exit 1 after 15.9 s
+ok  Ctrl-C just before the new server opens: only the server from before accepts changes
+ok  Ctrl-C just before the new server opens: the other one follows
+      take-over: exit 0 after 15.2 s
+ok  Ctrl-C just before the new server opens: the next take-over works
+ok  Ctrl-C just before the new server opens: no transaction of a client is lost or there twice
+ok  Ctrl-C just before the new server opens: no transaction of a client is lost or there twice
+ok  Ctrl-C just before the new server opens: no transaction of a client is lost or there twice
+ok  Ctrl-C just before the new server opens: no transaction of a client is lost or there twice
+ok  a client with that option in its address writes on the server that is just closed
+      take-over: exit 1 after 16.0 s
+ok  a client holds a lock for longer than --wait: only the server from before accepts changes
+ok  and that client keeps its change
+ok  a client holds a lock for longer than --wait: the other one follows
+      take-over: exit 0 after 16.2 s
+ok  a client holds a lock for longer than --wait: the next take-over works
+ok  a client holds a lock for longer than --wait: no transaction of a client is lost or there twice
+ok  a client holds a lock for longer than --wait: no transaction of a client is lost or there twice
+ok  a client holds a lock for longer than --wait: no transaction of a client is lost or there twice
+ok  a client holds a lock for longer than --wait: no transaction of a client is lost or there twice
+ok  and the change is on both servers
+      take-over: exit 0 after 20.0 s
+      take-over: exit -9 after 8.7 s
+ok  a take-over that dies can leave both servers closed
+      finish: exit 1 after 2.3 s
+      ingotsql-switch: none of the two servers accepts changes, because a take-over stopped halfway. Run the same take-over again, and then finish
+ok  finish with the old server refuses then
+      finish: exit 1 after 2.3 s
+      ingotsql-switch: none of the two servers accepts changes, because a take-over stopped halfway. Run the same take-over again, and then finish
+ok  finish with the new server refuses then
+      take-over: exit 0 after 15.6 s
+ok  and the same take-over works after that
+      finish: exit 0 after 5.9 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/new/s port=5442 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish with the closed server
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (2208 looks, 324 times none did)
+ok  what finish says opens the closed server
+      5692 and 5671 and 6627 and 6571 transactions, 10 and 10 and 10 and 10 broken connections, longest pause 9.2 s
+42 of 42 checks in 194 s
+PASS
+
+--- end of signals
+ok  signals, with servers of its own
+--- settings, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 15.0 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      take-over: exit 1 after 37.7 s
+ok  a server that stays behind stops take-over before anything is closed, and the tool says how far behind it is
+      take-over: exit 1 after 7.5 s
+ok  Default_Transaction_Read_Only = yes in postgresql.conf stops take-over, with its place
+      take-over: exit 1 after 1.6 s
+ok  and a take-over by the server that is open does not close it
+      take-over: exit 1 after 8.6 s
+ok  work_mem = 5 MB in postgresql.conf stops take-over, with its place
+      take-over: exit 1 after 1.8 s
+ok  and a take-over by the server that is open does not close it
+      take-over: exit 1 after 8.3 s
+ok  default_transaction_read_only = on in more.conf stops take-over, with its place
+      take-over: exit 1 after 1.5 s
+ok  and a take-over by the server that is open does not close it
+      take-over: exit 1 after 14.9 s
+ok  psql does not start for a moment: only the server from before accepts changes
+ok  psql does not start for a moment: the other one follows
+      take-over: exit 0 after 17.4 s
+ok  psql does not start for a moment: the next take-over works
+ok  psql does not start for a moment: no transaction of a client is lost or there twice
+ok  psql does not start for a moment: no transaction of a client is lost or there twice
+ok  psql does not start for a moment: no transaction of a client is lost or there twice
+ok  psql does not start for a moment: no transaction of a client is lost or there twice
+      take-over: exit 1 after 17.5 s
+ok  the login for the opening fails: only the server from before accepts changes
+ok  the login for the opening fails: the other one follows
+      take-over: exit 0 after 18.6 s
+ok  the login for the opening fails: the next take-over works
+ok  the login for the opening fails: no transaction of a client is lost or there twice
+ok  the login for the opening fails: no transaction of a client is lost or there twice
+ok  the login for the opening fails: no transaction of a client is lost or there twice
+ok  the login for the opening fails: no transaction of a client is lost or there twice
+      take-over: exit 0 after 15.5 s
+ok  nobody reads the output any more: the take-over goes on, and only the new server accepts changes
+ok  nobody reads the output any more: the other one follows
+      take-over: exit 0 after 4.0 s
+ok  nobody reads the output any more: the next take-over works
+ok  nobody reads the output any more: no transaction of a client is lost or there twice
+ok  nobody reads the output any more: no transaction of a client is lost or there twice
+ok  nobody reads the output any more: no transaction of a client is lost or there twice
+ok  nobody reads the output any more: no transaction of a client is lost or there twice
+      take-over: exit 0 after 10.3 s
+ok  the tool is no superuser: the take-over goes on, and only the new server accepts changes
+ok  the tool is no superuser: the other one follows
+      take-over: exit 0 after 2.4 s
+ok  the tool is no superuser: the next take-over works
+ok  the tool is no superuser: no transaction of a client is lost or there twice
+ok  the tool is no superuser: no transaction of a client is lost or there twice
+ok  the tool is no superuser: no transaction of a client is lost or there twice
+ok  the tool is no superuser: no transaction of a client is lost or there twice
+      take-over: exit 0 after 9.2 s
+ok  a client opened the closed server for itself and waits there: the take-over goes on, and only the new server accepts changes
+ok  and it does not write there any more
+ok  a client opened the closed server for itself and waits there: the other one follows
+      take-over: exit 0 after 2.3 s
+ok  a client opened the closed server for itself and waits there: the next take-over works
+ok  a client opened the closed server for itself and waits there: no transaction of a client is lost or there twice
+ok  a client opened the closed server for itself and waits there: no transaction of a client is lost or there twice
+ok  a client opened the closed server for itself and waits there: no transaction of a client is lost or there twice
+ok  a client opened the closed server for itself and waits there: no transaction of a client is lost or there twice
+      finish: exit 1 after 2.0 s
+      ingotsql-switch: WARNING:  terminating connection due to immediate shutdown command server closed the connection unexpectedly 	This probably means the server terminated abnormally 	before or while processing the request.
+      finish stopped halfway. Run it again, or a slot can stay that fills the disk of its server
+ok  finish says that it has to run again when a server dies meanwhile
+      finish: exit 0 after 4.9 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish once more
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (3084 looks, 186 times none did)
+ok  what finish says opens the closed server
+      7904 and 7885 and 9079 and 9075 transactions, 7 and 7 and 7 and 7 broken connections, longest pause 4.9 s
+57 of 57 checks in 225 s
+PASS
+
+--- end of settings
+ok  settings, with servers of its own
+--- other, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 14.8 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      take-over: exit -9 after 10.0 s
+      take-over: exit 1 after 2.2 s
+ok  a server that does not know the other one changes nothing, and says which command repairs it
+      take-over: exit 0 after 16.9 s
+ok  and that command does
+      take-over: exit -9 after 10.4 s
+ok  a take-over dies before the last changes have arrived: both servers are closed
+      take-over: exit 0 after 5.4 s
+      A take-over by the other server stopped halfway, and this one was open before. Everything goes back to where it was ...
+      This server accepts changes, and the other one follows it.
+ok  a take-over dies before the last changes have arrived: the server from before accepts changes, and only that one
+ok  a take-over dies before the last changes have arrived: the other one follows
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+      take-over: exit 0 after 19.3 s
+ok  a take-over dies before the last changes have arrived: the next take-over works
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+ok  a take-over dies before the last changes have arrived: no transaction of a client is lost or there twice
+FATAL:  terminating connection due to administrator command
+      take-over: exit -9 after 8.1 s
+ok  a take-over dies when the first slot is there: both servers are closed
+      take-over: exit 0 after 7.8 s
+      A take-over by the other server stopped halfway, and this one was open before. Everything goes back to where it was ...
+      This server accepts changes, and the other one follows it.
+ok  a take-over dies when the first slot is there: the server from before accepts changes, and only that one
+ok  a take-over dies when the first slot is there: the other one follows
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+      take-over: exit 0 after 17.9 s
+ok  a take-over dies when the first slot is there: the next take-over works
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+ok  a take-over dies when the first slot is there: no transaction of a client is lost or there twice
+      take-over: exit -9 after 11.7 s
+ok  a take-over dies just before the opening: both servers are closed
+      take-over: exit 0 after 9.0 s
+      A take-over by the other server stopped halfway, and this one was open before. Everything goes back to where it was ...
+      This server accepts changes, and the other one follows it.
+ok  a take-over dies just before the opening: the server from before accepts changes, and only that one
+ok  a take-over dies just before the opening: the other one follows
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+FATAL:  terminating connection due to administrator command
+      take-over: exit 0 after 15.9 s
+ok  a take-over dies just before the opening: the next take-over works
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+ok  a take-over dies just before the opening: no transaction of a client is lost or there twice
+      take-over: exit -9 after 9.3 s
+      take-over: exit -9 after 6.0 s
+ok  the way back dies when the server from before is open: only the server from before accepts changes
+      take-over: exit 0 after 4.6 s
+      This server accepts changes.
+      The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  the way back dies when the server from before is open: the server from before accepts changes, and only that one
+ok  the way back dies when the server from before is open: the other one follows
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+      take-over: exit 0 after 9.1 s
+ok  the way back dies when the server from before is open: the next take-over works
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  the way back dies when the server from before is open: no transaction of a client is lost or there twice
+ok  and it follows with the subscriptions that know what has arrived
+      take-over: exit 1 after 11.8 s
+ok  the session that closes the server hangs: only the server from before accepts changes
+ok  and what the hanging session was asked to do does not close the server later
+ok  the session that closes the server hangs: the other one follows
+      take-over: exit 0 after 8.8 s
+ok  the session that closes the server hangs: the next take-over works
+ok  the session that closes the server hangs: no transaction of a client is lost or there twice
+ok  the session that closes the server hangs: no transaction of a client is lost or there twice
+ok  the session that closes the server hangs: no transaction of a client is lost or there twice
+ok  the session that closes the server hangs: no transaction of a client is lost or there twice
+      take-over: exit 0 after 7.1 s
+      finish: exit 0 after 3.9 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/old/s port=5441 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE "Second One" RESET default_transaction_read_only; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf();
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish with a server that would close itself soon
+ok  and it stays open
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (3458 looks, 520 times none did)
+ok  what finish says opens the closed server
+      8077 and 7983 and 9197 and 9165 transactions, 12 and 12 and 12 and 12 broken connections, longest pause 8.3 s
+73 of 73 checks in 236 s
+PASS
+
+--- end of other
+ok  other, with servers of its own
+--- unused, with servers of its own
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      join: exit 0 after 14.4 s
+ok  join
+      CAREFUL: table public.scratch in database postgres is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.
+      Making the new server ...
+      Copying roles and structure ...
+      Copying the rows of database Second One while the old server works ...
+      Copying the rows of database postgres while the old server works ...
+      The new server follows the old one, on port 5442, and is read-only until take-over. The old one works as before.
+      Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.
+      Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+      finish: exit 0 after 8.7 s
+      Both servers are on their own now and keep their rows.
+      The server at host=WORK/new/s port=5442 user=postgres is read-only. To open it run there: SET default_transaction_read_only = off; ALTER DATABASE postgres RESET default_transaction_read_only; ALTER DATABASE "Second One" RESET default_transaction_read_only;
+      Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok  finish before any take-over
+ok  no publication, slot or subscription is left on either side
+ok  both keep their rows
+ok  no client lost a transaction to a deadlock during take-over
+ok  no client lost a transaction to a deadlock during compare
+ok  the clients had no error
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  at the end: no transaction of a client is lost or there twice
+ok  never did both servers accept changes (124 looks, 0 times none did)
+ok  what finish says opens the closed server
+      1294 and 1298 and 1417 and 1393 transactions, 0 and 0 and 0 and 0 broken connections, longest pause 0.2 s
+13 of 13 checks in 31 s
+PASS
+
+--- end of unused
+ok  unused, with servers of its own
+409 of 409 checks in 255 s
+PASS

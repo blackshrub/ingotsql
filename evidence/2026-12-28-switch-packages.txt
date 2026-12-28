@@ -1,0 +1,41 @@
+ok     install the packages (575 s): 19  main    5433 online postgres /var/lib/postgresql/19/main /var/log/postgresql/postgresql-19-main.log
+ok     build ours with the same options (457 s): postgres (PostgreSQL) 19.0
+ok     table_sum for /usr/lib/postgresql/19/bin/pg_config (3 s): 
+ok     table_sum for /opt/ingotsql-build/inst/ours/bin/pg_config (2 s): 
+ok     table_sum for /usr/lib/postgresql/16/bin/pg_config (4 s): 
+       package 19 on port 5433, package 16 on port 5432: PostgreSQL 19.0 (Ubuntu 19.0-2.pgdg24.04+1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit, lz4
+       20000|256000000|1|lz4|STRASSE 1|200010000
+ok     the package speaks German (26 s): FEHLER:  Division durch Null
+ok     transactions on the package (4 s): number of failed transactions: 0 (0.000%)
+ok     ours joins (18 s): The new server follows the old one, on port 5439. The old one works as before.
+ok     numbers while it works (9 s): Equal: 5 tables with 2021878 rows in 1 databases.
+ok     ours takes over (1 s): Do not start the old one as it is, or two servers accept changes. Run 'follow' there first.
+ok     same answers on ours (8 s): same answers, 1658 rows in the history
+ok     ours speaks German (0 s): FEHLER:  Division durch Null
+ok     transactions on ours (4 s): number of failed transactions: 0 (0.000%)
+ok     the package follows (3 s): This server follows the new one. That is your way back: take-over here, follow there.
+ok     numbers, ours works (5 s): Equal: 5 tables with 2024079 rows in 1 databases.
+ok     the package takes over again (3 s): Do not start the old one as it is, or two servers accept changes. Run 'follow' there first.
+ok     same answers on the package (2 s): same answers, 3859 rows in the history
+ok     transactions on the package again (4 s): number of failed transactions: 0 (0.000%)
+ok     ours follows (2 s): This server follows the new one. That is your way back: take-over here, follow there.
+ok     numbers, the package works (3 s): Equal: 5 tables with 2026200 rows in 1 databases.
+       package 16: 20000|256000000|1|pglz|STRASSE 1|200010000
+ok     16 without wal_level = logical is refused (2 s):   ALTER TABLE public.pgbench_history REPLICA IDENTITY FULL;
+ok     16 gets ready (5 s): logical
+ok     ours joins 16 (68 s): Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.
+ok     numbers while 16 works (3 s): Equal: 5 tables with 2021105 rows in 1 databases.
+ok     ours takes over from 16 (4 s): The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok     same answers on ours, from 16 (3 s): same answers, 1735 rows in the history
+ok     16 refuses a write (0 s): ERROR:  cannot execute INSERT in a read-only transaction
+ok     numbers while ours works and 16 follows (9 s): Equal: 5 tables with 2023044 rows in 1 databases.
+ok     16 takes over again (6 s): The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok     same answers on 16 (1 s): same answers, 3098 rows in the history
+ok     ours refuses a write (0 s): ERROR:  cannot execute INSERT in a read-only transaction
+ok     transactions on 16 again (5 s): number of failed transactions: 0 (0.000%)
+ok     numbers, 16 works (2 s): Equal: 5 tables with 2025275 rows in 1 databases.
+ok     finish (2 s): Its tables keep the trigger ingotsql_switch until then, which refuses every change. When it is open, finish there removes it.
+ok     nothing is left on 16 (1 s): 0 0 0
+ok     upgrade from the package of Ubuntu (38 s): Integrity map filled
+ok     same answers after the upgrade (0 s): yes, with checksums: PostgreSQL 19.0 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, 64-bit
+PASS after 1354 s

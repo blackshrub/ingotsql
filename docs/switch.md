@@ -10,9 +10,9 @@ with PostgreSQL are not tested.
 | --- | --- | --- | --- |
 | PostgreSQL 19 | [Next to the old server](#next-to-the-old-server) | one restart of the server that they talk to | yes, with everything written since |
 | PostgreSQL 19 | [On the same files](#on-the-same-files) | one restart | yes, with everything written since |
-| PostgreSQL 15 to 18 | [Next to the old server](#from-postgresql-15-to-18) | the last changes to arrive. The tool prints how long that took | yes, with everything written since |
+| PostgreSQL 15 to 18 | [From PostgreSQL 15 to 18](#from-postgresql-15-to-18) | the last changes to arrive. The tool prints how long that took | yes, with everything written since |
 | PostgreSQL 15 to 18 | [pg_upgrade](#with-pg_upgrade) | the upgrade | the old files, if you upgrade a copy |
-| PostgreSQL at a cloud provider | `pg_dump`, see [managed services](#what-to-look-at) | the dump and the restore | the old server, without later changes |
+| PostgreSQL at a cloud provider | `pg_dump`, see [What to look at](#what-to-look-at) | the dump and the restore | the old server, without later changes |
 | Oracle, SQL Server, MySQL, Db2 | nothing yet, see the [roadmap](../ROADMAP.md) | | |
 
 ## Build it like the server that you have
@@ -126,7 +126,8 @@ Copy the directory before you try it.
 ## From PostgreSQL 15 to 18
 
 The files of these versions are different. So `join` makes a new server here and gets the rows by logical replication, and
-nobody has to stop a server to change places.
+nobody has to stop a server to change places. Build it with `sh build.sh /opt/ingotsql`. The options of the old server do not
+matter here, because the rows arrive one by one.
 
 **Before you start.** The old server needs `wal_level = logical`. With another value that takes one restart. You need a superuser
 on both servers, and the extension [table_sum](../extension/table_sum) on the old one, as above. Write addresses that work from both
@@ -268,6 +269,20 @@ block and the name of its file.
 refused: 604,688 confirmed transactions, none lost, none twice ([raw data](../evidence/2026-12-27-nine-patches-switch.json)).
 [moment.py](../bench/switch/moment.py) compares both servers 100 times while 32 clients write. The numbers were equal every
 time, and no client waited ([raw data](../evidence/2026-12-27-eight-patches-moment.json)).
-[package.sh](../bench/switch/package.sh) does the same on an empty Ubuntu 24.04 machine, with PostgreSQL 19 from
-apt.postgresql.org as the old server, and upgrades a PostgreSQL 16 from there: all 21 steps passed,
-with German messages on both servers ([raw data](../evidence/2026-12-27-nine-patches-switch-packages.txt)).
+[older.py](../bench/switch/older.py) moves PostgreSQL 15.20, 16.16, 17.12 and 18.7 there and back while clients write, and
+28 times something goes wrong in the middle: the tool is stopped, a server is killed or does not answer, a login is refused.
+1,087,645 confirmed transactions, none lost, none twice, and never did both servers accept changes (from [15](../evidence/2026-12-28-switch-from-15.txt), [16](../evidence/2026-12-28-switch-from-16.txt), [17](../evidence/2026-12-28-switch-from-17.txt) and [18](../evidence/2026-12-28-switch-from-18.txt)).
+The same test passes with an unmodified PostgreSQL 19 as the new server (from [15](../evidence/2026-12-28-switch-from-15-to-postgresql-19.txt) and [17](../evidence/2026-12-28-switch-from-17-to-postgresql-19.txt)),
+so you can use the tool without our patches. `compare` was equal 30 of 30 times on each of the four versions while 32 clients
+wrote, and no client waited for it ([raw data](../evidence/2026-12-28-older-versions-moment.json)).
+[obstacles.py](../bench/switch/obstacles.py) puts five things in its way, such as a second subscription or a table that is still
+being copied. Then `compare` is right, or it stops and says why ([raw data](../evidence/2026-12-28-older-versions-obstacles.json)).
+[mistakes.py](../bench/switch/mistakes.py) does what people do by mistake: an address that leads to another server, two
+`take-over` at once, a table or a view changed on one server only. It also looks for rows that get lost without a word: in a table
+made after `join`, after the same change on both servers, when the tool is killed at the worst moment, or when a standby takes the
+place of the closed server. All 94 checks passed on each of the four versions and on 17.4, which has a bug that loses such rows
+([raw data](../evidence/2026-12-28-older-versions-mistakes.txt)).
+
+[package.sh](../bench/switch/package.sh) does both ways on an empty Ubuntu 24.04 machine, with PostgreSQL 19 from
+apt.postgresql.org and with the PostgreSQL 16 of Ubuntu as the old server: all 37 steps passed, with German messages on both
+servers ([raw data](../evidence/2026-12-28-switch-packages.txt)).

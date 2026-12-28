@@ -1,0 +1,798 @@
+{
+ "version_15": {
+  "servers": [
+   "postgres (PostgreSQL) 15.20",
+   "postgres (PostgreSQL) 19.0"
+  ],
+  "checks": 30,
+  "passed": 30,
+  "comparisons": [
+   {
+    "case": "a role without REPLICATION",
+    "exit": 1,
+    "seconds": 0.4,
+    "committed_meanwhile": 236,
+    "said": [
+     "ingotsql-switch: compare needs a replication connection to the first server, and did not get one: psql: error: connection to server on socket \"WORK/old/s/.s.PGSQL.5441\" failed: FATAL:  must be superuser or replication role to start walsender"
+    ]
+   },
+   {
+    "case": "the role has it now",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 291,
+    "said": [
+     "Equal: 3 tables with 10788 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 1 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 314,
+    "said": [
+     "Equal: 3 tables with 12307 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 2 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 291,
+    "said": [
+     "Equal: 3 tables with 12709 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 3 of 5",
+    "exit": 0,
+    "seconds": 0.7,
+    "committed_meanwhile": 349,
+    "said": [
+     "Equal: 3 tables with 13107 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 4 of 5",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 276,
+    "said": [
+     "Equal: 3 tables with 13550 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 5 of 5",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 254,
+    "said": [
+     "Equal: 3 tables with 13862 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 218,
+    "said": [
+     "Equal: 3 tables with 14148 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 274,
+    "said": [
+     "DIFFERENT: 3 tables with 14375 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 846901c03ca70e671fb89eb2a812678a in public.account",
+     "  postgres, first server: 4275 rows, number f21cbde4d5c1a1cf6b409eaf9571ffa9 in public.history",
+     "  postgres, second server: 10000 rows, number 5fdd75658b0b7fa507e444df6e7f2f28 in public.account",
+     "  postgres, second server: 4248 rows, number 792f6052a2c29caa0d2d6cbbf03cf789 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.6,
+    "committed_meanwhile": 323,
+    "said": [
+     "DIFFERENT: 3 tables with 14730 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number fe34b70691f50b52e09ae2d2d7a34105 in public.account",
+     "  postgres, first server: 4630 rows, number 8b1f75a049dce3416c3a9f2a5af063f1 in public.history",
+     "  postgres, second server: 10000 rows, number f3c4fb6a159fa886677dd3d0b06792e6 in public.account",
+     "  postgres, second server: 4597 rows, number bf4714498e77d9c2ead4dfe58cd80aef in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.4,
+    "committed_meanwhile": 200,
+    "said": [
+     "DIFFERENT: 3 tables with 14968 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 4e34cf894e8dd30ec7cae82fe5140d4b in public.account",
+     "  postgres, first server: 4868 rows, number c1005e0dcf7305a9787ea66faffcde5d in public.history",
+     "  postgres, second server: 10000 rows, number 740c47706faa490d3168cb9c5a2b4412 in public.account",
+     "  postgres, second server: 4848 rows, number 9536d9938091f097c7c81a8a7dce3404 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 212,
+    "said": [
+     "Equal: 3 tables with 15187 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "the second subscription is gone",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 192,
+    "said": [
+     "Equal: 3 tables with 15518 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a table that is still being copied",
+    "exit": 1,
+    "seconds": 0.3,
+    "committed_meanwhile": 158,
+    "said": [
+     "ingotsql-switch: 1 tables in database postgres are still being copied, public.late for example. Run compare again when that is done"
+    ]
+   },
+   {
+    "case": "the table is copied",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 219,
+    "said": [
+     "Equal: 4 tables with 26164 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "no free slot",
+    "exit": 1,
+    "seconds": 0.3,
+    "committed_meanwhile": 176,
+    "said": [
+     "ingotsql-switch: the first server has no free replication slot for compare. Raise max_replication_slots there and restart it, or drop a slot that nobody uses"
+    ]
+   },
+   {
+    "case": "slots are free again",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 230,
+    "said": [
+     "Equal: 4 tables with 26661 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a prepared transaction",
+    "exit": 1,
+    "seconds": 60.4,
+    "committed_meanwhile": 30464,
+    "said": [
+     "ingotsql-switch: waited 60 seconds for a transaction on the first server that is still open: prepared transaction 'left alone' in database postgres. End it, then run compare again"
+    ]
+   },
+   {
+    "case": "the prepared transaction is gone",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 234,
+    "said": [
+     "Equal: 4 tables with 57516 rows in 1 databases."
+    ]
+   }
+  ]
+ },
+ "version_16": {
+  "servers": [
+   "postgres (PostgreSQL) 16.16",
+   "postgres (PostgreSQL) 19.0"
+  ],
+  "checks": 30,
+  "passed": 30,
+  "comparisons": [
+   {
+    "case": "a role without REPLICATION",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 340,
+    "said": [
+     "ingotsql-switch: compare needs a replication connection to the first server, and did not get one: psql: error: connection to server on socket \"WORK/old/s/.s.PGSQL.5441\" failed: FATAL:  permission denied to start WAL sender DETAIL:  Only roles with the REPLICATION attribute may start a WAL sender process."
+    ]
+   },
+   {
+    "case": "the role has it now",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 349,
+    "said": [
+     "Equal: 3 tables with 10966 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 1 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 291,
+    "said": [
+     "Equal: 3 tables with 12553 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 2 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 340,
+    "said": [
+     "Equal: 3 tables with 13018 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 3 of 5",
+    "exit": 0,
+    "seconds": 0.7,
+    "committed_meanwhile": 351,
+    "said": [
+     "Equal: 3 tables with 13333 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 4 of 5",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 232,
+    "said": [
+     "Equal: 3 tables with 13732 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 5 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 304,
+    "said": [
+     "Equal: 3 tables with 14066 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 231,
+    "said": [
+     "DIFFERENT: 3 tables with 14391 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 3ed2db766aced887557b28777b5c3ac3 in public.account",
+     "  postgres, first server: 4291 rows, number 0ac3ae2e13c3c9e8c3484ddd99d93940 in public.history",
+     "  postgres, second server: 10000 rows, number a43996565b73c02c24348449ea70f53d in public.account",
+     "  postgres, second server: 4257 rows, number 4b4abc37b3b7fd9d9369dda24be4a90d in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.6,
+    "committed_meanwhile": 276,
+    "said": [
+     "DIFFERENT: 3 tables with 14659 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number e39a40599787fcff4f636559d19b3eff in public.account",
+     "  postgres, first server: 4559 rows, number 776c945cf0f4e43f2af7907d30e9a8e4 in public.history",
+     "  postgres, second server: 10000 rows, number 8f7c1a56c7df4aa95099bf581c37880c in public.account",
+     "  postgres, second server: 4531 rows, number da0ce192e4a7da024a3a879d1473b7e9 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 242,
+    "said": [
+     "DIFFERENT: 3 tables with 14933 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 231f72978a570674ea83ea72a1f6e360 in public.account",
+     "  postgres, first server: 4833 rows, number 39bd4db1ca6b09fd847b2de9e1baff66 in public.history",
+     "  postgres, second server: 10000 rows, number 067f5a9a36b01e0c1d1100cf6400bcf1 in public.account",
+     "  postgres, second server: 4812 rows, number 4f2fa9cf59e3929a084d1081f5e4edfc in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 220,
+    "said": [
+     "DIFFERENT: 3 tables with 15149 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 6642fd76ef2521ed6027b41948e7279c in public.account",
+     "  postgres, first server: 5049 rows, number 55a374c9d7088083a52abc374bf9d7d2 in public.history",
+     "  postgres, second server: 10000 rows, number d5a8b46c264b2be287e086d5f7011013 in public.account",
+     "  postgres, second server: 5032 rows, number c959a2bd450bc424de03e28db5fa8ffb in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 256,
+    "said": [
+     "DIFFERENT: 3 tables with 15424 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number aaaede7e291a62a6a7e3399e640d4435 in public.account",
+     "  postgres, first server: 5324 rows, number f12bbcdecb71a03a64d892621acaa95e in public.history",
+     "  postgres, second server: 10000 rows, number 0e475be3649322dae2772c9f472d8272 in public.account",
+     "  postgres, second server: 5300 rows, number fa868ba6ba380e7825d642ac049e8b05 in public.history"
+    ]
+   },
+   {
+    "case": "the second subscription is gone",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 218,
+    "said": [
+     "Equal: 3 tables with 15763 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a table that is still being copied",
+    "exit": 1,
+    "seconds": 0.4,
+    "committed_meanwhile": 207,
+    "said": [
+     "ingotsql-switch: 1 tables in database postgres are still being copied, public.late for example. Run compare again when that is done"
+    ]
+   },
+   {
+    "case": "the table is copied",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 217,
+    "said": [
+     "Equal: 4 tables with 26522 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "no free slot",
+    "exit": 1,
+    "seconds": 0.3,
+    "committed_meanwhile": 156,
+    "said": [
+     "ingotsql-switch: the first server has no free replication slot for compare. Raise max_replication_slots there and restart it, or drop a slot that nobody uses"
+    ]
+   },
+   {
+    "case": "slots are free again",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 261,
+    "said": [
+     "Equal: 4 tables with 27050 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a prepared transaction",
+    "exit": 1,
+    "seconds": 60.5,
+    "committed_meanwhile": 30283,
+    "said": [
+     "ingotsql-switch: waited 60 seconds for a transaction on the first server that is still open: prepared transaction 'left alone' in database postgres. End it, then run compare again"
+    ]
+   },
+   {
+    "case": "the prepared transaction is gone",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 237,
+    "said": [
+     "Equal: 4 tables with 57714 rows in 1 databases."
+    ]
+   }
+  ]
+ },
+ "version_17": {
+  "servers": [
+   "postgres (PostgreSQL) 17.12",
+   "postgres (PostgreSQL) 19.0"
+  ],
+  "checks": 30,
+  "passed": 30,
+  "comparisons": [
+   {
+    "case": "a role without REPLICATION",
+    "exit": 1,
+    "seconds": 0.6,
+    "committed_meanwhile": 264,
+    "said": [
+     "ingotsql-switch: compare needs a replication connection to the first server, and did not get one: psql: error: connection to server on socket \"WORK/old/s/.s.PGSQL.5441\" failed: FATAL:  permission denied to start WAL sender DETAIL:  Only roles with the REPLICATION attribute may start a WAL sender process."
+    ]
+   },
+   {
+    "case": "the role has it now",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 301,
+    "said": [
+     "Equal: 3 tables with 10840 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 1 of 5",
+    "exit": 0,
+    "seconds": 0.7,
+    "committed_meanwhile": 374,
+    "said": [
+     "Equal: 3 tables with 12408 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 2 of 5",
+    "exit": 0,
+    "seconds": 0.9,
+    "committed_meanwhile": 442,
+    "said": [
+     "Equal: 3 tables with 12815 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 3 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 294,
+    "said": [
+     "Equal: 3 tables with 13302 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 4 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 335,
+    "said": [
+     "Equal: 3 tables with 13710 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 5 of 5",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 290,
+    "said": [
+     "Equal: 3 tables with 14026 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 250,
+    "said": [
+     "DIFFERENT: 3 tables with 14374 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number f02c60ce50997739856b353e8dfcb861 in public.account",
+     "  postgres, first server: 4274 rows, number 6e4103d217e7a109fefcda7416d75569 in public.history",
+     "  postgres, second server: 10000 rows, number f8dedebbec89c21f42cdf82599d04ada in public.account",
+     "  postgres, second server: 4257 rows, number 580112bbd71ae2206ef8dea316169d44 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.6,
+    "committed_meanwhile": 288,
+    "said": [
+     "DIFFERENT: 3 tables with 14623 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number cbdcfe46a2f2cae2db1bfb3eafd18149 in public.account",
+     "  postgres, first server: 4523 rows, number b12a8e988aff7267e23bac4f711cebe4 in public.history",
+     "  postgres, second server: 10000 rows, number 14962de57e67b53b5fe28e7cd263f2c8 in public.account",
+     "  postgres, second server: 4507 rows, number 52a11061c20fb64fc27a84a7afe3e59c in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.6,
+    "committed_meanwhile": 319,
+    "said": [
+     "DIFFERENT: 3 tables with 14988 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number e772eebcd48ec089e345e14824cd0f17 in public.account",
+     "  postgres, first server: 4888 rows, number f4e15a370616dad9a9a31620845aad32 in public.history",
+     "  postgres, second server: 10000 rows, number 16134a927f0060acab98262b70b2fd5e in public.account",
+     "  postgres, second server: 4857 rows, number a336e6fa4158a0c51194c8fedd298884 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 234,
+    "said": [
+     "DIFFERENT: 3 tables with 15276 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number d41a36c2f8aecdd17b37165662fe4edd in public.account",
+     "  postgres, first server: 5176 rows, number 42d4d7a1c8a64506bd1e5c3e244dfcc0 in public.history",
+     "  postgres, second server: 10000 rows, number d4e10c6f24d69aa26cfa049ac3821533 in public.account",
+     "  postgres, second server: 5157 rows, number 41ce9b0e14264b9a0fc54473e2d0a29a in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 232,
+    "said": [
+     "DIFFERENT: 3 tables with 15503 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 9210e82bcd8485a1fcf0e66d45572800 in public.account",
+     "  postgres, first server: 5403 rows, number de68c0fc6187c3458b691e9b8ba4ffe8 in public.history",
+     "  postgres, second server: 10000 rows, number 88eabea44ff47500b0669b2ed3dc6909 in public.account",
+     "  postgres, second server: 5381 rows, number 08cbb22a2d98b14a01aa9909caf2752f in public.history"
+    ]
+   },
+   {
+    "case": "the second subscription is gone",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 234,
+    "said": [
+     "Equal: 3 tables with 15875 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a table that is still being copied",
+    "exit": 1,
+    "seconds": 0.4,
+    "committed_meanwhile": 165,
+    "said": [
+     "ingotsql-switch: 1 tables in database postgres are still being copied, public.late for example. Run compare again when that is done"
+    ]
+   },
+   {
+    "case": "the table is copied",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 203,
+    "said": [
+     "Equal: 4 tables with 26556 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "no free slot",
+    "exit": 1,
+    "seconds": 0.3,
+    "committed_meanwhile": 167,
+    "said": [
+     "ingotsql-switch: the first server has no free replication slot for compare. Raise max_replication_slots there and restart it, or drop a slot that nobody uses"
+    ]
+   },
+   {
+    "case": "slots are free again",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 245,
+    "said": [
+     "Equal: 4 tables with 27082 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a prepared transaction",
+    "exit": 1,
+    "seconds": 60.4,
+    "committed_meanwhile": 30260,
+    "said": [
+     "ingotsql-switch: waited 60 seconds for a transaction on the first server that is still open: prepared transaction 'left alone' in database postgres. End it, then run compare again"
+    ]
+   },
+   {
+    "case": "the prepared transaction is gone",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 263,
+    "said": [
+     "Equal: 4 tables with 57775 rows in 1 databases."
+    ]
+   }
+  ]
+ },
+ "version_18": {
+  "servers": [
+   "postgres (PostgreSQL) 18.7",
+   "postgres (PostgreSQL) 19.0"
+  ],
+  "checks": 30,
+  "passed": 30,
+  "comparisons": [
+   {
+    "case": "a role without REPLICATION",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 295,
+    "said": [
+     "ingotsql-switch: compare needs a replication connection to the first server, and did not get one: psql: error: connection to server on socket \"WORK/old/s/.s.PGSQL.5441\" failed: FATAL:  permission denied to start WAL sender DETAIL:  Only roles with the REPLICATION attribute may start a WAL sender process."
+    ]
+   },
+   {
+    "case": "the role has it now",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 310,
+    "said": [
+     "Equal: 3 tables with 10863 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 1 of 5",
+    "exit": 0,
+    "seconds": 0.8,
+    "committed_meanwhile": 388,
+    "said": [
+     "Equal: 3 tables with 12587 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 2 of 5",
+    "exit": 0,
+    "seconds": 0.7,
+    "committed_meanwhile": 273,
+    "said": [
+     "Equal: 3 tables with 13023 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 3 of 5",
+    "exit": 0,
+    "seconds": 0.7,
+    "committed_meanwhile": 350,
+    "said": [
+     "Equal: 3 tables with 13404 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 4 of 5",
+    "exit": 0,
+    "seconds": 0.5,
+    "committed_meanwhile": 229,
+    "said": [
+     "Equal: 3 tables with 13800 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a second subscription, 5 of 5",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 281,
+    "said": [
+     "Equal: 3 tables with 14123 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 262,
+    "said": [
+     "DIFFERENT: 3 tables with 14451 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 42938d0c622b413388272feffd0e6e13 in public.account",
+     "  postgres, first server: 4351 rows, number 3b3403c6de11651ac996b8ab2c704408 in public.history",
+     "  postgres, second server: 10000 rows, number 53739e5c6a1f517be62baacfd7188279 in public.account",
+     "  postgres, second server: 4329 rows, number 4ee3b4e9b953cffb9dbcdeea6bf8acea in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.6,
+    "committed_meanwhile": 284,
+    "said": [
+     "DIFFERENT: 3 tables with 14737 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 5fe91505f7057ea307499e836ffb6cd9 in public.account",
+     "  postgres, first server: 4637 rows, number c2a922a2849d31286275f592feb01586 in public.history",
+     "  postgres, second server: 10000 rows, number 137dd30d7a32d9086b5727ddd3d95ac0 in public.account",
+     "  postgres, second server: 4606 rows, number fda4db060dee86befd2eafe2a1e42e82 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.5,
+    "committed_meanwhile": 256,
+    "said": [
+     "DIFFERENT: 3 tables with 15026 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 68198066a98beecce25707b49cbf7d9a in public.account",
+     "  postgres, first server: 4926 rows, number 934b0ea2daaf5ee64caa73fbf401ba1e in public.history",
+     "  postgres, second server: 10000 rows, number 495ecb3bef13f7e66a2d6ffd0adf87bf in public.account",
+     "  postgres, second server: 4896 rows, number 460f8551e06afb196e45804233066ad6 in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.4,
+    "committed_meanwhile": 215,
+    "said": [
+     "DIFFERENT: 3 tables with 15252 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 344f931365244347957d4af58259a665 in public.account",
+     "  postgres, first server: 5152 rows, number f64c4300c3aee8ef0c5842782e6663b7 in public.history",
+     "  postgres, second server: 10000 rows, number 17df9880083115b3c433c385d1cd84ef in public.account",
+     "  postgres, second server: 5128 rows, number 2f3c4a9b008d07876202be6fdaa66b1f in public.history"
+    ]
+   },
+   {
+    "case": "a planted mistake",
+    "exit": 1,
+    "seconds": 0.4,
+    "committed_meanwhile": 222,
+    "said": [
+     "DIFFERENT: 3 tables with 15507 rows in 1 databases.",
+     "  postgres, first server: 10000 rows, number 92f5c8529a2157e48f0491ee8452e7f0 in public.account",
+     "  postgres, first server: 5407 rows, number e00ba50de9463e184a7ce1e198c9d7e1 in public.history",
+     "  postgres, second server: 10000 rows, number eb43dd476cfefa8127499c22713d6e99 in public.account",
+     "  postgres, second server: 5383 rows, number 9f1ab8fffe4db4e97abc1c09fdd9ca7f in public.history"
+    ]
+   },
+   {
+    "case": "the second subscription is gone",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 218,
+    "said": [
+     "Equal: 3 tables with 15867 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a table that is still being copied",
+    "exit": 1,
+    "seconds": 0.3,
+    "committed_meanwhile": 182,
+    "said": [
+     "ingotsql-switch: 1 tables in database postgres are still being copied, public.late for example. Run compare again when that is done"
+    ]
+   },
+   {
+    "case": "the table is copied",
+    "exit": 0,
+    "seconds": 0.4,
+    "committed_meanwhile": 238,
+    "said": [
+     "Equal: 4 tables with 26574 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "no free slot",
+    "exit": 1,
+    "seconds": 0.3,
+    "committed_meanwhile": 180,
+    "said": [
+     "ingotsql-switch: the first server has no free replication slot for compare. Raise max_replication_slots there and restart it, or drop a slot that nobody uses"
+    ]
+   },
+   {
+    "case": "slots are free again",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 331,
+    "said": [
+     "Equal: 4 tables with 27220 rows in 1 databases."
+    ]
+   },
+   {
+    "case": "a prepared transaction",
+    "exit": 1,
+    "seconds": 60.4,
+    "committed_meanwhile": 30353,
+    "said": [
+     "ingotsql-switch: waited 60 seconds for a transaction on the first server that is still open: prepared transaction 'left alone' in database postgres. End it, then run compare again"
+    ]
+   },
+   {
+    "case": "the prepared transaction is gone",
+    "exit": 0,
+    "seconds": 0.6,
+    "committed_meanwhile": 302,
+    "said": [
+     "Equal: 4 tables with 57995 rows in 1 databases."
+    ]
+   }
+  ]
+ }
+}

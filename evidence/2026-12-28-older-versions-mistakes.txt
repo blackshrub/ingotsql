@@ -1,0 +1,903 @@
+== from PostgreSQL 15
+postgres (PostgreSQL) 15.20 -> postgres (PostgreSQL) 19.0
+      pair-1, join: exit 1 after 0.5 s
+ok  an address with target_session_attrs: join refuses it at once and makes nothing
+      pair-1, join: exit 1 after 0.7 s
+ok  an address with two hosts: join refuses it at once and makes nothing
+      joining, join: exit 1 after 1.7 s
+ok  join: a database that accepts no connections is refused and named, and nothing is made
+      parent, join: exit 0 after 13.1 s
+      again, join: exit 0 after 13.6 s
+      rotated, join: exit 0 after 14.4 s
+      definitions, join: exit 0 after 15.5 s
+      joining, join: exit 1 after 13.6 s
+ok  join: one that fails later names the folder of its part of the tablespace
+      closed, join: exit 0 after 17.0 s
+      no_trace, join: exit 0 after 17.6 s
+ok  closed server: the new one refuses every write with 25006, also on a partition and on an unlogged table
+      parent, take-over: exit 1 after 4.9 s
+      first-1, join: exit 0 after 18.2 s
+ok  closed server: rows and a TRUNCATE still arrive by replication
+      joining, join: exit 1 after 2.1 s
+ok  join: with that part still there it refuses, names it and makes nothing
+      last_moment, join: exit 0 after 19.2 s
+ok  a parent made after join, with a row on one server: take-over refuses and says how to empty it
+      rotated, take-over: exit 1 after 4.3 s
+      again, take-over: exit 1 after 5.1 s
+      filled, join: exit 0 after 19.2 s
+      late_table, join: exit 0 after 19.5 s
+      given_up, join: exit 0 after 19.8 s
+      sequence, join: exit 0 after 19.5 s
+ok  a table that got another name on both servers, and a new one in its place: take-over refuses and names it
+      second-1, join: exit 0 after 19.9 s
+ok  tables made again: take-over refuses and names both
+ok  a new table without a key: UPDATE and DELETE work on the old server
+      definitions, take-over: exit 1 after 4.4 s
+      standby, join: exit 0 after 20.8 s
+      pair-1, join: exit 0 after 20.1 s
+      passwords, join: exit 0 after 22.6 s
+ok  passwords: join works
+      pair-1, compare: exit 1 after 0.7 s
+ok  compare refuses the same server twice, the same address
+      first-1, take-over: exit 1 after 1.6 s
+      rotated, compare: exit 1 after 2.4 s
+ok  a table that got another name on both servers, and a new one in its place: compare finds the row that is missing
+      pair-1, compare: exit 1 after 1.1 s
+ok  compare refuses the same server twice, two addresses
+      passwords, join: exit 1 after 1.9 s
+ok  passwords: another join, which is refused, fails
+      pair-1, compare: exit 1 after 1.0 s
+ok  compare refuses a server that does not follow in one database
+      again, take-over: exit 1 after 3.5 s
+ok  another pair: take-over refuses when another server answers for the old one
+ok  another pair: after that all four servers are as they were, and none was closed meanwhile
+      filled, take-over: exit 1 after 3.6 s
+FATAL:  terminating connection due to administrator command
+ok  another pair: the new server still follows its own old one
+ok  a new table without a key: take-over refuses and names it
+ok  a role that was changed on both servers once, and later on one: take-over names it
+ok  new columns on both servers: take-over refuses and names those that each server filled by itself, and no other
+ok  a view changed on one server while take-over waits for the last changes: it refuses and names it
+      pair-1, take-over: exit 1 after 1.0 s
+      passwords, compare: exit 0 after 3.0 s
+ok  passwords: compare works
+ok  a database that somebody made read-only: take-over refuses and names it
+ok  a database that somebody made read-only: the setting is still there, and nothing else has changed
+      passwords, take-over: exit 1 after 0.4 s
+ok  passwords: take-over with a wrong password fails
+      first-1, finish: exit 1 after 2.2 s
+ok  a change that finds no row on the new server at the last moment: take-over refuses and says so
+      sequence, take-over: exit 1 after 6.8 s
+      definitions, take-over: exit 1 after 4.6 s
+ok  another pair: finish leaves the slots and the publication of the second pair alone
+ok  another pair: finish cleans its own server and says that another server answers
+      pair-1, compare: exit 1 after 0.7 s
+ok  definitions: take-over refuses and names text_view
+ok  definitions: take-over refuses and names atomic_call
+ok  definitions: take-over refuses and names with_default
+ok  definitions: take-over refuses and names with_check
+ok  definitions: take-over refuses and names with_foreign
+ok  definitions: take-over refuses and names with_policy
+ok  definitions: take-over refuses and names with_grant
+ok  definitions: take-over refuses and names mood_kind
+ok  definitions: take-over refuses and names limit_seq
+ok  definitions: take-over refuses and names password_role
+ok  definitions: take-over refuses and names setting_role
+      thousands, join: exit 0 after 23.3 s
+      parent, take-over: exit 0 after 10.3 s
+ok  an address with target_session_attrs: compare refuses it at once and changes nothing
+      no_trace, take-over: exit 1 after 3.2 s
+ok  a parent made after join: that takes only its own row, and the 50 rows of its child stay
+ok  two tables that swapped their names twice on one server: take-over refuses and names both
+ok  a sequence that does not fit: take-over gets as far as its value, fails and names it
+      pair-1, take-over: exit 1 after 0.4 s
+ok  a sequence that does not fit: both servers are as before, and the new one follows
+      closed, take-over: exit 0 after 11.9 s
+ok  an address with target_session_attrs: take-over refuses it at once and changes nothing
+      passwords, take-over: exit 1 after 4.7 s
+ok  passwords: take-over with an address that leads the old server nowhere fails
+ok  a session that came while the server was closed, take-over: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over: it works, and every confirmed row is there
+      pair-1, finish: exit 1 after 0.4 s
+ok  an address with target_session_attrs: finish refuses it at once and changes nothing
+ok  a client like the driver of Go, take-over: the server that it knows refuses it from then on
+      joining, join: exit 0 after 14.1 s
+      standby, take-over: exit 0 after 9.9 s
+ok  join: names the folder of a tablespace and the parts of both servers in it
+ok  join: names the logical slot of somebody else
+ok  join: settings from the command line of the old server are on the new one
+ok  a table made after join, and a transaction that wrote to it and stays open: every confirmed row is there
+      pair-1, compare: exit 1 after 0.2 s
+ok  an address with two hosts: compare refuses it at once and changes nothing
+ok  a standby takes the place of the closed server: it refuses every write too
+ok  a standby takes the place of the closed server: a session that was there from before cannot write either
+      pair-1, take-over: exit 1 after 0.2 s
+      joining, compare: exit 0 after 1.3 s
+ok  a database that accepts no connections after join: compare names it
+      filled, take-over: exit 0 after 8.1 s
+      again, take-over: exit 0 after 8.7 s
+ok  an address with two hosts: take-over refuses it at once and changes nothing
+ok  new columns on both servers: after an UPDATE of all rows and the commands that it printed, take-over works and the rows are the same
+ok  tables made again: take-over works when they are empty on the server that follows
+      given_up, finish: exit 0 after 7.8 s
+ok  take-over is killed, somebody writes on the old server, and then finish instead of take-over: it names both tables, and the old server refuses everything from then on
+      pair-1, finish: exit 1 after 0.1 s
+ok  tables made again: after that both servers have the same rows, only the new ones, and one that came later
+ok  an address with two hosts: finish refuses it at once and changes nothing
+      definitions, take-over: exit 0 after 7.7 s
+ok  definitions: take-over works after the same changes on the other server
+      joining, take-over: exit 1 after 2.8 s
+ok  a database that accepts no connections after join: take-over refuses and names it
+      no_trace, take-over: exit 0 after 7.0 s
+ok  take-over goes on after the commands that it printed, run as they are
+      last_moment, take-over: exit 0 after 5.1 s
+ok  take-over is killed before the triggers are there, and a client goes on writing: the next run names the table
+      pair-1, take-over: exit 1 after 2.8 s
+ok  an address that leads the old server to itself: take-over refuses it before it closes anything
+      standby, take-over: exit 0 after 5.5 s
+ok  a standby takes the place of the closed server: it goes on following, and take-over back to it works
+      closed, take-over: exit 0 after 6.2 s
+      definitions, take-over: exit 1 after 1.8 s
+ok  definitions: a later change of the view on one server is refused on the way back
+ok  a session that came while the server was closed, take-over back: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over back: it works, and every confirmed row is there
+ok  a client like the driver of Go, take-over back: the server that it knows refuses it from then on
+      passwords, take-over: exit 0 after 8.6 s
+ok  passwords: take-over works
+      thousands, take-over: exit 0 after 10.7 s
+ok  2,000 tables more and an event trigger that writes: every confirmed row of a client with READ WRITE is there
+ok  a new table and a number of a sequence on the closed server at the last moment: take-over names both
+      closed, finish: exit 0 after 3.6 s
+ok  closed server: finish takes schema and triggers away from the open one
+ok  closed server: it still refuses every write after finish
+      pair-1, take-over: exit 0 after 5.7 s
+ok  an address that leads the old server to itself: take-over with the right one works afterwards
+ok  closed server: opened by hand it accepts what it refused before
+      definitions, take-over: exit 0 after 5.4 s
+ok  definitions: the same text of a view and the same GRANT once more are no reason to refuse
+      passwords, take-over: exit 0 after 7.1 s
+ok  passwords: take-over back works
+      pair-1, take-over: exit 1 after 2.3 s
+ok  two take-overs at once: the second one is refused at once
+ok  two take-overs at once: the first one goes on, and only its server accepts changes
+      passwords, finish: exit 0 after 4.5 s
+ok  passwords: finish works
+ok  passwords: both servers want one
+ok  passwords: none in the log of the old server
+ok  passwords: none in the log of the new server
+ok  passwords: none in what the tool says
+ok  passwords: none in the command line of another program
+94 of 94 checks in 61 s
+PASS
+
+== from PostgreSQL 16
+postgres (PostgreSQL) 16.16 -> postgres (PostgreSQL) 19.0
+      pair-1, join: exit 1 after 0.6 s
+ok  an address with target_session_attrs: join refuses it at once and makes nothing
+      pair-1, join: exit 1 after 0.4 s
+ok  an address with two hosts: join refuses it at once and makes nothing
+      joining, join: exit 1 after 1.9 s
+ok  join: a database that accepts no connections is refused and named, and nothing is made
+      late_table, join: exit 0 after 11.7 s
+      definitions, join: exit 0 after 12.6 s
+      rotated, join: exit 0 after 13.7 s
+      no_trace, join: exit 0 after 14.8 s
+      second-1, join: exit 0 after 15.4 s
+      standby, join: exit 0 after 14.7 s
+      parent, join: exit 0 after 15.9 s
+      pair-1, join: exit 0 after 15.7 s
+      given_up, join: exit 0 after 16.7 s
+      again, join: exit 0 after 17.3 s
+      last_moment, join: exit 0 after 18.0 s
+      pair-1, compare: exit 1 after 0.4 s
+ok  compare refuses the same server twice, the same address
+      closed, join: exit 0 after 18.4 s
+      filled, join: exit 0 after 18.0 s
+      definitions, take-over: exit 1 after 4.2 s
+      pair-1, compare: exit 1 after 0.8 s
+ok  compare refuses the same server twice, two addresses
+      pair-1, compare: exit 1 after 0.9 s
+ok  compare refuses a server that does not follow in one database
+ok  closed server: the new one refuses every write with 25006, also on a partition and on an unlogged table
+      first-1, join: exit 0 after 18.1 s
+ok  closed server: rows and a TRUNCATE still arrive by replication
+      sequence, join: exit 0 after 21.0 s
+      rotated, take-over: exit 1 after 7.0 s
+      parent, take-over: exit 1 after 4.5 s
+      joining, join: exit 1 after 18.6 s
+ok  join: one that fails later names the folder of its part of the tablespace
+      pair-1, take-over: exit 1 after 1.5 s
+ok  a table that got another name on both servers, and a new one in its place: take-over refuses and names it
+      first-1, take-over: exit 1 after 2.3 s
+      again, take-over: exit 1 after 4.1 s
+ok  a role that was changed on both servers once, and later on one: take-over names it
+      passwords, join: exit 0 after 22.0 s
+ok  passwords: join works
+ok  a parent made after join, with a row on one server: take-over refuses and says how to empty it
+ok  a view changed on one server while take-over waits for the last changes: it refuses and names it
+ok  tables made again: take-over refuses and names both
+ok  a new table without a key: UPDATE and DELETE work on the old server
+ok  a database that somebody made read-only: take-over refuses and names it
+ok  a database that somebody made read-only: the setting is still there, and nothing else has changed
+      joining, join: exit 1 after 1.6 s
+      definitions, take-over: exit 1 after 3.6 s
+ok  join: with that part still there it refuses, names it and makes nothing
+      rotated, compare: exit 1 after 1.9 s
+ok  a table that got another name on both servers, and a new one in its place: compare finds the row that is missing
+      filled, take-over: exit 1 after 4.6 s
+ok  another pair: take-over refuses when another server answers for the old one
+ok  another pair: after that all four servers are as they were, and none was closed meanwhile
+ok  definitions: take-over refuses and names text_view
+ok  definitions: take-over refuses and names atomic_call
+ok  definitions: take-over refuses and names with_default
+ok  definitions: take-over refuses and names with_check
+ok  definitions: take-over refuses and names with_foreign
+ok  definitions: take-over refuses and names with_policy
+ok  definitions: take-over refuses and names with_grant
+ok  definitions: take-over refuses and names mood_kind
+ok  definitions: take-over refuses and names limit_seq
+ok  definitions: take-over refuses and names password_role
+ok  definitions: take-over refuses and names setting_role
+ok  a table made after join, and a transaction that wrote to it and stays open: every confirmed row is there
+ok  another pair: the new server still follows its own old one
+      pair-1, compare: exit 1 after 0.6 s
+      passwords, join: exit 1 after 2.3 s
+ok  passwords: another join, which is refused, fails
+ok  a change that finds no row on the new server at the last moment: take-over refuses and says so
+ok  an address with target_session_attrs: compare refuses it at once and changes nothing
+ok  new columns on both servers: take-over refuses and names those that each server filled by itself, and no other
+      first-1, finish: exit 1 after 1.6 s
+      pair-1, take-over: exit 1 after 0.4 s
+      again, take-over: exit 1 after 3.2 s
+      no_trace, take-over: exit 1 after 3.1 s
+ok  a new table without a key: take-over refuses and names it
+ok  an address with target_session_attrs: take-over refuses it at once and changes nothing
+ok  another pair: finish leaves the slots and the publication of the second pair alone
+ok  another pair: finish cleans its own server and says that another server answers
+ok  two tables that swapped their names twice on one server: take-over refuses and names both
+      sequence, take-over: exit 1 after 5.9 s
+      standby, take-over: exit 0 after 9.7 s
+      passwords, compare: exit 0 after 3.2 s
+ok  passwords: compare works
+      passwords, take-over: exit 1 after 0.4 s
+ok  passwords: take-over with a wrong password fails
+      pair-1, finish: exit 1 after 0.5 s
+ok  a standby takes the place of the closed server: it refuses every write too
+ok  a standby takes the place of the closed server: a session that was there from before cannot write either
+ok  an address with target_session_attrs: finish refuses it at once and changes nothing
+ok  a sequence that does not fit: take-over gets as far as its value, fails and names it
+      pair-1, compare: exit 1 after 0.5 s
+ok  a sequence that does not fit: both servers are as before, and the new one follows
+ok  an address with two hosts: compare refuses it at once and changes nothing
+      closed, take-over: exit 0 after 10.5 s
+      given_up, finish: exit 0 after 7.3 s
+ok  take-over is killed, somebody writes on the old server, and then finish instead of take-over: it names both tables, and the old server refuses everything from then on
+ok  a session that came while the server was closed, take-over: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over: it works, and every confirmed row is there
+      pair-1, take-over: exit 1 after 0.6 s
+ok  a client like the driver of Go, take-over: the server that it knows refuses it from then on
+      parent, take-over: exit 0 after 9.3 s
+ok  an address with two hosts: take-over refuses it at once and changes nothing
+ok  a parent made after join: that takes only its own row, and the 50 rows of its child stay
+      passwords, take-over: exit 1 after 4.2 s
+ok  passwords: take-over with an address that leads the old server nowhere fails
+      thousands, join: exit 0 after 29.5 s
+      pair-1, finish: exit 1 after 0.2 s
+ok  an address with two hosts: finish refuses it at once and changes nothing
+      filled, take-over: exit 0 after 8.0 s
+      definitions, take-over: exit 0 after 9.1 s
+ok  definitions: take-over works after the same changes on the other server
+ok  new columns on both servers: after an UPDATE of all rows and the commands that it printed, take-over works and the rows are the same
+      last_moment, take-over: exit 0 after 3.9 s
+      again, take-over: exit 0 after 7.8 s
+ok  tables made again: take-over works when they are empty on the server that follows
+ok  take-over is killed before the triggers are there, and a client goes on writing: the next run names the table
+ok  tables made again: after that both servers have the same rows, only the new ones, and one that came later
+      joining, join: exit 0 after 12.4 s
+      no_trace, take-over: exit 0 after 8.2 s
+ok  join: names the folder of a tablespace and the parts of both servers in it
+ok  join: names the logical slot of somebody else
+ok  join: settings from the command line of the old server are on the new one
+ok  take-over goes on after the commands that it printed, run as they are
+      definitions, take-over: exit 1 after 2.0 s
+ok  definitions: a later change of the view on one server is refused on the way back
+      pair-1, take-over: exit 1 after 3.7 s
+      standby, take-over: exit 0 after 8.2 s
+ok  a standby takes the place of the closed server: it goes on following, and take-over back to it works
+ok  an address that leads the old server to itself: take-over refuses it before it closes anything
+      joining, compare: exit 0 after 1.3 s
+ok  a database that accepts no connections after join: compare names it
+      closed, take-over: exit 0 after 6.0 s
+ok  a session that came while the server was closed, take-over back: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over back: it works, and every confirmed row is there
+ok  a client like the driver of Go, take-over back: the server that it knows refuses it from then on
+      joining, take-over: exit 1 after 1.8 s
+ok  a database that accepts no connections after join: take-over refuses and names it
+      passwords, take-over: exit 0 after 8.0 s
+ok  passwords: take-over works
+ok  a new table and a number of a sequence on the closed server at the last moment: take-over names both
+      closed, finish: exit 0 after 3.4 s
+      pair-1, take-over: exit 0 after 5.4 s
+ok  closed server: finish takes schema and triggers away from the open one
+      thousands, take-over: exit 0 after 9.2 s
+ok  an address that leads the old server to itself: take-over with the right one works afterwards
+      definitions, take-over: exit 0 after 6.5 s
+ok  closed server: it still refuses every write after finish
+ok  definitions: the same text of a view and the same GRANT once more are no reason to refuse
+ok  closed server: opened by hand it accepts what it refused before
+ok  2,000 tables more and an event trigger that writes: every confirmed row of a client with READ WRITE is there
+      pair-1, take-over: exit 1 after 2.2 s
+      passwords, take-over: exit 0 after 7.3 s
+ok  passwords: take-over back works
+ok  two take-overs at once: the second one is refused at once
+ok  two take-overs at once: the first one goes on, and only its server accepts changes
+      passwords, finish: exit 0 after 4.4 s
+ok  passwords: finish works
+ok  passwords: both servers want one
+ok  passwords: none in the log of the old server
+ok  passwords: none in the log of the new server
+ok  passwords: none in what the tool says
+ok  passwords: none in the command line of another program
+94 of 94 checks in 62 s
+PASS
+
+== from PostgreSQL 17
+postgres (PostgreSQL) 17.12 -> postgres (PostgreSQL) 19.0
+      pair-1, join: exit 1 after 0.3 s
+ok  an address with target_session_attrs: join refuses it at once and makes nothing
+      pair-1, join: exit 1 after 0.5 s
+ok  an address with two hosts: join refuses it at once and makes nothing
+      joining, join: exit 1 after 1.8 s
+ok  join: a database that accepts no connections is refused and named, and nothing is made
+      first-1, join: exit 0 after 15.0 s
+      parent, join: exit 0 after 15.4 s
+      filled, join: exit 0 after 15.0 s
+      given_up, join: exit 0 after 14.9 s
+      standby, join: exit 0 after 15.8 s
+      passwords, join: exit 0 after 15.4 s
+ok  passwords: join works
+      rotated, join: exit 0 after 16.0 s
+      definitions, join: exit 0 after 16.4 s
+      closed, join: exit 0 after 17.4 s
+      again, join: exit 0 after 17.4 s
+      second-1, join: exit 0 after 18.0 s
+      passwords, join: exit 1 after 2.5 s
+ok  passwords: another join, which is refused, fails
+      sequence, join: exit 0 after 18.4 s
+ok  closed server: the new one refuses every write with 25006, also on a partition and on an unlogged table
+      no_trace, join: exit 0 after 18.2 s
+      last_moment, join: exit 0 after 19.7 s
+      filled, take-over: exit 1 after 3.3 s
+ok  closed server: rows and a TRUNCATE still arrive by replication
+      pair-1, join: exit 0 after 19.3 s
+      parent, take-over: exit 1 after 4.1 s
+      joining, join: exit 1 after 16.9 s
+      first-1, take-over: exit 1 after 1.3 s
+ok  join: one that fails later names the folder of its part of the tablespace
+ok  new columns on both servers: take-over refuses and names those that each server filled by itself, and no other
+ok  a parent made after join, with a row on one server: take-over refuses and says how to empty it
+      late_table, join: exit 0 after 20.9 s
+      pair-1, compare: exit 1 after 0.6 s
+ok  compare refuses the same server twice, the same address
+      rotated, take-over: exit 1 after 4.0 s
+      pair-1, compare: exit 1 after 0.5 s
+ok  compare refuses the same server twice, two addresses
+ok  a table that got another name on both servers, and a new one in its place: take-over refuses and names it
+ok  another pair: take-over refuses when another server answers for the old one
+ok  another pair: after that all four servers are as they were, and none was closed meanwhile
+      joining, join: exit 1 after 2.0 s
+ok  join: with that part still there it refuses, names it and makes nothing
+      pair-1, compare: exit 1 after 0.8 s
+ok  compare refuses a server that does not follow in one database
+ok  another pair: the new server still follows its own old one
+      definitions, take-over: exit 1 after 5.1 s
+      passwords, compare: exit 0 after 4.6 s
+ok  passwords: compare works
+      again, take-over: exit 1 after 4.7 s
+      passwords, take-over: exit 1 after 0.9 s
+ok  passwords: take-over with a wrong password fails
+ok  tables made again: take-over refuses and names both
+ok  a new table without a key: UPDATE and DELETE work on the old server
+      rotated, compare: exit 1 after 2.6 s
+ok  a table that got another name on both servers, and a new one in its place: compare finds the row that is missing
+      first-1, finish: exit 1 after 2.0 s
+ok  another pair: finish leaves the slots and the publication of the second pair alone
+ok  another pair: finish cleans its own server and says that another server answers
+      pair-1, take-over: exit 1 after 1.8 s
+ok  a role that was changed on both servers once, and later on one: take-over names it
+ok  a database that somebody made read-only: take-over refuses and names it
+ok  a database that somebody made read-only: the setting is still there, and nothing else has changed
+ok  a change that finds no row on the new server at the last moment: take-over refuses and says so
+ok  a view changed on one server while take-over waits for the last changes: it refuses and names it
+      sequence, take-over: exit 1 after 7.3 s
+      definitions, take-over: exit 1 after 2.9 s
+      pair-1, compare: exit 1 after 0.5 s
+      again, take-over: exit 1 after 3.7 s
+      standby, take-over: exit 0 after 10.6 s
+ok  definitions: take-over refuses and names text_view
+ok  definitions: take-over refuses and names atomic_call
+ok  definitions: take-over refuses and names with_default
+ok  definitions: take-over refuses and names with_check
+ok  definitions: take-over refuses and names with_foreign
+ok  definitions: take-over refuses and names with_policy
+ok  definitions: take-over refuses and names with_grant
+ok  definitions: take-over refuses and names mood_kind
+ok  definitions: take-over refuses and names limit_seq
+ok  definitions: take-over refuses and names password_role
+ok  definitions: take-over refuses and names setting_role
+ok  an address with target_session_attrs: compare refuses it at once and changes nothing
+ok  a new table without a key: take-over refuses and names it
+      passwords, take-over: exit 1 after 5.3 s
+ok  passwords: take-over with an address that leads the old server nowhere fails
+      pair-1, take-over: exit 1 after 0.6 s
+ok  a sequence that does not fit: take-over gets as far as its value, fails and names it
+      given_up, finish: exit 0 after 7.8 s
+ok  a standby takes the place of the closed server: it refuses every write too
+ok  take-over is killed, somebody writes on the old server, and then finish instead of take-over: it names both tables, and the old server refuses everything from then on
+ok  an address with target_session_attrs: take-over refuses it at once and changes nothing
+ok  a standby takes the place of the closed server: a session that was there from before cannot write either
+ok  a sequence that does not fit: both servers are as before, and the new one follows
+      no_trace, take-over: exit 1 after 2.8 s
+      thousands, join: exit 0 after 26.6 s
+      filled, take-over: exit 0 after 9.7 s
+      closed, take-over: exit 0 after 10.0 s
+      pair-1, finish: exit 1 after 0.2 s
+ok  new columns on both servers: after an UPDATE of all rows and the commands that it printed, take-over works and the rows are the same
+ok  two tables that swapped their names twice on one server: take-over refuses and names both
+ok  an address with target_session_attrs: finish refuses it at once and changes nothing
+ok  a session that came while the server was closed, take-over: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over: it works, and every confirmed row is there
+      parent, take-over: exit 0 after 10.9 s
+      pair-1, compare: exit 1 after 0.3 s
+ok  a parent made after join: that takes only its own row, and the 50 rows of its child stay
+ok  a client like the driver of Go, take-over: the server that it knows refuses it from then on
+ok  an address with two hosts: compare refuses it at once and changes nothing
+ok  a table made after join, and a transaction that wrote to it and stays open: every confirmed row is there
+      pair-1, take-over: exit 1 after 0.6 s
+ok  an address with two hosts: take-over refuses it at once and changes nothing
+      pair-1, finish: exit 1 after 0.3 s
+ok  an address with two hosts: finish refuses it at once and changes nothing
+      last_moment, take-over: exit 0 after 4.2 s
+ok  take-over is killed before the triggers are there, and a client goes on writing: the next run names the table
+      definitions, take-over: exit 0 after 8.4 s
+      no_trace, take-over: exit 0 after 6.0 s
+      again, take-over: exit 0 after 8.2 s
+ok  take-over goes on after the commands that it printed, run as they are
+ok  tables made again: take-over works when they are empty on the server that follows
+ok  definitions: take-over works after the same changes on the other server
+      pair-1, take-over: exit 1 after 1.9 s
+ok  tables made again: after that both servers have the same rows, only the new ones, and one that came later
+      joining, join: exit 0 after 15.5 s
+ok  an address that leads the old server to itself: take-over refuses it before it closes anything
+ok  join: names the folder of a tablespace and the parts of both servers in it
+ok  join: names the logical slot of somebody else
+ok  join: settings from the command line of the old server are on the new one
+      standby, take-over: exit 0 after 8.4 s
+ok  a standby takes the place of the closed server: it goes on following, and take-over back to it works
+      definitions, take-over: exit 1 after 1.6 s
+      joining, compare: exit 0 after 1.1 s
+ok  a database that accepts no connections after join: compare names it
+      passwords, take-over: exit 0 after 10.3 s
+ok  passwords: take-over works
+ok  definitions: a later change of the view on one server is refused on the way back
+      thousands, take-over: exit 0 after 9.0 s
+      closed, take-over: exit 0 after 7.4 s
+      joining, take-over: exit 1 after 2.1 s
+ok  a session that came while the server was closed, take-over back: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over back: it works, and every confirmed row is there
+ok  a database that accepts no connections after join: take-over refuses and names it
+ok  2,000 tables more and an event trigger that writes: every confirmed row of a client with READ WRITE is there
+ok  a client like the driver of Go, take-over back: the server that it knows refuses it from then on
+ok  a new table and a number of a sequence on the closed server at the last moment: take-over names both
+      pair-1, take-over: exit 0 after 6.2 s
+ok  an address that leads the old server to itself: take-over with the right one works afterwards
+      definitions, take-over: exit 0 after 5.5 s
+ok  definitions: the same text of a view and the same GRANT once more are no reason to refuse
+      closed, finish: exit 0 after 3.4 s
+ok  closed server: finish takes schema and triggers away from the open one
+ok  closed server: it still refuses every write after finish
+ok  closed server: opened by hand it accepts what it refused before
+      passwords, take-over: exit 0 after 7.8 s
+ok  passwords: take-over back works
+      pair-1, take-over: exit 1 after 2.3 s
+ok  two take-overs at once: the second one is refused at once
+ok  two take-overs at once: the first one goes on, and only its server accepts changes
+      passwords, finish: exit 0 after 4.8 s
+ok  passwords: finish works
+ok  passwords: both servers want one
+ok  passwords: none in the log of the old server
+ok  passwords: none in the log of the new server
+ok  passwords: none in what the tool says
+ok  passwords: none in the command line of another program
+94 of 94 checks in 61 s
+PASS
+
+== from PostgreSQL 18
+postgres (PostgreSQL) 18.7 -> postgres (PostgreSQL) 19.0
+      pair-1, join: exit 1 after 0.6 s
+ok  an address with target_session_attrs: join refuses it at once and makes nothing
+      pair-1, join: exit 1 after 1.1 s
+ok  an address with two hosts: join refuses it at once and makes nothing
+      joining, join: exit 1 after 1.4 s
+ok  join: a database that accepts no connections is refused and named, and nothing is made
+      parent, join: exit 0 after 13.3 s
+      late_table, join: exit 0 after 13.5 s
+      last_moment, join: exit 0 after 14.9 s
+      first-1, join: exit 0 after 15.4 s
+      no_trace, join: exit 0 after 16.4 s
+      again, join: exit 0 after 15.9 s
+      second-1, join: exit 0 after 17.2 s
+      given_up, join: exit 0 after 17.7 s
+      parent, take-over: exit 1 after 4.3 s
+      standby, join: exit 0 after 18.8 s
+ok  a parent made after join, with a row on one server: take-over refuses and says how to empty it
+      first-1, take-over: exit 1 after 1.7 s
+      rotated, join: exit 0 after 18.9 s
+      passwords, join: exit 0 after 18.6 s
+ok  passwords: join works
+      closed, join: exit 0 after 19.4 s
+      sequence, join: exit 0 after 18.6 s
+      joining, join: exit 1 after 17.3 s
+ok  join: one that fails later names the folder of its part of the tablespace
+ok  another pair: take-over refuses when another server answers for the old one
+ok  another pair: after that all four servers are as they were, and none was closed meanwhile
+      again, take-over: exit 1 after 4.1 s
+      definitions, join: exit 0 after 21.2 s
+ok  closed server: the new one refuses every write with 25006, also on a partition and on an unlogged table
+      filled, join: exit 0 after 20.4 s
+      pair-1, join: exit 0 after 20.3 s
+ok  closed server: rows and a TRUNCATE still arrive by replication
+ok  another pair: the new server still follows its own old one
+ok  tables made again: take-over refuses and names both
+ok  a new table without a key: UPDATE and DELETE work on the old server
+      joining, join: exit 1 after 1.5 s
+ok  join: with that part still there it refuses, names it and makes nothing
+      passwords, join: exit 1 after 2.8 s
+ok  passwords: another join, which is refused, fails
+      pair-1, compare: exit 1 after 0.4 s
+ok  compare refuses the same server twice, the same address
+ok  a change that finds no row on the new server at the last moment: take-over refuses and says so
+      pair-1, compare: exit 1 after 0.8 s
+ok  compare refuses the same server twice, two addresses
+      first-1, finish: exit 1 after 1.8 s
+ok  a role that was changed on both servers once, and later on one: take-over names it
+ok  a view changed on one server while take-over waits for the last changes: it refuses and names it
+      pair-1, compare: exit 1 after 1.0 s
+ok  compare refuses a server that does not follow in one database
+ok  another pair: finish leaves the slots and the publication of the second pair alone
+ok  another pair: finish cleans its own server and says that another server answers
+      rotated, take-over: exit 1 after 4.3 s
+ok  a table made after join, and a transaction that wrote to it and stays open: every confirmed row is there
+      again, take-over: exit 1 after 3.9 s
+      passwords, compare: exit 0 after 4.0 s
+ok  passwords: compare works
+ok  a table that got another name on both servers, and a new one in its place: take-over refuses and names it
+      passwords, take-over: exit 1 after 0.6 s
+ok  passwords: take-over with a wrong password fails
+      definitions, take-over: exit 1 after 4.0 s
+      filled, take-over: exit 1 after 3.5 s
+ok  a new table without a key: take-over refuses and names it
+      pair-1, take-over: exit 1 after 1.1 s
+ok  new columns on both servers: take-over refuses and names those that each server filled by itself, and no other
+      sequence, take-over: exit 1 after 7.0 s
+ok  a database that somebody made read-only: take-over refuses and names it
+ok  a database that somebody made read-only: the setting is still there, and nothing else has changed
+      rotated, compare: exit 1 after 2.1 s
+ok  a table that got another name on both servers, and a new one in its place: compare finds the row that is missing
+      pair-1, compare: exit 1 after 0.3 s
+      no_trace, take-over: exit 1 after 3.9 s
+ok  two tables that swapped their names twice on one server: take-over refuses and names both
+ok  an address with target_session_attrs: compare refuses it at once and changes nothing
+      parent, take-over: exit 0 after 10.9 s
+ok  a parent made after join: that takes only its own row, and the 50 rows of its child stay
+ok  a sequence that does not fit: take-over gets as far as its value, fails and names it
+      pair-1, take-over: exit 1 after 0.5 s
+ok  a sequence that does not fit: both servers are as before, and the new one follows
+ok  an address with target_session_attrs: take-over refuses it at once and changes nothing
+      thousands, join: exit 0 after 25.5 s
+      definitions, take-over: exit 1 after 2.9 s
+      pair-1, finish: exit 1 after 0.3 s
+      passwords, take-over: exit 1 after 5.1 s
+ok  passwords: take-over with an address that leads the old server nowhere fails
+ok  definitions: take-over refuses and names text_view
+ok  definitions: take-over refuses and names atomic_call
+ok  definitions: take-over refuses and names with_default
+ok  definitions: take-over refuses and names with_check
+ok  definitions: take-over refuses and names with_foreign
+ok  definitions: take-over refuses and names with_policy
+ok  definitions: take-over refuses and names with_grant
+ok  definitions: take-over refuses and names mood_kind
+ok  definitions: take-over refuses and names limit_seq
+ok  definitions: take-over refuses and names password_role
+ok  definitions: take-over refuses and names setting_role
+ok  an address with target_session_attrs: finish refuses it at once and changes nothing
+      closed, take-over: exit 0 after 9.4 s
+      standby, take-over: exit 0 after 10.3 s
+      given_up, finish: exit 0 after 7.8 s
+ok  take-over is killed, somebody writes on the old server, and then finish instead of take-over: it names both tables, and the old server refuses everything from then on
+      pair-1, compare: exit 1 after 0.3 s
+ok  a session that came while the server was closed, take-over: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over: it works, and every confirmed row is there
+ok  a standby takes the place of the closed server: it refuses every write too
+ok  an address with two hosts: compare refuses it at once and changes nothing
+ok  a client like the driver of Go, take-over: the server that it knows refuses it from then on
+ok  a standby takes the place of the closed server: a session that was there from before cannot write either
+      pair-1, take-over: exit 1 after 0.2 s
+ok  an address with two hosts: take-over refuses it at once and changes nothing
+      last_moment, take-over: exit 0 after 5.1 s
+ok  take-over is killed before the triggers are there, and a client goes on writing: the next run names the table
+      pair-1, finish: exit 1 after 0.2 s
+ok  an address with two hosts: finish refuses it at once and changes nothing
+      again, take-over: exit 0 after 8.6 s
+      filled, take-over: exit 0 after 7.9 s
+ok  tables made again: take-over works when they are empty on the server that follows
+ok  tables made again: after that both servers have the same rows, only the new ones, and one that came later
+ok  new columns on both servers: after an UPDATE of all rows and the commands that it printed, take-over works and the rows are the same
+      no_trace, take-over: exit 0 after 7.1 s
+ok  take-over goes on after the commands that it printed, run as they are
+      pair-1, take-over: exit 1 after 2.2 s
+      joining, join: exit 0 after 16.6 s
+ok  join: names the folder of a tablespace and the parts of both servers in it
+ok  join: names the logical slot of somebody else
+ok  an address that leads the old server to itself: take-over refuses it before it closes anything
+ok  join: settings from the command line of the old server are on the new one
+      joining, compare: exit 0 after 1.1 s
+ok  a database that accepts no connections after join: compare names it
+      definitions, take-over: exit 0 after 8.0 s
+ok  definitions: take-over works after the same changes on the other server
+ok  a new table and a number of a sequence on the closed server at the last moment: take-over names both
+      passwords, take-over: exit 0 after 9.0 s
+ok  passwords: take-over works
+      thousands, take-over: exit 0 after 9.1 s
+      standby, take-over: exit 0 after 7.7 s
+ok  a standby takes the place of the closed server: it goes on following, and take-over back to it works
+      closed, take-over: exit 0 after 7.8 s
+      joining, take-over: exit 1 after 1.8 s
+ok  2,000 tables more and an event trigger that writes: every confirmed row of a client with READ WRITE is there
+ok  a database that accepts no connections after join: take-over refuses and names it
+      definitions, take-over: exit 1 after 1.9 s
+ok  a session that came while the server was closed, take-over back: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over back: it works, and every confirmed row is there
+ok  definitions: a later change of the view on one server is refused on the way back
+ok  a client like the driver of Go, take-over back: the server that it knows refuses it from then on
+      pair-1, take-over: exit 0 after 5.6 s
+ok  an address that leads the old server to itself: take-over with the right one works afterwards
+      closed, finish: exit 0 after 3.4 s
+ok  closed server: finish takes schema and triggers away from the open one
+ok  closed server: it still refuses every write after finish
+ok  closed server: opened by hand it accepts what it refused before
+      definitions, take-over: exit 0 after 5.2 s
+      passwords, take-over: exit 0 after 7.1 s
+ok  passwords: take-over back works
+ok  definitions: the same text of a view and the same GRANT once more are no reason to refuse
+      pair-1, take-over: exit 1 after 2.3 s
+ok  two take-overs at once: the second one is refused at once
+ok  two take-overs at once: the first one goes on, and only its server accepts changes
+      passwords, finish: exit 0 after 4.8 s
+ok  passwords: finish works
+ok  passwords: both servers want one
+ok  passwords: none in the log of the old server
+ok  passwords: none in the log of the new server
+ok  passwords: none in what the tool says
+ok  passwords: none in the command line of another program
+94 of 94 checks in 62 s
+PASS
+
+== from PostgreSQL 17.4
+postgres (PostgreSQL) 17.4 -> postgres (PostgreSQL) 19.0
+      pair-1, join: exit 1 after 0.5 s
+ok  an address with target_session_attrs: join refuses it at once and makes nothing
+      pair-1, join: exit 1 after 0.5 s
+ok  an address with two hosts: join refuses it at once and makes nothing
+      joining, join: exit 1 after 1.8 s
+ok  join: a database that accepts no connections is refused and named, and nothing is made
+      rotated, join: exit 0 after 12.3 s
+      late_table, join: exit 0 after 13.8 s
+      pair-1, join: exit 0 after 12.7 s
+      sequence, join: exit 0 after 13.9 s
+      pair-1, compare: exit 1 after 0.5 s
+ok  compare refuses the same server twice, the same address
+      parent, join: exit 0 after 15.6 s
+      pair-1, compare: exit 1 after 0.7 s
+ok  compare refuses the same server twice, two addresses
+      standby, join: exit 0 after 16.3 s
+      filled, join: exit 0 after 15.7 s
+      pair-1, compare: exit 1 after 1.0 s
+ok  compare refuses a server that does not follow in one database
+      second-1, join: exit 0 after 16.8 s
+      given_up, join: exit 0 after 16.7 s
+      again, join: exit 0 after 16.6 s
+      no_trace, join: exit 0 after 18.5 s
+      definitions, join: exit 0 after 18.3 s
+      last_moment, join: exit 0 after 17.8 s
+      rotated, take-over: exit 1 after 4.7 s
+ok  a table that got another name on both servers, and a new one in its place: take-over refuses and names it
+      closed, join: exit 0 after 19.2 s
+      pair-1, take-over: exit 1 after 0.9 s
+ok  closed server: the new one refuses every write with 25006, also on a partition and on an unlogged table
+      joining, join: exit 1 after 17.6 s
+ok  join: one that fails later names the folder of its part of the tablespace
+ok  a database that somebody made read-only: take-over refuses and names it
+ok  a database that somebody made read-only: the setting is still there, and nothing else has changed
+      parent, take-over: exit 1 after 3.9 s
+ok  closed server: rows and a TRUNCATE still arrive by replication
+      rotated, compare: exit 1 after 2.3 s
+ok  a table that got another name on both servers, and a new one in its place: compare finds the row that is missing
+ok  a parent made after join, with a row on one server: take-over refuses and says how to empty it
+      first-1, join: exit 0 after 20.5 s
+      passwords, join: exit 0 after 20.6 s
+ok  passwords: join works
+      pair-1, compare: exit 1 after 0.5 s
+      joining, join: exit 1 after 1.9 s
+      filled, take-over: exit 1 after 4.5 s
+ok  join: with that part still there it refuses, names it and makes nothing
+ok  an address with target_session_attrs: compare refuses it at once and changes nothing
+ok  new columns on both servers: take-over refuses and names those that each server filled by itself, and no other
+      first-1, take-over: exit 1 after 1.2 s
+      pair-1, take-over: exit 1 after 0.4 s
+      passwords, join: exit 1 after 1.9 s
+ok  passwords: another join, which is refused, fails
+      definitions, take-over: exit 1 after 4.6 s
+      sequence, take-over: exit 1 after 7.3 s
+      again, take-over: exit 1 after 5.2 s
+ok  an address with target_session_attrs: take-over refuses it at once and changes nothing
+ok  another pair: take-over refuses when another server answers for the old one
+ok  another pair: after that all four servers are as they were, and none was closed meanwhile
+ok  tables made again: take-over refuses and names both
+ok  a new table without a key: UPDATE and DELETE work on the old server
+ok  another pair: the new server still follows its own old one
+      pair-1, finish: exit 1 after 0.3 s
+ok  a table made after join, and a transaction that wrote to it and stays open: every confirmed row is there
+ok  a role that was changed on both servers once, and later on one: take-over names it
+ok  a change that finds no row on the new server at the last moment: take-over refuses and says so
+ok  a view changed on one server while take-over waits for the last changes: it refuses and names it
+ok  a sequence that does not fit: take-over gets as far as its value, fails and names it
+      first-1, finish: exit 1 after 1.4 s
+ok  an address with target_session_attrs: finish refuses it at once and changes nothing
+ok  a sequence that does not fit: both servers are as before, and the new one follows
+      passwords, compare: exit 0 after 3.5 s
+ok  passwords: compare works
+ok  another pair: finish leaves the slots and the publication of the second pair alone
+ok  another pair: finish cleans its own server and says that another server answers
+      passwords, take-over: exit 1 after 0.3 s
+ok  passwords: take-over with a wrong password fails
+      pair-1, compare: exit 1 after 0.4 s
+      standby, take-over: exit 0 after 9.7 s
+      again, take-over: exit 1 after 2.9 s
+ok  an address with two hosts: compare refuses it at once and changes nothing
+ok  a new table without a key: take-over refuses and names it
+ok  a standby takes the place of the closed server: it refuses every write too
+ok  a standby takes the place of the closed server: a session that was there from before cannot write either
+      thousands, join: exit 0 after 26.4 s
+      definitions, take-over: exit 1 after 2.7 s
+      pair-1, take-over: exit 1 after 0.3 s
+      no_trace, take-over: exit 1 after 2.6 s
+ok  two tables that swapped their names twice on one server: take-over refuses and names both
+ok  an address with two hosts: take-over refuses it at once and changes nothing
+ok  definitions: take-over refuses and names text_view
+ok  definitions: take-over refuses and names atomic_call
+ok  definitions: take-over refuses and names with_default
+ok  definitions: take-over refuses and names with_check
+ok  definitions: take-over refuses and names with_foreign
+ok  definitions: take-over refuses and names with_policy
+ok  definitions: take-over refuses and names with_grant
+ok  definitions: take-over refuses and names mood_kind
+ok  definitions: take-over refuses and names limit_seq
+ok  definitions: take-over refuses and names password_role
+ok  definitions: take-over refuses and names setting_role
+      pair-1, finish: exit 1 after 0.3 s
+      parent, take-over: exit 0 after 8.9 s
+ok  a parent made after join: that takes only its own row, and the 50 rows of its child stay
+ok  an address with two hosts: finish refuses it at once and changes nothing
+      closed, take-over: exit 0 after 9.2 s
+      passwords, take-over: exit 1 after 3.8 s
+ok  passwords: take-over with an address that leads the old server nowhere fails
+      given_up, finish: exit 0 after 7.1 s
+ok  take-over is killed, somebody writes on the old server, and then finish instead of take-over: it names both tables, and the old server refuses everything from then on
+      filled, take-over: exit 0 after 7.8 s
+ok  a session that came while the server was closed, take-over: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over: it works, and every confirmed row is there
+ok  new columns on both servers: after an UPDATE of all rows and the commands that it printed, take-over works and the rows are the same
+ok  a client like the driver of Go, take-over: the server that it knows refuses it from then on
+      joining, join: exit 0 after 12.5 s
+      pair-1, take-over: exit 1 after 3.7 s
+ok  join: names the folder of a tablespace and the parts of both servers in it
+ok  join: names the logical slot of somebody else
+ok  join: settings from the command line of the old server are on the new one
+ok  an address that leads the old server to itself: take-over refuses it before it closes anything
+      last_moment, take-over: exit 0 after 5.1 s
+ok  take-over is killed before the triggers are there, and a client goes on writing: the next run names the table
+      again, take-over: exit 0 after 7.2 s
+      standby, take-over: exit 0 after 6.9 s
+ok  a standby takes the place of the closed server: it goes on following, and take-over back to it works
+ok  tables made again: take-over works when they are empty on the server that follows
+ok  tables made again: after that both servers have the same rows, only the new ones, and one that came later
+      definitions, take-over: exit 0 after 6.4 s
+ok  definitions: take-over works after the same changes on the other server
+      no_trace, take-over: exit 0 after 7.0 s
+ok  take-over goes on after the commands that it printed, run as they are
+      joining, compare: exit 0 after 2.7 s
+ok  a database that accepts no connections after join: compare names it
+      closed, take-over: exit 0 after 5.1 s
+ok  a session that came while the server was closed, take-over back: it can write now, or logs in again and can
+ok  a client like the driver of Go, take-over back: it works, and every confirmed row is there
+      definitions, take-over: exit 1 after 2.3 s
+ok  a client like the driver of Go, take-over back: the server that it knows refuses it from then on
+ok  definitions: a later change of the view on one server is refused on the way back
+      joining, take-over: exit 1 after 1.6 s
+ok  a database that accepts no connections after join: take-over refuses and names it
+      passwords, take-over: exit 0 after 8.7 s
+ok  passwords: take-over works
+      thousands, take-over: exit 0 after 10.5 s
+      pair-1, take-over: exit 0 after 6.0 s
+ok  a new table and a number of a sequence on the closed server at the last moment: take-over names both
+ok  an address that leads the old server to itself: take-over with the right one works afterwards
+ok  2,000 tables more and an event trigger that writes: every confirmed row of a client with READ WRITE is there
+      closed, finish: exit 0 after 3.2 s
+ok  closed server: finish takes schema and triggers away from the open one
+ok  closed server: it still refuses every write after finish
+ok  closed server: opened by hand it accepts what it refused before
+      definitions, take-over: exit 0 after 4.9 s
+ok  definitions: the same text of a view and the same GRANT once more are no reason to refuse
+      pair-1, take-over: exit 1 after 2.3 s
+      passwords, take-over: exit 0 after 7.0 s
+ok  passwords: take-over back works
+ok  two take-overs at once: the second one is refused at once
+ok  two take-overs at once: the first one goes on, and only its server accepts changes
+      passwords, finish: exit 0 after 4.3 s
+ok  passwords: finish works
+ok  passwords: both servers want one
+ok  passwords: none in the log of the old server
+ok  passwords: none in the log of the new server
+ok  passwords: none in what the tool says
+ok  passwords: none in the command line of another program
+94 of 94 checks in 59 s
+PASS
+
+== from PostgreSQL 17.4, with one mistake that we planted: the tool takes no lock on a table that was made after join. Only the new tests
+postgres (PostgreSQL) 17.4 -> postgres (PostgreSQL) 19.0
+      last_moment, join: exit 0 after 5.9 s
+      parent, join: exit 0 after 6.3 s
+      standby, join: exit 0 after 6.3 s
+      filled, join: exit 0 after 7.0 s
+      rotated, join: exit 0 after 7.2 s
+      late_table, join: exit 0 after 7.0 s
+      no_trace, join: exit 0 after 7.2 s
+      given_up, join: exit 0 after 8.1 s
+      parent, take-over: exit 1 after 1.4 s
+ok  a parent made after join, with a row on one server: take-over refuses and says how to empty it
+      filled, take-over: exit 1 after 1.7 s
+ok  a change that finds no row on the new server at the last moment: take-over refuses and says so
+ok  new columns on both servers: take-over refuses and names those that each server filled by itself, and no other
+      rotated, take-over: exit 1 after 1.9 s
+ok  a table that got another name on both servers, and a new one in its place: take-over refuses and names it
+      rotated, compare: exit 1 after 1.0 s
+ok  a table that got another name on both servers, and a new one in its place: compare finds the row that is missing
+ok  a role that was changed on both servers once, and later on one: take-over names it
+ok  a view changed on one server while take-over waits for the last changes: it refuses and names it
+      standby, take-over: exit 0 after 5.5 s
+      no_trace, take-over: exit 1 after 1.4 s
+ok  two tables that swapped their names twice on one server: take-over refuses and names both
+ok  a standby takes the place of the closed server: it refuses every write too
+ok  a standby takes the place of the closed server: a session that was there from before cannot write either
+      parent, take-over: exit 0 after 5.2 s
+NOT OK  a table made after join, and a transaction that wrote to it and stays open: every confirmed row is there: exit 0, 280 rows confirmed, 250 of them not there: Copying the rows of public.late_rows in database postgres, made after join ...
+This server accepts changes, and it has everything that the other one had. Nobody could write for 0.4 seconds.
+The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.
+ok  a parent made after join: that takes only its own row, and the 50 rows of its child stay
+      thousands, join: exit 0 after 12.2 s
+      filled, take-over: exit 0 after 5.3 s
+ok  new columns on both servers: after an UPDATE of all rows and the commands that it printed, take-over works and the rows are the same
+      last_moment, take-over: exit 0 after 3.4 s
+ok  take-over is killed before the triggers are there, and a client goes on writing: the next run names the table
+      given_up, finish: exit 0 after 5.3 s
+ok  take-over is killed, somebody writes on the old server, and then finish instead of take-over: it names both tables, and the old server refuses everything from then on
+      standby, take-over: exit 0 after 4.5 s
+ok  a standby takes the place of the closed server: it goes on following, and take-over back to it works
+      no_trace, take-over: exit 0 after 5.0 s
+ok  take-over goes on after the commands that it printed, run as they are
+ok  a new table and a number of a sequence on the closed server at the last moment: take-over names both
+      thousands, take-over: exit 0 after 8.1 s
+ok  2,000 tables more and an event trigger that writes: every confirmed row of a client with READ WRITE is there
+18 of 19 checks in 27 s
+FAIL

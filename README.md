@@ -31,7 +31,7 @@ Keep the server that you have. IngotSQL runs next to it until you trust it. Then
 | You run | What works today |
 | --- | --- |
 | PostgreSQL 19 | The four commands below, or [one restart on the same files](docs/switch.md#on-the-same-files) |
-| PostgreSQL 15 to 18 | [`pg_upgrade --copy`](docs/switch.md#from-postgresql-15-to-18) ([raw data](evidence/2026-12-27-seven-patches-upgrade.txt)). Your application stops while it runs. The old files stay, without later changes |
+| PostgreSQL 15 to 18 | [`join`, `compare` and `take-over`](docs/switch.md#from-postgresql-15-to-18) while your application works, and `take-over` again to go back ([raw data](evidence/2026-12-28-switch-from-16.txt)) |
 | PostgreSQL at a cloud provider | `pg_dump` |
 | Oracle, SQL Server, MySQL, Db2 | Nothing yet ([roadmap](ROADMAP.md#switch-from-what-you-have)) |
 
@@ -160,8 +160,8 @@ synchronous standby.
 </picture>
 </p>
 
-On an idle rented server IngotSQL handled 309,554 new orders per minute and PostgreSQL 19.0 322,694: a tie, because the rounds
-overlap ([raw data](evidence/2026-12-27-transactions.json)). Single operations show the map. Scanning a table took 6% longer,
+On an idle rented server IngotSQL handled 309,554 new orders per minute and PostgreSQL 19.0 322,694. That is 4% less,
+within the spread of the rounds ([raw data](evidence/2026-12-27-transactions.json)). Single operations show the map. Scanning a table took 6% longer,
 a write transaction on a disk 4%, a read transaction 2%. The largest cost is a checkpoint right after 300 new tables: 8.0% in
 memory (6.1 to 11.1), 0.1% on a disk. New tables took 2.5% and 2.9% longer, loading less time
 ([memory](evidence/2026-12-27-map-cost-memory.json), [disk](evidence/2026-12-27-map-cost-disk.json)).

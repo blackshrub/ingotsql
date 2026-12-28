@@ -1,0 +1,229 @@
+{
+ "clients": 8,
+ "steps": [
+  {
+   "step": "refuses another major version",
+   "command": "join",
+   "exit": 1,
+   "seconds": 0.54,
+   "ok": true,
+   "said": [
+    "ingotsql-switch: the old server cannot be joined yet, and nothing was changed:",
+    "- it needs other settings. Run this there and restart it once (the other way is to stop it and use pg_upgrade, see docs/switch.md):",
+    "  ALTER SYSTEM SET wal_level = logical;"
+   ]
+  },
+  {
+   "step": "refuses when an extension is missing here",
+   "command": "join",
+   "exit": 1,
+   "seconds": 0.27,
+   "ok": true,
+   "said": [
+    "ingotsql-switch: the old server uses these, and they are not installed here: extension only_there in database Books of 'two' \\ \"three\""
+   ]
+  },
+  {
+   "step": "our build joins",
+   "command": "join",
+   "exit": 0,
+   "seconds": 1.22,
+   "ok": true,
+   "said": [
+    "CAREFUL: table public.scratch in database Books of 'two' \\ \"three\" is UNLOGGED. PostgreSQL never sends its rows to another server, so it is empty here. If you need them, run ALTER TABLE ... SET LOGGED on the old server before take-over.",
+    "Copying the old server while it works ...",
+    "The new server follows the old one, on port 5502. The old one works as before."
+   ]
+  },
+  {
+   "step": "refuses a role that sees less",
+   "command": "compare",
+   "exit": 1,
+   "seconds": 0.43,
+   "ok": true,
+   "said": [
+    "ingotsql-switch: compare needs a superuser on both servers"
+   ]
+  },
+  {
+   "step": "numbers, PostgreSQL writes",
+   "command": "compare",
+   "exit": 0,
+   "seconds": 0.69,
+   "ok": true,
+   "said": [
+    "Equal: 5 tables with 88320 rows in 2 databases.",
+    "Not compared, because their rows are never sent to another server (unlogged, materialized views of another version) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
+   ]
+  },
+  {
+   "step": "refuses while PostgreSQL still runs",
+   "command": "take-over",
+   "exit": 1,
+   "seconds": 1.2,
+   "ok": true,
+   "said": [
+    "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
+    "ingotsql-switch: waited 1 seconds for the old server to stop"
+   ]
+  },
+  {
+   "step": "refuses after a kill",
+   "command": "take-over",
+   "exit": 1,
+   "seconds": 0.24,
+   "ok": true,
+   "said": [
+    "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
+    "ingotsql-switch: the old server did not stop in order, so its last changes can be missing here. Nothing was changed. Start the old server again: this one follows it, and you can repeat take-over"
+   ]
+  },
+  {
+   "step": "our build takes over",
+   "command": "take-over",
+   "exit": 0,
+   "seconds": 0.58,
+   "ok": true,
+   "said": [
+    "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
+    "This server accepts changes, 0.1 seconds after the old one stopped, and it has everything that the old one had.",
+    "Do not start the old one as it is, or two servers accept changes. Run 'follow' there first."
+   ]
+  },
+  {
+   "step": "PostgreSQL follows",
+   "command": "follow",
+   "exit": 0,
+   "seconds": 0.63,
+   "ok": true,
+   "said": [
+    "Start this server now, the way you always do, for example: systemctl start postgresql",
+    "This server follows the new one. That is your way back: take-over here, follow there."
+   ]
+  },
+  {
+   "step": "numbers, our build writes",
+   "command": "compare",
+   "exit": 0,
+   "seconds": 1.82,
+   "ok": true,
+   "said": [
+    "Equal: 5 tables with 147763 rows in 2 databases.",
+    "Not compared, because their rows are never sent to another server (unlogged, materialized views of another version) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
+   ]
+  },
+  {
+   "step": "PostgreSQL takes over again",
+   "command": "take-over",
+   "exit": 0,
+   "seconds": 0.55,
+   "ok": true,
+   "said": [
+    "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
+    "This server accepts changes, 0.1 seconds after the old one stopped, and it has everything that the old one had.",
+    "Do not start the old one as it is, or two servers accept changes. Run 'follow' there first."
+   ]
+  },
+  {
+   "step": "our build follows",
+   "command": "follow",
+   "exit": 0,
+   "seconds": 1.59,
+   "ok": true,
+   "said": [
+    "Start this server now, the way you always do, for example: systemctl start postgresql",
+    "This server follows the new one. That is your way back: take-over here, follow there."
+   ]
+  },
+  {
+   "step": "numbers, PostgreSQL writes again",
+   "command": "compare",
+   "exit": 0,
+   "seconds": 4.51,
+   "ok": true,
+   "said": [
+    "Equal: 5 tables with 160966 rows in 2 databases.",
+    "Not compared, because their rows are never sent to another server (unlogged, materialized views of another version) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
+   ]
+  },
+  {
+   "step": "our build takes over once more",
+   "command": "take-over",
+   "exit": 0,
+   "seconds": 0.58,
+   "ok": true,
+   "said": [
+    "Stop the old server now, the way you always do, for example: systemctl stop postgresql",
+    "This server accepts changes, 0.1 seconds after the old one stopped, and it has everything that the old one had.",
+    "Do not start the old one as it is, or two servers accept changes. Run 'follow' there first."
+   ]
+  },
+  {
+   "step": "refuses two servers that both accept changes",
+   "command": "compare",
+   "exit": 1,
+   "seconds": 0.36,
+   "ok": true,
+   "said": [
+    "ingotsql-switch: the second server does not follow the first one in database Books of 'two' \\ \"three\", so both never show the same moment. When nobody writes, SELECT * FROM table_sums() on each of them shows which tables differ"
+   ]
+  },
+  {
+   "step": "refuses a server that went on alone",
+   "command": "follow",
+   "exit": 1,
+   "seconds": 0.23,
+   "ok": true,
+   "said": [
+    "ingotsql-switch: this server has changes that the new one does not have, so it cannot follow. Look at them first. After that 'pg_rewind --write-recovery-conf' can throw them away, and this server follows when you start it. pg_rewind also brings the settings of the new server, such as its port, in postgresql.auto.conf. Look at them before you start"
+   ]
+  },
+  {
+   "step": "the changes are gone after pg_rewind",
+   "command": "compare",
+   "exit": 0,
+   "seconds": 1.54,
+   "ok": true,
+   "said": [
+    "Equal: 5 tables with 164801 rows in 2 databases.",
+    "Not compared, because their rows are never sent to another server (unlogged, materialized views of another version) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
+   ]
+  },
+  {
+   "step": "finds one write that a standby has lost",
+   "command": "compare",
+   "exit": 1,
+   "seconds": 1.21,
+   "ok": true,
+   "said": [
+    "DIFFERENT: 5 tables with 164801 rows in 2 databases.",
+    "  postgres, first server: 20000 rows, number 59a66b934a11efbeb798f2763b5c2632 in public.account",
+    "  postgres, second server: 20000 rows, number b13c4d28614ab932a5e33b582b6bff83 in public.account",
+    "Not compared, because their rows are never sent to another server (unlogged, materialized views of another version) or are elsewhere (foreign tables): public.scratch in database Books of 'two' \\ \"three\""
+   ]
+  }
+ ],
+ "versions": [
+  "postgres (PostgreSQL) 19.0",
+  "postgres (PostgreSQL) 19.0"
+ ],
+ "confirmed": 111790,
+ "errors_seen_by_clients": [
+  "FATAL:  terminating connection due to administrator command",
+  "server closed the connection unexpectedly"
+ ],
+ "errors_per_client": [ 3, 3, 3, 3, 3, 3, 3, 3 ],
+ "longest_pauses_s": [ 0.986, 0.559, 0.236 ],
+ "lost": 0,
+ "twice": 0,
+ "not_known_to_a_client": 0,
+ "balance_ok": true,
+ "indexes_checked": [
+  "167",
+  "167"
+ ],
+ "false_alarms": [],
+ "wrong": [],
+ "deadlocks": 0,
+ "passed": true
+}
