@@ -8,7 +8,7 @@ For people who want to read or check them without this server, in any language. 
 | `global/pg_control` | PostgreSQL's file, with 184 bytes of ours behind its data |
 | `pg_replslot/<slot>/state.1`, `state.2` | Older versions of the file `state` beside them |
 
-An unmodified PostgreSQL 19 does not look at the first and the last. In `pg_control` it writes zeroes over our bytes.
+An unmodified PostgreSQL 19 does not look at the first and the last. In `pg_control` it writes zeroes over our bytes. WAL has the format of PostgreSQL, but there are [more records of one kind](#more-records-in-wal) in it.
 
 Numbers are in the byte order of the machine that wrote the folder, which is little-endian on x86-64 and ARM. "Bytes 4 to 7" counts from 0 and includes both ends. `xor`, `<<` and `>>` work on bits, `div` is a division without the rest, and `mod` is the rest.
 
@@ -177,3 +177,10 @@ Fingerprint and check are computed in the same way in all of them. A server that
 PostgreSQL keeps what a replication slot knows in `pg_replslot/<slot>/state`. Before it replaces the file, our server gives the old one the name `state.1`, unless there is one already. When `state.1` is older than the setting `crash_recovery_margin`, it first becomes `state.2`. With the setting at 0 it does neither. After a power failure, if `state` is damaged, the first one of the two that is intact takes its place.
 
 All three have the format of PostgreSQL. Bytes 0 to 3 are `0x01051CA1`, and bytes 4 to 7 are the CRC-32C of everything from byte 8 to the end.
+
+## More records in WAL
+A replication origin stands for a server that changes come from. How far each one has got is in `pg_logical/replorigin_checkpoint`, which every checkpoint replaces. Our server also writes it to WAL, when it starts and before each checkpoint while it runs, so that recovery does not need the file. It uses PostgreSQL's own record for this: `SET` of the resource manager `ReplicationOrigin`, one for each origin.
+
+The last one of them is for origin 65535 and the place 0/0. It means that these were all. PostgreSQL has no origin with this number. It does not write such a record, and in recovery it skips it.
+
+With `max_active_replication_origins = 0` there are none of these records.

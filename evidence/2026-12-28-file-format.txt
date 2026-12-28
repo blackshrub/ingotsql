@@ -28,4 +28,7 @@ pass no id after a start without the map there is no integrity map
 pass after pg_checksums --map 20568 pages fit, 131061 have no entry, 0 do not fit []
 pass only empty pages are without an entry 131061
 pass the server still reads all 
+pass PostgreSQL's pg_waldump reads our records ['65535; lsn 0/00000000', '65535; lsn 0/00000000', '65535; lsn 0/00000000', '65535; lsn 0/00000000', '65535; lsn 0/00000000', '1; lsn 0/12345678', '1; lsn 0/12345678', '65535; lsn 0/00000000']
+pass PostgreSQL recovers from our WAL after a crash 19.0|1|one|0/12345678
+pass no id after PostgreSQL ran on the folder pg_control has no data of the map, or of another version of it
 all passed

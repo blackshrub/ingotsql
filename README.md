@@ -150,8 +150,8 @@ When a page from the disk does not fit its fingerprint, the query waits for the 
 repaired. A standby repairs itself from the primary. After a power cut the server first fetches what is missing from its
 synchronous standby.
 
-You can check a stopped server without our programs. [docs/format.md](docs/format.md) describes every byte that we add to
-a data folder, and [read_map.py](bench/damage/read_map.py) follows it. With nine damaged pages it named all nine,
+You can check a stopped server without its own programs. [docs/format.md](docs/format.md) describes byte by byte what we add
+to a data folder, and [read_map.py](bench/damage/read_map.py) follows it. With nine damaged pages it named all nine,
 `pg_checksums` of PostgreSQL 19.0 three ([output](evidence/2026-12-28-file-format.txt)).
 
 ## What it costs

@@ -329,17 +329,18 @@ we do not know. The first copy of a table in PostgreSQL's own logical replicatio
 | --- | --- | --- | --- | --- |
 | 41 | The snapshot of a new slot shows every row as it was | 1,000 of 1,000 rows right | 100 rows missing and 100 with their later value, without an error. Through the index 200 are missing | [snapshot](2026-12-28-exported-snapshot.txt) |
 
-### A stopped server, checked without our programs
+### A stopped server, checked without its own programs
 
-[docs/format.md](../docs/format.md) describes every byte that we add to a data folder. [read_map.py](../bench/damage/read_map.py)
+[docs/format.md](../docs/format.md) describes byte by byte what we add to a data folder. [read_map.py](../bench/damage/read_map.py)
 follows it in Python, without other packages, and compares every page of a stopped server with the map.
 [read_map_test.py](../bench/damage/read_map_test.py) makes tables of 1 to 5,000 pages, indexes, a second tablespace, copied
 databases and a table of two files. Then it damages nine pages: an old version put back, two pages of other tables, three
-emptied and three with a flipped bit. The two older layouts on that page come from our code and were not tested.
+emptied and three with a flipped bit. At the end PostgreSQL 19.0 reads our WAL and recovers from it after a crash. The two
+older layouts on that page come from our code and were not tested.
 
 | # | Claim | IngotSQL | PostgreSQL 19.0 | Raw data |
 | --- | --- | --- | --- | --- |
-| 42 | A program that is not ours can find every damaged page of a stopped server | 9 of 9 named, and none of the 20,495 others with an entry | `pg_checksums` names 3 of 9, those with a flipped bit | [output](2026-12-28-file-format.txt) |
+| 42 | A program of 168 lines that shares no code with the server finds every damaged page of a stopped one | 9 of 9 named, and none of the 20,495 others with an entry | `pg_checksums` names 3 of 9, those with a flipped bit | [output](2026-12-28-file-format.txt) |
 
 ## What it costs
 
