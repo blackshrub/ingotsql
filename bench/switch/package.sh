@@ -1,7 +1,8 @@
 #!/bin/bash
 # Moves the PostgreSQL packages that people really run to our build and back, on an empty Ubuntu 24.04 with the internet, as root:
 #   1. PostgreSQL 19 from apt.postgresql.org: join, compare, take-over, follow, and the same way back, with switch/ingotsql-switch
-#   2. PostgreSQL 16 as it comes with Ubuntu 24.04: pg_upgrade
+#   2. PostgreSQL 16 as it comes with Ubuntu 24.04: join, compare, take-over, the way back and finish, while clients write
+#   3. the same PostgreSQL 16: pg_upgrade
 # The data have what only a package brings: values compressed with lz4, functions in Perl and Python, an ICU collation, uuid-ossp and xml2.
 # It installs packages and changes servers, so use a machine that you can throw away. Usage: package.sh WORKDIR
 set -u
@@ -15,14 +16,14 @@ as() { (cd /tmp && runuser -u postgres -- "$@"); }
 sql() { as psql -XAtq -v ON_ERROR_STOP=1 -h /var/run/postgresql -p "$1" -d "${3:-postgres}" -c "$2"; }
 
 packages() {
-  apt-get -qq update && apt-get -qq install -y postgresql-16 postgresql-plperl-16 postgresql-common ca-certificates curl make gcc &&
+  apt-get -qq update && apt-get -qq install -y postgresql-16 postgresql-server-dev-16 postgresql-plperl-16 postgresql-common ca-certificates curl make gcc &&
   /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y -s && apt-get -qq install -y postgresql-19 postgresql-server-dev-19 postgresql-plperl-19 postgresql-plpython3-19 && apt-get -qq build-dep -y postgresql-19
   { pg_lsclusters -h | grep -q '^19' || pg_createcluster 19 main --start; }      # the package makes none when there is one of another version
   pg_lsclusters
 }
 step "install the packages" "19  main" packages
 step "build ours with the same options" "PostgreSQL" env LIKE=$P/pg_config JOBS="$(nproc)" sh "$here/build.sh" /opt/ingotsql-build
-for c in $P/pg_config $O/pg_config; do step "table_sum for $c" "" make -s -C "$here/extension/table_sum" PG_CONFIG=$c clean install; done
+for c in $P/pg_config $O/pg_config /usr/lib/postgresql/16/bin/pg_config; do step "table_sum for $c" "" make -s -C "$here/extension/table_sum" PG_CONFIG=$c clean install; done
 port=$(pg_lsclusters -h | awk '$1 == 19 {print $3}'); port16=$(pg_lsclusters -h | awk '$1 == 16 {print $3}'); echo "       package 19 on port $port, package 16 on port $port16: $(sql "$port" 'SELECT version()'), $(sql "$port" 'SHOW default_toast_compression')"
 
 DATA="CREATE EXTENSION plperl; CREATE EXTENSION \"uuid-ossp\"; CREATE EXTENSION xml2; CREATE EXTENSION pg_trgm;
@@ -64,13 +65,39 @@ step "transactions on the package again" "failed transactions: 0 " work "$port"
 step "ours follows" "That is your way back" answered start_ours $O follow $NEW "$OLD"
 step "numbers, the package works" "Equal: " switch $O compare "$OLD" "$OURS"
 
+sql "$port16" "$DATA" && old16=$(sql "$port16" "$CHECK") && [ -n "$old16" ] || { echo "FAIL: no test data in 16"; exit 1; }; echo "       package 16: $old16"
+
+FROM16=/var/lib/postgresql/from16 OLD16="host=/var/run/postgresql port=$port16" HERE16="host=/var/run/postgresql port=5441"
+logical() { sql "$port16" "ALTER SYSTEM SET wal_level = logical" && systemctl restart postgresql@16-main && sql "$port16" "CREATE EXTENSION table_sum; ALTER TABLE pgbench_history REPLICA IDENTITY FULL; SHOW wal_level"; }
+CONTENT=${CHECK/ count(DISTINCT pg_column_compression(body)), max(pg_column_compression(body)),/}      # the new server compresses the rows its own way
+rows16=$(sql "$port16" "$CONTENT"); same16() { [ -n "$rows16" ] && [ "$(sql "$1" "$CONTENT")" = "$rows16" ] && echo "same answers, $(sql "$1" 'SELECT count(*) FROM pgbench_history') rows in the history"; }
+refuses() { ! sql "$1" "INSERT INTO pgbench_history (tid, bid, aid, delta, mtime) VALUES (1, 1, 1, 0, now())" 2>&1; }
+as $P/pgbench -q -i -s 20 -h /var/run/postgresql -p "$port16" postgres > /dev/null 2>&1
+refused16() { ! switch $O join "$OLD16" $FROM16 --port 5441; }
+step "16 without wal_level = logical is refused" "wal_level" refused16
+step "16 gets ready" "logical" logical
+step "ours joins 16" "is read-only until take-over" switch $O join "$OLD16" $FROM16 --port 5441
+( work "$port16" > "$W/meanwhile16.txt" ) & sleep 1
+step "numbers while 16 works" "Equal: " switch $O compare "$OLD16" "$HERE16"; wait
+step "ours takes over from 16" "That is your way back" switch $O take-over "$HERE16"
+step "same answers on ours, from 16" "same answers" same16 5441
+step "16 refuses a write" "read-only transaction" refuses "$port16"
+( work 5441 > "$W/meanwhile16-ours.txt" ) & sleep 1
+step "numbers while ours works and 16 follows" "Equal: " switch $O compare "$HERE16" "$OLD16"; wait
+step "16 takes over again" "That is your way back" switch $O take-over "$OLD16"
+step "same answers on 16" "same answers" same16 "$port16"
+step "ours refuses a write" "read-only transaction" refuses 5441
+step "transactions on 16 again" "failed transactions: 0 " work "$port16"
+step "numbers, 16 works" "Equal: " switch $O compare "$OLD16" "$HERE16"
+step "finish" "Both servers are on their own now" switch $O finish "$OLD16"
+step "nothing is left on 16" "0 0 0" sql "$port16" "SELECT (SELECT count(*) FROM pg_publication) || ' ' || (SELECT count(*) FROM pg_subscription) || ' ' || (SELECT count(*) FROM pg_replication_slots)"
+
 upgrade() {
   systemctl stop postgresql@16-main; as $O/initdb -D /var/lib/postgresql/upgraded --no-data-checksums -U postgres > /dev/null &&
   as $O/pg_upgrade -b /usr/lib/postgresql/16/bin -B $O -d /etc/postgresql/16/main -D /var/lib/postgresql/upgraded -j 4 "$@" &&
   as $O/pg_checksums --enable -D /var/lib/postgresql/upgraded && as $O/pg_checksums --map -D /var/lib/postgresql/upgraded && as $O/pg_ctl start -w -s -D /var/lib/postgresql/upgraded -o "-p 5440 -k /var/run/postgresql" -l /var/lib/postgresql/upgraded/startup.log
 }
-sql "$port16" "$DATA" && old16=$(sql "$port16" "$CHECK") && [ -n "$old16" ] || { echo "FAIL: no test data in 16"; exit 1; }; echo "       package 16: $old16"
 step "upgrade from the package of Ubuntu" "Upgrade Complete" upgrade --copy
 step "same answers after the upgrade" "yes" bash -c "[ \"$(sql 5440 "$CHECK")\" = '$old16' ] && [ $(sql 5440 "SHOW data_checksums") = on ] && echo yes, with checksums: '$(sql 5440 'SELECT version()')'"
-grep -hiE "invalid page|integrity map|could not repair|PANIC|signal" $NEW/startup.log /var/lib/postgresql/upgraded/startup.log | grep -v "starting a new integrity map" | head -5
+grep -hiE "invalid page|integrity map|could not repair|PANIC|signal" $NEW/startup.log $FROM16/*.log /var/lib/postgresql/upgraded/startup.log | grep -v "starting a new integrity map" | head -5
 echo "$([ $bad = 0 ] && echo PASS || echo "FAIL ($bad)") after $((SECONDS - begin)) s"; exit $bad

@@ -14,21 +14,29 @@ if [ -n "${LIKE:-}" ]; then
   trees=ours
 fi
 mkdir -p "$work"
-[ -f "$tarball" ] || curl -fsSLo "$tarball" https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2
+[ -f "$tarball" ] || { echo "Downloading PostgreSQL 19.0 ..."; curl -fsSLo "$tarball" https://ftp.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2; }
 echo "$sha  $tarball" | sha256sum -c -
-one() {
-  mkdir -p "$work/src/$1" "$work/build/$1"
-  tar -xf "$tarball" --strip-components=1 -C "$work/src/$1"
-  [ "$1" = pg19 ] || cat "$here"/patches/*.patch | patch -s -p1 -d "$work/src/$1"
-  cd "$work/build/$1"
-  eval '"$work/src/$1/configure"' -q '--prefix="$work/inst/$1"' "$options" CFLAGS=-O2
-  make -s -j"${JOBS:-8}" world-bin
-  make -s install-world-bin
-  cp -R "$here/extension/table_sum" "$work/build/$1/"
-  make -s -C "$work/build/$1/table_sum" PG_CONFIG="$work/inst/$1/bin/pg_config" install
-  [ "$1" = pg19 ] || cp "$here/switch/ingotsql-switch" "$work/inst/$1/bin/"
+one() {      # "set -e" does not work in here, because the caller looks at the result. So every step says it with &&
+  mkdir -p "$work/src/$1" "$work/build/$1" &&
+  tar -xf "$tarball" --strip-components=1 -C "$work/src/$1" &&
+  { [ "$1" = pg19 ] || cat "$here"/patches/*.patch | patch -s -p1 -d "$work/src/$1"; } &&
+  cd "$work/build/$1" &&
+  eval '"$work/src/$1/configure"' -q '--prefix="$work/inst/$1"' "$options" CFLAGS=-O2 &&
+  make -s -j"${JOBS:-8}" world-bin &&
+  make -s install-world-bin &&
+  cp -R "$here/extension/table_sum" "$work/build/$1/" &&
+  make -s -C "$work/build/$1/table_sum" PG_CONFIG="$work/inst/$1/bin/pg_config" install &&
+  { [ "$1" = pg19 ] || cp "$here/switch/ingotsql-switch" "$work/inst/$1/bin/"; } &&
+  "$work/inst/$1/bin/postgres" --version >&3
 }
+exec 3>&1
+echo "Building. The logs are in $work"
+running=
 for tree in $trees; do
-  (one $tree > "$work/$tree.log" 2>&1 && "$work/inst/$tree/bin/postgres" --version || { echo "$tree failed"; tail -5 "$work/$tree.log"; }) &
+  { one $tree > "$work/$tree.log" 2>&1 || { printf '%s failed. From %s:\n%s\n' "$tree" "$work/$tree.log" "$(grep -m 4 -A 2 "error:" "$work/$tree.log" || tail -n 5 "$work/$tree.log")" >&2; exit 1; }; } &
+  running="$running $!"
 done
-wait
+failed=0
+for each in $running; do wait "$each" || failed=1; done
+[ $failed = 0 ] || echo "What it needs: https://github.com/blackshrub/ingotsql#break-it-yourself" >&2
+exit $failed

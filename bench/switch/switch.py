@@ -269,9 +269,31 @@ def main():
     tool("our build takes over once more", new, "take-over", new.data, expect="it has everything that the old one had", then=old.stop)
     old.start()      # a mistake: now two servers accept changes
     old.sql("UPDATE account SET balance = balance + 1 WHERE id = 7")
-    tool("finds one changed row", new, "compare", new.at, old.at, code=1, expect="second server: 20000 rows")
+    tool("refuses two servers that both accept changes", new, "compare", new.at, old.at, code=1, expect="does not follow the first one")
     old.stop()
     tool("refuses a server that went on alone", old, "follow", old.data, new.at, code=1, expect="has changes that the new one does not have")
+    old.do("pg_rewind", "--write-recovery-conf", "-D", old.data, "--source-server", f"{new.at} dbname=postgres")      # what the tool says
+    old.options += f" -c port={old.port} -c unix_socket_directories={old.socket}"      # those of the new server came with it
+    old.start()
+    follows(old)
+    tool("the changes are gone after pg_rewind", new, "compare", new.at, old.at, expect="Equal: 5 tables")
+
+    def written():      # the old server has everything, and it is on its disk
+        new.sql("CHECKPOINT")
+        at = new.sql("SELECT pg_current_wal_lsn()")
+        while old.sql(f"SELECT pg_last_wal_replay_lsn() >= '{at}'") != "t":
+            time.sleep(0.05)
+        old.sql("CHECKPOINT")
+    written()
+    file = old.data / new.sql("SELECT pg_relation_filepath('account')")
+    before = file.read_bytes()
+    new.sql("UPDATE account SET balance = balance + 1 WHERE id = 7")
+    written()
+    old.stop()
+    file.write_bytes(before)      # the disk of the standby lost that write. PostgreSQL reads the table without an error, so only a comparison can tell
+    old.start()
+    tool("finds one write that a standby has lost", new, "compare", new.at, old.at, code=1, expect="second server: 20000 rows")
+    old.stop()
     logs = "".join(x.read_text(errors="replace") for x in (new.dir / "log", new.data / "startup.log")).replace(planted, "")
     r["false_alarms"] = [x[:200] for x in logs.splitlines() if ALARM.search(x) and NEW_MAP not in x]
     new.stop()

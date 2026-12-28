@@ -1,19 +1,32 @@
 #!/usr/bin/env python3
-"""Moves a running PostgreSQL 19 to IngotSQL, and back again the same way.
+"""Moves a running PostgreSQL 15 to 19 to IngotSQL, and back again the same way.
 
   join OLD NEWDATA      copies the old server while it works, and follows it from then on. Options after -- go to pg_basebackup
   compare OLD NEW       computes one number per table on both servers for the same moment
   take-over NEWDATA     waits until you have stopped the old server, checks that nothing is missing, opens for writing
   follow OLDDATA NEW    lets the old server follow the new one
 
+With an old server of version 15 to 18 join makes a new server and copies the rows by logical replication. Then nobody has to stop anything:
+  take-over NEW         makes the old server read-only, waits for its last change, opens the new one and lets the old one follow.
+                        The same command with OLD goes back
+  finish NEW            ends the replication between both, when you are sure or when you give up
+
 OLD and NEW are connection strings such as "host=db1 user=postgres". NEWDATA and OLDDATA are data directories on the
 machine where you run the command, as the user who runs the server there. Until take-over only the old server accepts
-changes. Before that you can stop the new one and delete its directory at any time.
+changes. Before that you can stop the new one and delete its directory at any time (with version 15 to 18: after finish).
 """
-import argparse, os, re, shutil, signal, subprocess, sys, time, uuid
+import argparse, json, math, os, pwd, re, select, shlex, shutil, signal, subprocess, sys, threading, time, uuid
 from pathlib import Path
 
-ENV = {**os.environ, "LC_ALL": "C"}
+ENV = {**{x: y for x, y in os.environ.items() if x != "PGTARGETSESSIONATTRS"}, "LC_ALL": "C"}
+NAME = "ingotsql_switch"      # our publication, subscription, schema and triggers in every database. A slot has this name and the number of its database
+HERE = "(SELECT oid FROM pg_database WHERE datname = current_database())"
+READER = f"SELECT obj_description(oid, 'pg_publication') FROM pg_publication WHERE pubname = '{NAME}'"      # the number of the server that reads our publication
+MINE = f"FROM pg_subscription WHERE subname = '{NAME}' AND subdbid = {HERE}"
+SLOTS = f"FROM pg_replication_slots WHERE database = current_database() AND slot_name ~ '^{NAME}_'"
+USERS = f"nspname NOT IN ('information_schema', '{NAME}') AND nspname !~ '^pg_'"
+PASSWORD = r"\bpassword\s*=\s*('(?:\\.|[^'\\])*'|(?:\\.|[^\s\\])*)"
+DROP = tuple(f"{x} SUBSCRIPTION {NAME} {y}" for x, y in (("ALTER", "DISABLE"), ("ALTER", "SET (slot_name = NONE)"), ("DROP", "")))
 
 
 class Problem(Exception):
@@ -24,28 +37,60 @@ class Problem(Exception):
 
 class Session:
     "A psql that stays open. ask() gives the lines of the answer."
+    limit = clock = None      # the seconds for one answer. Only take-over and finish set them: a server that is frozen says nothing, and no timeout of its own ends that
+    late = ""
 
     def __init__(self, server, database=None):
-        if database or "dbname" not in server:
+        given = fields(server)
+        if database or "dbname" not in given:
             server += f" dbname={quoted(database or 'postgres')}"
-        self.psql = subprocess.Popen([BIN / "psql", "-XAtqw", server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
-        self.ask("SET client_min_messages = warning; SET search_path = pg_catalog, pg_temp")      # so that nobody's own functions get in between
+        server, env = login(server)
+        if self.limit:
+            seconds = max(2, math.ceil(self.limit))
+            env = {"PGCONNECT_TIMEOUT": str(seconds), **env}      # the weakest place, so a connect_timeout that the user chose counts more
+            if "service" not in given and "PGSERVICE" not in ENV:      # or this would count more than what stands in a service file
+                server = f"tcp_user_timeout={seconds}000 {server}"      # without it a statement that is on its way when we give up can arrive two minutes later
+        try:      # in a session of its own, because Ctrl-C goes to every program of a terminal and ends a psql that has nothing to do
+            self.psql = subprocess.Popen([BIN / "psql", "-XAtqw", server], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, start_new_session=True)
+        except OSError as x:
+            raise Problem(f"psql does not start: {x}")
+        self.write("\\echo -- end -- false")      # psql reads this when it is connected. For the login only connect_timeout counts, so the user can give it more time
+        self.answer()
+        self.ask("SET client_min_messages = warning \\; SET search_path = pg_catalog, pg_temp \\; "      # so that nobody's own functions get in between
+                 "SET default_transaction_read_only = off \\; SET application_name = 'ingotsql-switch' \\; "
+                 "SET timezone = 'UTC' \\; SET datestyle = 'ISO' \\; SET intervalstyle = 'postgres' \\; SET bytea_output = 'hex' \\; SET extra_float_digits = 3 \\; SET quote_all_identifiers = off \\; "      # the same value has the same text everywhere
+                 "SELECT set_config('lc_messages', 'C', false) WHERE current_setting('is_superuser') = 'on'")
 
-    def send(self, sql):
+    def write(self, text):
         try:
-            print(f"\\set LAST_ERROR_SQLSTATE\n{sql};\n\\echo -- end -- :LAST_ERROR_SQLSTATE", file=self.psql.stdin, flush=True)
+            print(text, file=self.psql.stdin, flush=True)
         except BrokenPipeError:
             pass      # answer() says why
 
+    def send(self, sql):
+        if self.limit:
+            self.clock = threading.Timer(self.limit, self.give_up)
+            self.clock.daemon = True
+            self.clock.start()
+        self.write(f"\\set ERROR lost\n\\set LAST_ERROR_SQLSTATE\n{sql};\n\\echo -- end -- :ERROR :LAST_ERROR_SQLSTATE")
+
+    def give_up(self):
+        self.late = f"no answer within {self.clock.interval:g} seconds"
+        self.psql.kill()
+
     def answer(self):
         lines = []
-        for line in self.psql.stdout:
-            if line.startswith("-- end --"):
-                if code := line[9:].strip():
-                    raise Problem(" ".join(lines), code)
-                return lines
-            lines.append(line.rstrip("\n"))
-        raise Problem(" ".join(lines) or "the connection was closed")
+        try:
+            for line in self.psql.stdout:
+                if line.startswith("-- end --"):
+                    if (x := line[9:].split()) != ["false"]:      # a connection that was lost has no number, and psql does not always end at once
+                        raise Problem(" ".join(lines) or "the connection was lost", "".join(x[1:]))
+                    return lines
+                lines.append(line.rstrip("\n"))
+        finally:
+            if self.clock:
+                self.clock.cancel()
+        raise Problem(self.late or " ".join(lines) or "the connection was closed")
 
     def ask(self, sql):
         self.send(sql)
@@ -55,8 +100,15 @@ class Session:
         return "\n".join(self.ask(sql))
 
     def close(self):
-        self.psql.stdin.close()
-        self.psql.wait()
+        try:
+            self.psql.stdin.close()
+        except OSError:
+            pass      # it has ended already
+        try:
+            self.psql.wait(self.limit)
+        except subprocess.TimeoutExpired:      # after Ctrl-C it waits until the server has heard that, and this one hears nothing
+            self.psql.kill()
+            self.psql.wait()
 
 
 def quoted(text):
@@ -69,13 +121,41 @@ def literal(text):
     return "E'" + text.replace("\\", "\\\\").replace("'", "''") + "'"
 
 
+def fields(server):
+    "The parts of a connection string."
+    return {x: re.sub(r"(?s)\\(.)", r"\1", y[1:-1] if y.startswith("'") else y) for x, y in re.findall(r"(?s)(\w+)\s*=\s*('(?:\\.|[^'\\])*'|(?:\\.|[^\s\\])*)", server)}
+
+
+def as_admin(server, d):
+    "The command that lets somebody change a server that is closed."
+    return f"PGOPTIONS='-c default_transaction_read_only=off -c session_replication_role=replica' psql {shlex.quote(f'{shown(server)} dbname={quoted(d)}')}"
+
+
+def shown(server):
+    "A connection string without its passwords."
+    return re.sub(PASSWORD.replace("password", "((?:ssl)?password)", 1), r"\1=***", server)
+
+
+def login(server):
+    "A connection string without its password, and an environment that has it: every user of a machine can read the arguments of its programs."
+    x = fields(server)
+    return (re.sub(PASSWORD, "", server), {**ENV, "PGPASSWORD": x["password"]}) if "password" in x else (server, ENV)
+
+
+def one_server(server):
+    "Refuses an address that means the server which accepts changes: nobody could log in to a closed one then, also not to open it again."
+    x = fields(server)
+    if x.get("target_session_attrs", "any") != "any" or "," in x.get("host", "") + x.get("hostaddr", "") + x.get("port", ""):
+        raise Problem(f"write the address of one server, with one host and without target_session_attrs: {shown(server)}\nThe address with both servers is for the application")
+
+
 def setting(name, value):
     "A line for postgresql.conf."
     return f"{name} = '" + value.replace("\\", "\\\\").replace("'", "''") + "'\n"
 
 
-def program(name, *arguments):
-    r = subprocess.run([BIN / name, *arguments], capture_output=True, text=True, env=ENV)
+def program(name, *arguments, env=ENV):
+    r = subprocess.run([BIN / name, *arguments], capture_output=True, text=True, env=env)
     if r.returncode:
         raise Problem(f"{name}: {(r.stderr or r.stdout).strip()}")
     return r.stdout.strip()
@@ -94,8 +174,39 @@ def wait(what, seconds, ready):
     end = time.monotonic() + seconds
     while not ready():
         if time.monotonic() > end:
-            raise Problem(f"waited {seconds:g} seconds for {what}")
+            raise Problem(f"waited {seconds:g} seconds for {what}", "late")
         time.sleep(0.02)
+
+
+def insist(seconds, work):
+    "For what has to succeed: tries again until the time is over, whatever went wrong."
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return work()
+        except Exception:
+            if time.monotonic() > end:
+                raise
+        time.sleep(0.2)
+
+
+def say(text):
+    "Shows a line. A terminal that is gone must not stop the work."
+    try:
+        print(text, flush=True)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)      # also for what Python still writes at its end
+
+
+def on_signal(action):
+    for x in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(x, action)
+
+
+def once(*_):
+    "The first signal stops the work. The next ones would only stop the way back."
+    on_signal(signal.SIG_IGN)
+    raise KeyboardInterrupt
 
 
 def databases(session):
@@ -105,6 +216,11 @@ def databases(session):
 def readable(name):
     "A name on one line, whatever is in it."
     return f"CASE WHEN {name} ~ '[[:cntrl:]]' THEN to_json({name})::text ELSE {name} END"
+
+
+def identity(session):
+    "A server, whatever the way to it. A copy of its files has the same number, but it did not start in the same microsecond."
+    return session.one("SELECT system_identifier || ' ' || pg_postmaster_start_time() FROM pg_control_system()")
 
 
 def in_recovery(session):
@@ -131,18 +247,11 @@ def sorting(session, server):
         print("".join(f"  {x}\n" for x in other), end="")
 
 
-def join(a, more):
-    old, data = Session(a.old), Path(a.data).absolute()
-    theirs, ours = int(old.one("SHOW server_version_num")) // 10000, int(re.search(r"\) (\d+)", program("postgres", "--version"))[1])
-    if theirs != ours:
-        raise Problem(f"the old server is version {theirs}, and this command needs version {ours}. For older ones use pg_upgrade, see docs/switch.md")
-    if in_recovery(old):
-        raise Problem("that server is a standby. Give the address of its primary")
-    if old.one("SHOW wal_level") == "minimal":
-        raise Problem("the old server has wal_level = minimal. It needs the default, wal_level = replica, and a restart")
+def not_here(server, old):
+    "What the old server uses and this machine does not have, what only logins need, and the tables that stay empty."
     share, libraries, missing, unlogged = Path(program("pg_config", "--sharedir")), Path(program("pg_config", "--pkglibdir")), set(), []
     for d in databases(old):
-        s = Session(a.old, d)
+        s = Session(server, d)
         missing |= {f"extension {x} in database {d}" for x in s.ask("SELECT extname FROM pg_extension") if not (share / "extension" / f"{x}.control").exists()}
         unlogged += [f"{x} in database {d}" for x in s.ask(f"""SELECT {readable("format('%I.%I', nspname, relname)")} FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
             WHERE relkind = 'r' AND relpersistence = 'u' ORDER BY 1""")]
@@ -154,34 +263,77 @@ def join(a, more):
     built = lambda text: set(re.findall(r"--with-(lz4|zstd|icu|libxml|gssapi|ldap|pam|bonjour|libcurl)", text))
     lacking = built(old.one("SELECT setting FROM pg_config WHERE name = 'CONFIGURE'")) - built(program("pg_config", "--configure"))
     missing |= {f"support for {x} (build with --with-{x})" for x in lacking & {"lz4", "zstd", "icu", "libxml"}}      # without these it cannot read all data
-    if missing:
-        raise Problem("the old server uses these, and they are not installed here: " + ", ".join(sorted(missing)))
-    if x := lacking - {"libxml"}:
-        print(f"CAREFUL: the old server was built with {', '.join(sorted(x))}, this one was not. Logins that need it fail here.")
+    return missing, lacking - {"libxml"}, unlogged
+
+
+def settings(old, only=""):
+    "Names and values in the configuration files of the old server."
+    return [x.split("=", 1) for x in old.ask(f"""SELECT DISTINCT ON (lower(f.name)) f.name || '=' || replace(CASE WHEN s.source = 'configuration file' THEN current_setting(f.name) ELSE f.setting END, E'\\n', ' ')
+        FROM pg_file_settings f LEFT JOIN pg_settings s ON s.name = f.name WHERE {only}
+        f.name NOT IN ('data_directory', 'hba_file', 'ident_file', 'hosts_file', 'external_pid_file') ORDER BY lower(f.name), f.seqno DESC""")]
+
+
+def command_line(old):
+    "Names and values that the old server got when it was started. Containers do it like this."
+    if x := old.one("SELECT setting FROM pg_settings WHERE name = 'listen_addresses' AND source = 'command line'"):
+        print(f"CAREFUL: the old server got listen_addresses = '{x}' on its command line. Set it here too, or nobody reaches this server over the network.")
+    return [x.split("=", 1) for x in old.ask("""SELECT name || '=' || replace(current_setting(name), E'\\n', ' ') FROM pg_settings WHERE source = 'command line' AND name NOT IN ('port', 'listen_addresses',
+        'unix_socket_directories', 'data_directory', 'config_file', 'hba_file', 'ident_file', 'hosts_file', 'external_pid_file')""")]
+
+
+def readers(old):
     for slot in old.ask("SELECT format('%s (%s)', slot_name, plugin) FROM pg_replication_slots WHERE slot_type = 'logical'"):
         print(f"CAREFUL: logical replication slot {slot} is not copied. Its reader has to start again after take-over.")
+
+
+def start(data):
+    log = data / "startup.log"
+    try:
+        program("pg_ctl", "start", "-w", "-s", "-D", data, "-l", log)
+    except Problem:
+        raise Problem(f"the new server does not start. The end of {log}:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-5:]))
+
+
+def join(a, more):
+    old, data = Session(a.old), Path(a.data).absolute()
+    theirs, ours = int(old.one("SHOW server_version_num")) // 10000, int(re.search(r"\) (\d+)", program("postgres", "--version"))[1])
+    if 15 <= theirs < ours and not in_recovery(old):
+        return join_rows(a, old, ours)
+    if theirs != ours:
+        raise Problem(f"the old server is version {theirs}, and this command needs version {ours}. For older ones use pg_upgrade, see docs/switch.md")
+    if in_recovery(old):
+        raise Problem("that server is a standby. Give the address of its primary")
+    if old.one("SHOW wal_level") == "minimal":
+        raise Problem("the old server has wal_level = minimal. It needs the default, wal_level = replica, and a restart")
+    missing, logins, unlogged = not_here(a.old, old)
+    if missing:
+        raise Problem("the old server uses these, and they are not installed here: " + ", ".join(sorted(missing)))
+    if logins:
+        print(f"CAREFUL: the old server was built with {', '.join(sorted(logins))}, this one was not. Logins that need it fail here.")
+    readers(old)
     if x := old.one("SELECT current_setting('synchronous_standby_names') || ' '").strip():
         print(f"CAREFUL: synchronous_standby_names is '{x}'. After take-over every commit waits until these standbys follow the new server.")
     for x in unlogged:
         print(f"CAREFUL: table {x} is UNLOGGED. PostgreSQL never sends its rows to another server, so it is empty here. If you need them, run ALTER TABLE ... SET LOGGED on the old server before take-over.")
+    given = command_line(old)
     print("Copying the old server while it works ...", flush=True)
-    program("pg_basebackup", "-w", "-d", a.old, "-D", data, "-R", "-X", "stream", "-c", "fast", *more)
+    address, env = login(a.old)
+    program("pg_basebackup", "-w", "-d", address, "-D", data, "-R", "-X", "stream", "-c", "fast", *more, env=env)
     if not (data / "postgresql.conf").exists():      # Debian and Ubuntu keep these files in /etc
         with open(data / "postgresql.conf", "w") as f:
-            for line in old.ask("""SELECT DISTINCT ON (lower(f.name)) f.name || '=' || replace(CASE WHEN s.source = 'configuration file' THEN current_setting(f.name) ELSE f.setting END, E'\\n', ' ')
-                FROM pg_file_settings f LEFT JOIN pg_settings s ON s.name = f.name WHERE f.sourcefile !~ 'postgresql[.]auto[.]conf$'
-                AND f.name NOT IN ('data_directory', 'hba_file', 'ident_file', 'hosts_file', 'external_pid_file') ORDER BY lower(f.name), f.seqno DESC"""):
-                f.write(setting(*line.split("=", 1)))
+            for name, value in settings(old, "f.sourcefile !~ 'postgresql[.]auto[.]conf$' AND "):
+                f.write(setting(name, value))
         for name, where in (("pg_hba.conf", "hba_file"), ("pg_ident.conf", "ident_file"), ("pg_hosts.conf", "hosts_file")):
             (data / name).write_text("\n".join(old.ask(f"SELECT pg_read_file(current_setting('{where}', true), true)")) + "\n")
     with open(data / "postgresql.auto.conf", "a") as f:
+        f.writelines(setting(*x) for x in given)
         f.write(setting("port", str(a.port or old.one("SHOW port"))) + setting("max_standby_streaming_delay", "-1"))      # so that compare can take its time
         if a.socket:
             f.write(setting("unix_socket_directories", a.socket))
     if "--map" in program("pg_checksums", "--help"):
         print("Adding every page of the copy to the integrity map ...", flush=True)
         # Meanwhile the changes go on arriving here, also after a broken connection. So the old server has to keep nothing for us, and nothing of ours stays there if this ends early
-        changes = subprocess.Popen([BIN / "pg_receivewal", "-w", "-D", data / "pg_wal", "-d", a.old], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=ENV)
+        changes = subprocess.Popen([BIN / "pg_receivewal", "-w", "-D", data / "pg_wal", "-d", address], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
         try:
             program("pg_checksums", "--map", "-D", data)
         except Problem as x:
@@ -191,11 +343,7 @@ def join(a, more):
             changes.wait()
         for x in (data / "pg_wal").glob("*.partial"):      # the server asks for the rest itself
             x.unlink()
-    log = data / "startup.log"
-    try:
-        program("pg_ctl", "start", "-w", "-s", "-D", data, "-l", log)
-    except Problem:
-        raise Problem(f"the new server does not start. The end of {log}:\n" + "\n".join(log.read_text(errors="replace").splitlines()[-5:]))
+    start(data)
     new = server_in(data, a.user)
     wait("the new server to follow the old one", 60, lambda: new.ask("SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'"))
     print(f"The new server follows the old one, on port {new.one('SHOW port')}. The old one works as before.")
@@ -256,57 +404,200 @@ def same_snapshot(a, database, left, right):
         s.close()
 
 
+def slot_moment(a, database, left, right, seconds=60):
+    """For version 15 to 18: both servers show the same transactions. On the first one nobody waits for us and nobody needs a superuser: a temporary slot there
+    gives a snapshot of all that committed before one place in its log. The one that follows then goes back to that place, because its log says for every commit
+    which place it came from. While the guard is open, nothing is cleaned up there that was visible then. The list only ever says "still running" about more
+    transactions than a true snapshot does, never "over" about one that runs: that would let a reader mark its rows as undone for good."""
+    number = lambda lsn: int("".join(x.zfill(8) for x in lsn.split("/")), 16)
+    marks, slot, hold, guard, limit = [], None, None, steady(a.new, database), time.monotonic() + seconds
+
+    def snapshot(s):
+        low, high, running = s.one("SELECT pg_current_snapshot()").split(":")
+        return int(low), int(high), {int(x) for x in running.split(",") if x}
+
+    def mark():      # the end of this server's log, a number newer than all in it, and up to where the other server's log has been received and applied
+        place, own, both = right.ask(f"""SELECT pg_current_wal_insert_lsn() \\; SELECT pg_current_xact_id() \\; SELECT coalesce(max(received_lsn), 'FFFFFFFF/FFFFFFFF'), greatest(max(latest_end_lsn), max(remote_lsn), '0/0')
+            FROM pg_subscription s LEFT JOIN pg_stat_subscription w ON w.subid = s.oid AND w.relid IS NULL LEFT JOIN pg_replication_origin_status ON external_id = 'pg_' || s.oid
+            WHERE s.subname = '{NAME}' AND s.subdbid = {HERE}""")
+        marks.append((place, int(own), *map(number, both.split("|"))))
+        return marks[-1]
+    try:
+        if guard.one("SHOW is_superuser") != "on":
+            raise Problem("compare needs a superuser on the server that follows")
+        node = right.one(f"SELECT roident FROM pg_replication_origin WHERE roname = (SELECT 'pg_' || oid {MINE})")
+        guard.ask("BEGIN ISOLATION LEVEL REPEATABLE READ")
+        here = guard.one("SELECT pg_export_snapshot()")
+        head = [x for x in guard.ask(f"SELECT pg_read_file('pg_snapshots/{here}')") if x.split(":")[0] in ("vxid", "pid", "dbid", "iso", "ro")]
+        mark()
+        # When PostgreSQL has made the slot, it lets go of the old rows a moment before the snapshot itself protects them. A cleanup that begins between the two
+        # removes rows that the snapshot still shows. An older snapshot keeps them
+        hold = steady(a.old, database)
+        hold.ask("BEGIN ISOLATION LEVEL REPEATABLE READ \\; SELECT pg_current_snapshot()")
+        while True:      # PostgreSQL waits until all that was open has ended, and gives up when too many transactions were undone meanwhile
+            try:
+                slot = steady(f"{a.old} replication=database", database)
+            except Problem as x:
+                if left.one("SELECT (SELECT count(*) FROM pg_stat_replication) >= current_setting('max_wal_senders')::int") == "t":
+                    raise Problem("the first server has no free WAL sender for compare. Raise max_wal_senders there and restart it, or try again when one is free")
+                raise Problem(f"compare needs a replication connection to the first server, and did not get one: {x}")
+            # psql does not notice before the answer that this program was killed. So the server itself ends a wait for a transaction that stays open, and the slot goes away
+            pid = slot.one(f"SET lock_timeout = '{2 * seconds}s'; SELECT pg_backend_pid()")
+            slot.send(f"CREATE_REPLICATION_SLOT ingotsql_compare_{uuid.uuid4().hex} TEMPORARY LOGICAL pgoutput (SNAPSHOT 'export')")
+            while not select.select([slot.psql.stdout], [], [], 0.1)[0]:
+                mark()
+                if time.monotonic() > limit:
+                    who = left.ask(f"""SELECT format('prepared transaction %L in database %s', p.gid, p.database) FROM pg_locks l JOIN pg_prepared_xacts p ON p.transaction = l.transactionid WHERE l.pid = {pid} AND NOT l.granted
+                        UNION ALL SELECT 'the one of process ' || b FROM unnest(pg_blocking_pids({pid})) b WHERE b <> 0""")
+                    raise Problem(f"waited {seconds} seconds for a transaction on the first server that is still open: {', '.join(who) or 'it just ended'}. End it, then run compare again")
+            try:
+                _, place, name, _ = slot.answer()[0].split("|")
+                break
+            except Problem as x:
+                if x.code == "53400":
+                    raise Problem("the first server has no free replication slot for compare. Raise max_replication_slots there and restart it, or drop a slot that nobody uses")
+                if x.code != "40001" or time.monotonic() > limit:      # 40001: too many transactions for one snapshot
+                    raise
+                slot.close()
+        x = number(place)
+        left.ask(f"SET row_security = off; BEGIN ISOLATION LEVEL REPEATABLE READ; SET TRANSACTION SNAPSHOT '{name}'")
+        hold.close()
+        _, newest, still_open = snapshot(left)
+
+        def all_over():      # early minor releases show a commit from the moment it is in the log. Who reads its rows before it is over there marks them as undone
+            _, high, running = snapshot(slot)
+            return high >= newest and not {y for y in running if y < newest} - still_open
+        wait("commits on the first server to end", seconds, all_over)
+        slot.close()
+        wait("the last changes to arrive", seconds, lambda: mark()[3] >= x)
+        low, high, running = snapshot(right)
+        right.ask("SET synchronous_commit = local; SELECT pg_logical_emit_message(true, 'ingotsql-switch', '')")      # brings the log up to here to the disk
+        upto = right.one("SELECT pg_current_wal_flush_lsn()")
+        if copying := right.ask(f"""SELECT {readable('srrelid::regclass::text')} FROM pg_subscription_rel JOIN pg_class c ON c.oid = srrelid
+                WHERE srsubid = (SELECT oid {MINE}) AND relkind <> 'S' AND (srsubstate <> 'r' OR srsublsn > '{place}') ORDER BY 1"""):
+            raise Problem(f"{len(copying)} tables in database {database} are still being copied, {copying[0]} for example. Run compare again when that is done")
+        start, last = ([marks[0]] + [m for m in marks if m[2] <= x])[-1][:2]      # nothing newer than the place had been received then
+        try:
+            right.ask("BEGIN; CREATE EXTENSION IF NOT EXISTS pg_walinspect")
+        except Problem as y:
+            raise Problem(f"compare needs the extension pg_walinspect on the server that follows. It belongs to PostgreSQL's contrib package. The server said: {y}")
+        schema = right.one("SELECT quote_ident(nspname) FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'pg_walinspect'")
+        commits = right.ask(f"""SELECT CASE record_type WHEN 'COMMIT' THEN xid::text ELSE split_part(description, ':', 1) END, coalesce(substring(description FROM 'subxacts:([ 0-9]+)'), ''),
+            coalesce(substring(description FROM 'origin: node ([0-9]+)'), ''), coalesce(substring(description FROM 'origin: node [0-9]+, lsn ([0-9A-F/]+)'), '0/0')
+            FROM {schema}.pg_get_wal_records_info('{start}', '{upto}') WHERE resource_manager = 'Transaction' AND record_type IN ('COMMIT', 'COMMIT_PREPARED') ORDER BY start_lsn""")
+        right.ask("ROLLBACK")
+        wide = lambda y: high + (int(y) - high + 2 ** 31) % 2 ** 32 - 2 ** 31      # the log has the last 32 bits of a number
+        short = lambda y: max(y % 2 ** 32, 3)
+        after, hidden, over = False, set(running), set()
+        for top, more, origin, lsn in (y.split("|") for y in commits):      # nothing counts from the first change on that is newer than the place, whoever made it: the start of a log is a state that existed
+            after = after or origin == node and number(lsn) > x
+            if after:
+                hidden.add(wide(top))
+            else:
+                over.update(wide(y) for y in [top, *more.split()])
+        last = max([last, *(y + 1 for y in over)])
+        if over & hidden:      # its commit was in the log already, but it still counted as running. Nobody may read its rows before that has ended
+            wait("commits on the second server to end", seconds, lambda: not over & snapshot(right)[2])
+            hidden -= over
+        last = min(last, high)
+        hidden = sorted(y for y in hidden if y < last)
+        lines = head + [f"xmin:{short(min([low, last, *hidden]))}", f"xmax:{short(last)}", f"xcnt:{len(hidden)}", *(f"xip:{short(y)}" for y in hidden)]
+        file = literal(guard.one("SHOW data_directory") + f"/pg_snapshots/{here}")
+        for form in ("sof:1,sxcnt:0,rec:0", "sof:1,rec:0"):      # sof:1: the server looks up which subtransaction belongs to which of them. Older minor releases read the second form
+            guard.ask(f"COPY (SELECT unnest('{{{','.join(lines)},{form}}}'::text[])) TO {file}")
+            try:
+                right.ask(f"BEGIN ISOLATION LEVEL REPEATABLE READ; SET TRANSACTION SNAPSHOT '{here}'")
+                break
+            except Problem as y:
+                right.ask("ROLLBACK")
+                if y.code != "22P02" or form == "sof:1,rec:0":
+                    raise
+    finally:
+        for s in filter(None, (slot, hold, guard)):
+            s.psql.send_signal(signal.SIGINT)      # psql cancels what it still waits for. With the sessions go the slot, the snapshot and its file
+            s.close()
+
+
 def compare(a):
     key, different, without, tables, rows = uuid.uuid4(), [], [], 0, 0
     first, second = Session(a.old), Session(a.new)
+    if identity(first) == identity(second):
+        raise Problem("both addresses lead to the same server, so there is nothing to compare")
     if in_recovery(first):
         raise Problem("the first server is a standby. Give the one that accepts changes first")
-    names = databases(first)
+    names, number = databases(first), identity(second).split(" ")[0]
+    if in_recovery(second) and number != identity(first).split(" ")[0]:
+        raise Problem("the second server is a standby of another one")
     if names != databases(second):
         raise Problem("the two servers do not have the same databases")
+    if any(Session(a.old, d).ask(f"SELECT 1 {MINE} AND subenabled") for d in names):
+        raise Problem("the first server follows the second one. Give the one that accepts changes first")
+    for d in () if in_recovery(second) else names:
+        if Session(a.old, d).one(READER) != number or not Session(a.new, d).ask(f"SELECT 1 {MINE} AND subenabled"):
+            raise Problem(f"the second server does not follow the first one in database {d}, so both never show the same moment. When nobody writes, SELECT * FROM table_sums() on each of them shows which tables differ")
     for d in names:
-        left, right = Session(a.old, d), Session(a.new, d)
+        left, right = steady(a.old, d), steady(a.new, d)
         schema = left.one("SELECT quote_ident(nspname) FROM pg_extension JOIN pg_namespace n ON n.oid = extnamespace WHERE extname = 'table_sum'")
         if not schema:
             raise Problem(f"database {d} does not have the extension table_sum. Run there on the server that accepts changes: CREATE EXTENSION table_sum")
         if in_recovery(right):
             same_snapshot(a, d, left, right)
+        else:
+            slot_moment(a, d, left, right)
         for s in (left, right):      # both compute at the same time
             s.send(f"SELECT coalesce(rows || ' rows, number ' || sum || ' in ', '') || {readable('name')} FROM {schema}.table_sums(key => '{key}') ORDER BY sum IS NULL, name")
-        mine, theirs = left.answer(), right.answer()
+        try:
+            mine, theirs = left.answer(), right.answer()
+        except BaseException:
+            for s in (left, right):
+                s.psql.send_signal(signal.SIGINT)      # or both go on computing after Ctrl-C
+            raise
         numbers = [x for x in mine if re.match(r"\d+ rows, number ", x)]
         without += [f"{x} in database {d}" for x in mine[len(numbers):]]
         different += [f"{d}, {who}: {x}" for who, some, others in (("first server", mine, theirs), ("second server", theirs, mine)) for x in some if x not in set(others)]
+        if not in_recovery(right):
+            without += [f"{x} in database {d}" for x in left.ask(f"SELECT {readable('oid::regclass::text')} FROM pg_class WHERE relkind = 'm' ORDER BY 1")]
         tables, rows = tables + len(numbers), rows + sum(int(x.split(" ")[0]) for x in numbers)
         for s in (left, right):
             s.close()
     print(f"{'DIFFERENT' if different else 'Equal'}: {tables} tables with {rows} rows in {len(names)} databases.")
     print("".join(f"  {x}\n" for x in different), end="")
     if without:
-        print(f"Not compared, because their rows are never sent to another server (unlogged) or are elsewhere (foreign tables): {', '.join(without)}")
+        print(f"Not compared, because their rows are never sent to another server (unlogged, materialized views of another version) or are elsewhere (foreign tables): {', '.join(without)}")
+    for x in first.ask(SHUT):
+        print(f"Not compared: {x}")
     return 1 if different else 0
 
 
 def take_over(a):
+    if is_connection(a.data):
+        return change_places(a.data, a.wait or 30)
     data = Path(a.data).absolute()
     s = server_in(data, a.user)
     if not in_recovery(s):
+        if s.ask(f"SELECT 1 FROM pg_subscription WHERE subname = '{NAME}'"):
+            return change_places(s.psql.args[-1], a.wait or 30)
         raise Problem("this server accepts changes already")
-    old = s.one("SHOW primary_conninfo")
+    old, env = login(s.one("SHOW primary_conninfo"))
+    stopped = lambda: subprocess.run([BIN / "pg_isready", "-q", "-t", "2", "-d", old], env=env).returncode == 2
     s.ask("CHECKPOINT")      # so that the one below is short
     print("Stop the old server now, the way you always do, for example: systemctl stop postgresql", flush=True)
-    wait("the old server to stop", a.wait, lambda: not s.ask("SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'")
-         and subprocess.run([BIN / "pg_isready", "-q", "-t", "2", "-d", old], env=ENV).returncode == 2)
+    wait("the old server to stop", a.wait or 600, lambda: not s.ask("SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'") and stopped())
     start = time.monotonic()
     wait("the last changes", 60, lambda: s.one("SELECT pg_last_wal_replay_lsn() >= pg_last_wal_receive_lsn()") == "t")
     # The last thing that a server writes when it stops in order is a checkpoint that begins where it is written.
     s.ask("CHECKPOINT")
     if s.one("SELECT redo_lsn = checkpoint_lsn AND pg_last_wal_replay_lsn() - checkpoint_lsn < 200 FROM pg_control_checkpoint()") != "t":
         raise Problem("the old server did not stop in order, so its last changes can be missing here. Nothing was changed. Start the old server again: this one follows it, and you can repeat take-over")
+    if not stopped():
+        raise Problem("the old server runs again, so something starts it by itself, such as a restart policy. Nothing was changed. Switch that off, then run take-over again")
     program("pg_ctl", "promote", "-w", "-s", "-D", data)
     print(f"This server accepts changes, {time.monotonic() - start:.1f} seconds after the old one stopped, and it has everything that the old one had.")
     print("Do not start the old one as it is, or two servers accept changes. Run 'follow' there first.")
     sorting(s, s.psql.args[-1])
+    if not stopped():
+        raise Problem("the OLD SERVER RUNS AGAIN, because something starts it by itself, such as a restart policy. Two servers accept changes now. Stop the old one, and switch that off.\n"
+                      "What it confirmed since is not here, and 'follow' will not work there before that is looked at")
 
 
 def follow(a):
@@ -324,14 +615,1119 @@ def follow(a):
     history = new.ask("SELECT pg_read_file(format('pg_wal/%s.history', left(pg_walfile_name(pg_current_wal_lsn()), 8)), true)")
     left = [x.split("\t")[1] for x in history if x.split("\t")[0] == timeline]
     if not left or new.one(f"SELECT '{end}'::pg_lsn < '{left[0]}'::pg_lsn") != "t":
-        raise Problem("this server has changes that the new one does not have, so it cannot follow. Look at them first. After that pg_rewind can throw them away")
-    program("psql", "-XAtqw", f"{a.new} replication=true", "-c", "IDENTIFY_SYSTEM")      # is this machine let in?
+        raise Problem("this server has changes that the new one does not have, so it cannot follow. Look at them first. After that 'pg_rewind --write-recovery-conf' can throw them away, and this server follows when you start it. pg_rewind also brings the settings of the new server, such as its port, in postgresql.auto.conf. Look at them before you start")
+    address, env = login(f"{a.new} replication=true")
+    program("psql", "-XAtqw", address, "-c", "IDENTIFY_SYSTEM", env=env)      # is this machine let in?
     with open(data / "postgresql.auto.conf", "a") as f:
         f.write(setting("primary_conninfo", f"{a.new} application_name=way_back") + setting("max_standby_streaming_delay", "-1"))
     (data / "standby.signal").touch()
     print("Start this server now, the way you always do, for example: systemctl start postgresql", flush=True)
-    wait("this server to follow", a.wait, lambda: new.ask("SELECT 1 FROM pg_stat_replication WHERE application_name = 'way_back' AND state = 'streaming'"))
+    wait("this server to follow", a.wait or 600, lambda: new.ask("SELECT 1 FROM pg_stat_replication WHERE application_name = 'way_back' AND state = 'streaming'"))
     print("This server follows the new one. That is your way back: take-over here, follow there.")
+
+
+SHUT = "SELECT format('database %I accepts no connections (ALLOW_CONNECTIONS false), so nothing can be read or checked there', datname) FROM pg_database WHERE NOT datallowconn AND datname <> 'template0' ORDER BY datname"
+TABLES = f"""SELECT coalesce(string_agg(format('%I.%I', nspname, relname), ', '), '') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+    WHERE relkind IN ('r', 'p') AND NOT relispartition AND relpersistence = 'p' AND {USERS}"""
+MEMBER = "EXISTS (SELECT FROM pg_depend WHERE classid = '{0}'::regclass AND objid = {1}.oid AND deptype = 'e')"      # belongs to an extension
+STRUCTURE = f"""WITH own AS (SELECT c.oid, relkind, relpersistence, format('%I.%I', nspname, relname) AS name FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+        WHERE {USERS} AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND (relkind IN ('r', 'p', 'S') OR NOT {MEMBER.format('pg_class', 'c')}))
+    SELECT format('%s %s%s', CASE relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' WHEN 'f' THEN 'foreign table' ELSE 'table' END, name, CASE relpersistence WHEN 'u' THEN ' (unlogged)' END) FROM own
+    UNION ALL SELECT format('column %s.%I %s%s', name, attname, format_type(atttypid, atttypmod), CASE WHEN attnotnull THEN ' NOT NULL' END) FROM own JOIN pg_attribute ON attrelid = own.oid WHERE relkind IN ('r', 'p') AND attnum > 0 AND NOT attisdropped
+    UNION ALL SELECT pg_get_indexdef(indexrelid) FROM own JOIN pg_index ON indrelid = own.oid WHERE indisvalid
+    UNION ALL SELECT format('trigger %I on %s (%s)', tgname, name, tgenabled) FROM own JOIN pg_trigger ON tgrelid = own.oid WHERE NOT tgisinternal AND tgname <> '{NAME}'
+    UNION ALL SELECT format('function %s (%s)', p.oid::regprocedure, md5(prosrc)) FROM pg_proc p JOIN pg_namespace n ON n.oid = pronamespace WHERE {USERS} AND NOT {MEMBER.format('pg_proc', 'p')}"""
+
+
+MISSING = f"NOT EXISTS (SELECT FROM pg_subscription_rel WHERE srrelid = c.oid AND srsubid = (SELECT oid {MINE}) AND srsubstate = 'r')"      # a table whose changes do not arrive here
+UNKNOWN = MISSING.replace(" AND srsubstate = 'r'", "")      # a table that this server does not even ask for
+UNLISTED = f"NOT EXISTS (SELECT FROM pg_publication_rel JOIN pg_publication p ON p.oid = prpubid WHERE prrelid = c.oid AND pubname = '{NAME}')"      # a table whose changes are not sent
+BARE = f"NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = c.oid AND tgname = '{NAME}' AND tgenabled = 'O')"
+# Closing a server is a setting, and every client that begins with READ WRITE gets past it. lib/pq, a driver for Go, does that in every transaction. So every table of a closed server also has a
+# trigger. It looks at the setting of the server and not at the one of the session, so it lets everything pass as soon as the server is open, whoever opened it. Each
+# session looks once after every change of the settings, because that takes half a millisecond. Changes that arrive from the other server do not start it.
+BARRIER = f"""DO $barrier$DECLARE name text; BEGIN
+    CREATE SCHEMA IF NOT EXISTS {NAME};
+    CREATE OR REPLACE FUNCTION {NAME}.closed() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN
+        IF pg_catalog.current_setting('{NAME}.open', true) IS DISTINCT FROM pg_catalog.pg_conf_load_time()::text THEN
+            IF (SELECT reset_val FROM pg_catalog.pg_settings WHERE name = 'default_transaction_read_only') <> 'off' OR EXISTS (SELECT FROM pg_catalog.pg_db_role_setting JOIN pg_catalog.pg_database d ON d.oid = setdatabase
+                    WHERE datname = pg_catalog.current_database() AND setrole = 0 AND 'default_transaction_read_only=yes' = ANY (setconfig)) THEN      -- for a session that was on a standby already when its server closed
+                RAISE EXCEPTION 'cannot execute % in a read-only transaction', TG_OP USING ERRCODE = 'read_only_sql_transaction', DETAIL = 'ingotsql-switch closed this server, and another one accepts the changes. Or this session began with default_transaction_read_only = on. Then connect again without it.';
+            END IF;
+            PERFORM pg_catalog.set_config('{NAME}.open', pg_catalog.pg_conf_load_time()::text, false);
+        END IF;
+        RETURN NULL;
+    END$$;
+    FOR name IN SELECT format('%I.%I', nspname, relname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p') AND relpersistence <> 't' AND {USERS} AND {BARE} LOOP
+        EXECUTE 'CREATE OR REPLACE TRIGGER {NAME} BEFORE INSERT OR UPDATE OR DELETE OR TRUNCATE ON ' || name || ' FOR EACH STATEMENT EXECUTE FUNCTION {NAME}.closed()';
+    END LOOP;
+END$barrier$"""
+
+
+def tables(s, condition):
+    "The names of all tables for which this is true, ready for SQL."
+    return json.loads(s.one(f"""SELECT coalesce(json_agg(format('%I.%I', nspname, relname) ORDER BY nspname, relname), '[]') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+        WHERE relkind = 'r' AND relpersistence = 'p' AND {USERS} AND {condition}"""))
+
+
+COLUMNS = "the columns of table"      # the number of its file and a mark for each column. A new column with a value of its own in every row brings a new file
+MARK = "left(md5(concat_ws(':', attnum, attname, atttypid::regtype, attidentity)), 8)"      # a column that is dropped and made again gets another number. Another length gives the same values on both
+# The first value of a new column that every row gets without a look at a clock, a session or a random number, together with the default. PostgreSQL keeps it in the catalog
+CONSTANT = r"""CASE WHEN atthasmissing AND atthasdef AND attidentity = '' AND NOT EXISTS (SELECT FROM regexp_matches(adbin::text, '\{([A-Z_]+)', 'g') m WHERE m[1] NOT IN ('CONST', 'RELABELTYPE', 'FUNCEXPR', 'OPEXPR', 'ARRAY', 'ARRAYEXPR'))
+    AND NOT EXISTS (SELECT FROM regexp_matches(adbin::text, ':(?:op)?funcid (\d+)', 'g') m JOIN pg_proc p ON p.oid = m[1]::oid WHERE provolatile <> 'i') THEN attmissingval::text || ' ' || pg_get_expr(adbin, adrelid) END"""
+RENAMED = "the name, schema or owner of table"      # PostgreSQL writes the row of a table in pg_type again when the table gets another name, another schema or another owner
+
+
+def definitions(s):
+    """What there is besides tables, columns and indexes, each with a fingerprint of its text: {"view public.v in database books": "0f3a...", ...}, as JSON. Two versions
+    of PostgreSQL write the same view differently, so this is good for one thing only: to see what has changed on a server since the last look.
+    The options of a column that begin with pg_ are PostgreSQL's own. One is a number that is new when the same table is made again."""
+    roles, mark = ("pg_authid", "r.xmin") if s.one("SELECT has_table_privilege('pg_authid', 'SELECT')") == "t" else ("pg_roles", "r")      # with a number that changes with the password
+    return s.one(f"""WITH c AS MATERIALIZED (SELECT c.oid, relkind, format('%I.%I', nspname, relname) AS name, concat_ws('|', relowner::regrole, relacl, relrowsecurity, relforcerowsecurity, reloptions, pg_get_expr(relpartbound, c.oid)) AS text
+            FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE {USERS} AND relpersistence <> 't' AND relkind IN ('r', 'p', 'v', 'm', 'S', 'f', 'c') AND NOT {MEMBER.format('pg_class', 'c')}),
+        t AS MATERIALIZED (SELECT t.* FROM pg_type t JOIN pg_namespace n ON n.oid = typnamespace WHERE {USERS} AND typtype IN ('e', 'd', 'r') AND NOT {MEMBER.format('pg_type', 't')}),
+        here(what, text) AS (SELECT format('%s %s', CASE relkind WHEN 'S' THEN 'sequence' WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' WHEN 'f' THEN 'foreign table' WHEN 'c' THEN 'type' ELSE 'table' END, name),
+              concat_ws('|', text, CASE WHEN relkind IN ('v', 'm') THEN pg_get_viewdef(c.oid) END, (SELECT s::text FROM pg_sequence s WHERE seqrelid = c.oid), (SELECT string_agg(concat_ws(':', attname, atttypid::regtype, atttypmod,
+                attidentity, attgenerated, attacl, (SELECT string_agg(o, ' ' ORDER BY o) FROM unnest(attoptions) o WHERE o !~ '^pg_'), attfdwoptions), ',' ORDER BY attnum) FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped)) FROM c
+          UNION ALL SELECT format('default of %s.%I', name, attname), pg_get_expr(adbin, adrelid) FROM c JOIN pg_attrdef ON adrelid = c.oid JOIN pg_attribute ON attrelid = c.oid AND attnum = adnum
+          UNION ALL SELECT format('constraint %I on %s', conname, coalesce(name, contypid::regtype::text)), concat_ws('|', pg_get_constraintdef(k.oid), convalidated)
+            FROM pg_constraint k LEFT JOIN c ON c.oid = conrelid WHERE contype <> 'n' AND conislocal AND conparentid = 0 AND (c.oid IS NOT NULL OR contypid IN (SELECT oid FROM t))
+          UNION ALL SELECT format('{RENAMED} %s', name), y.xmin::text FROM c JOIN pg_type y ON typrelid = c.oid WHERE relkind = 'r'
+          UNION ALL SELECT format('{COLUMNS} %s', name), pg_relation_filenode(c.oid) || ' ' || string_agg({MARK}, ' ') FROM c JOIN pg_attribute ON attrelid = c.oid
+            WHERE relkind = 'r' AND attnum > 0 AND NOT attisdropped GROUP BY c.oid, name
+          UNION ALL SELECT format('trigger %I on %s', tgname, name), concat_ws('|', pg_get_triggerdef(g.oid), tgenabled) FROM c JOIN pg_trigger g ON tgrelid = c.oid WHERE NOT tgisinternal AND tgparentid = 0 AND tgname <> '{NAME}'
+          UNION ALL SELECT format('rule %I on %s', rulename, name), concat_ws('|', pg_get_ruledef(r.oid), ev_enabled) FROM c JOIN pg_rewrite r ON ev_class = c.oid WHERE rulename <> '_RETURN'
+          UNION ALL SELECT format('policy %I on %s', polname, name), concat_ws('|', polcmd, polpermissive, polroles::regrole[], pg_get_expr(polqual, polrelid), pg_get_expr(polwithcheck, polrelid)) FROM c JOIN pg_policy ON polrelid = c.oid
+          UNION ALL SELECT format('function %s', p.oid::regprocedure), concat_ws('|', proowner::regrole, proacl, CASE prokind WHEN 'a' THEN (SELECT a::text FROM pg_aggregate a WHERE aggfnoid = p.oid) ELSE pg_get_functiondef(p.oid) END)
+            FROM pg_proc p JOIN pg_namespace n ON n.oid = pronamespace WHERE {USERS} AND NOT {MEMBER.format('pg_proc', 'p')}
+          UNION ALL SELECT format('type %s', t.oid::regtype), concat_ws('|', typowner::regrole, typacl, typnotnull, typdefault, format_type(typbasetype, typtypmod),
+              (SELECT string_agg(enumlabel, ',' ORDER BY enumsortorder) FROM pg_enum WHERE enumtypid = t.oid), (SELECT rngsubtype::regtype FROM pg_range WHERE rngtypid = t.oid)) FROM t
+          UNION ALL SELECT format('schema %I', nspname), concat_ws('|', nspowner::regrole, nspacl) FROM pg_namespace n WHERE {USERS} AND NOT {MEMBER.format('pg_namespace', 'n')}
+          UNION ALL SELECT format('extension %I', extname), concat_ws('|', extversion, extnamespace::regnamespace) FROM pg_extension WHERE extname NOT IN ('table_sum', 'pg_walinspect')
+          UNION ALL SELECT format('event trigger %I', evtname), concat_ws('|', evtevent, evtfoid::regproc, evtenabled, evttags) FROM pg_event_trigger e WHERE NOT {MEMBER.format('pg_event_trigger', 'e')}
+          UNION ALL SELECT format('default rights of %s for %s in %s', defaclrole::regrole, defaclobjtype, CASE defaclnamespace WHEN 0 THEN 'every schema' ELSE defaclnamespace::regnamespace::text END), defaclacl::text FROM pg_default_acl),
+        everywhere(what, text) AS (SELECT format('role %I', rolname), concat_ws('|', {mark}::text, (SELECT string_agg(m::text, ',' ORDER BY m::text) FROM pg_auth_members m WHERE member = r.oid)) FROM {roles} r WHERE rolname !~ '^pg_'
+          UNION ALL SELECT format('database %I', datname), concat_ws('|', datdba::regrole, datacl, datconnlimit) FROM pg_database WHERE datname !~ '^template[01]$'
+          UNION ALL SELECT format('settings of %s in %s', CASE setrole WHEN 0 THEN 'every role' ELSE setrole::regrole::text END, coalesce('database ' || quote_ident(datname), 'every database')),
+            (SELECT string_agg(x, ',' ORDER BY x) FROM unnest(setconfig) x WHERE x !~ '^default_transaction_read_only=') FROM pg_db_role_setting LEFT JOIN pg_database d ON d.oid = setdatabase)
+        SELECT coalesce(jsonb_object_agg(what, CASE WHEN what ~ '^{COLUMNS} ' THEN text ELSE left(md5(text), 12) END), '{{}}') FROM (SELECT what || format(' in database %I', current_database()) AS what, text FROM here UNION ALL SELECT what, text FROM everywhere) x WHERE text <> ''""")
+
+
+def remember(s, now=None):
+    "Writes down on the server itself what it has now. A comment, because a table of ours could get into somebody's replication."
+    s.ask(f"CREATE SCHEMA IF NOT EXISTS {NAME}")
+    s.ask(f"COMMENT ON SCHEMA {NAME} IS {literal(now or definitions(s))}")
+
+
+def remembered(s):
+    return json.loads(s.one(f"SELECT obj_description(to_regnamespace('{NAME}'), 'pg_namespace')") or "{}")
+
+
+def changed(s, now=None):
+    "What is not as it was then."
+    before = remembered(s)
+    now = json.loads(now or definitions(s)) if before else {}
+    return {x for x in now.keys() | before.keys() if now.get(x) != before.get(x) and not x.startswith(COLUMNS)}
+
+
+def fresh(left, right, what):
+    "Tables that were made again since join. Take-over copies all of their rows, so their names and columns do not matter."
+    return tuple(f"{what} {x} in database " for x in tables(left, UNLISTED) + tables(right, MISSING))
+
+
+def both_changed(left, right, mine=None, theirs=None):
+    again = fresh(left, right, RENAMED)
+    return tuple({x for x in changed(s, now) if not x.startswith(again)} for s, now in ((left, mine), (right, theirs)))
+
+
+def own_values(left, right, *texts):
+    """Columns that both servers have got since join and that each of them can have filled by itself, for example with now(). They are the same on both, and the rows are not.
+    In a table with the same file as before, a column that has no default is empty on both, and one with the same constant as its default has that in every row."""
+    some, written, first, again = {}, set(), {}, fresh(left, right, COLUMNS)
+    for s, text in zip((left, right), texts):
+        before, now = remembered(s), json.loads(text)
+        for x in now.keys() & before.keys():
+            if x.startswith(COLUMNS) and not x.startswith(again) and (new := set(now[x].split()[1:]) - set(before[x].split()[1:])):
+                some[x] = some.get(x, set()) | new
+        written |= {x for x in now.keys() & before.keys() if x.startswith(COLUMNS) and now[x].split()[0] != before[x].split()[0]}
+    for s in (left, right) if some else ():
+        for x, mark, filled, constant, name in json.loads(s.one(f"""SELECT coalesce(json_agg(json_build_array(x, {MARK}, atthasdef OR atthasmissing OR attidentity <> '', {CONSTANT}, format('column %I of table %s in database %I', attname, name, current_database()))), '[]')
+                FROM (SELECT c.oid, format('%I.%I', nspname, relname) AS name, format('{COLUMNS} %I.%I in database %I', nspname, relname, current_database()) AS x
+                    FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND {USERS}) t JOIN pg_attribute ON attrelid = t.oid LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum
+                WHERE attnum > 0 AND NOT attisdropped AND attgenerated = '' AND x IN ({', '.join(map(literal, some))})""")):
+            if mark in some[x]:
+                first.setdefault((x, name), []).append((filled, constant))
+    alike = lambda v: not any(filled for filled, _ in v) or len(v) == 2 and v[0] == v[1] and v[0][1]
+    return sorted(name for (x, name), v in first.items() if x in written or not alike(v))
+
+
+def touched(s):
+    "A mark that is another one after every change of a table, a view, a role and so on. It takes a few milliseconds, the full look can take much longer."
+    lasting = lambda column: f"{column} NOT IN (SELECT oid FROM pg_class WHERE relpersistence = 't')"      # clients make tables for themselves all the time
+    looks = {"pg_class": "relpersistence <> 't'", "pg_type": "typtype IN ('e', 'd', 'r')", "pg_namespace": "nspname !~ '^pg_'",
+             **{x: lasting(y) for x, y in (("pg_attribute", "attrelid"), ("pg_index", "indrelid"), ("pg_attrdef", "adrelid"), ("pg_constraint", "conrelid"), ("pg_trigger", "tgrelid"), ("pg_policy", "polrelid"), ("pg_rewrite", "ev_class"),
+                                            ("pg_sequence", "seqrelid"))},
+             **{x: "true" for x in ("pg_proc", "pg_enum", "pg_extension", "pg_event_trigger", "pg_default_acl", "pg_database", "pg_auth_members", "pg_db_role_setting")}}
+    if s.one("SELECT has_table_privilege('pg_authid', 'SELECT')") == "t":
+        looks["pg_authid"] = "true"
+    return s.one(f"SELECT concat_ws(' ', {', '.join(f'(SELECT count(*) || chr(58) || coalesce(sum(t.xmin::text::bigint), 0) FROM {x} t WHERE {y})' for x, y in looks.items())})")
+
+
+def is_connection(text):
+    return "=" in text and not os.path.exists(text)
+
+
+def steady(server, database=None):
+    "A session that no timeout ends and that starts no event triggers."
+    s = Session(server, database)
+    # When we are gone, a server notices that after 25 seconds and not after 2 hours, or our locks stay and nobody can repair anything. Not every system
+    # knows all of these settings, so only the last statement has to succeed.
+    s.ask(("SET tcp_keepalives_idle = 10; SET tcp_keepalives_interval = 5; SET tcp_keepalives_count = 3; SET tcp_user_timeout = '25s'; SET client_connection_check_interval = '5s'; " if s.limit else "") +
+          """SELECT set_config(name, CASE name WHEN 'event_triggers' THEN 'off' WHEN 'session_replication_role' THEN 'replica' ELSE '0' END, false) FROM pg_settings WHERE name IN ('statement_timeout', 'lock_timeout',
+        'transaction_timeout', 'idle_in_transaction_session_timeout', 'idle_session_timeout') OR current_setting('is_superuser') = 'on' AND (name = 'event_triggers'
+        OR name = 'session_replication_role' AND current_setting('server_version_num')::int < 170000)""")
+    return s
+
+
+def alone(server):
+    "Only one of these commands at a time. The lock ends with the session. It counts in one database only, so everybody takes it in the same one."
+    s = steady(server, Session(server).one("SELECT datname FROM pg_database WHERE datallowconn AND datname <> 'template1' ORDER BY oid LIMIT 1"))
+    try:
+        wait("the lock", 2, lambda: s.one("SELECT pg_try_advisory_lock(1501819)") == "t")      # one that has just ended has it until the server notices that
+    except Problem as x:
+        raise Problem("another ingotsql-switch works on that server right now", "busy") if x.code == "late" else x
+    return s
+
+
+def secret(s, sql):
+    "A statement with a password in it. It must not get into the log of the server, or where others see what runs. Only a superuser can prevent that."
+    usual = """SELECT set_config(name, {}, false) FROM pg_settings WHERE current_setting('is_superuser') = 'on' AND name IN ('log_statement', 'log_min_error_statement', 'log_min_duration_statement',
+        'log_min_duration_sample', 'log_transaction_sample_rate', 'log_duration', 'track_activities', 'pg_stat_statements.track_utility', 'pgaudit.log')"""
+    s.ask(usual.format("CASE WHEN name IN ('log_statement', 'pgaudit.log') THEN 'none' WHEN name = 'log_min_error_statement' THEN 'panic' WHEN name ~ '^log_min_duration' THEN '-1' WHEN name ~ 'rate$' THEN '0' ELSE 'off' END"))
+    answer = s.ask(sql)
+    s.ask(usual.format("reset_val"))
+    return answer
+
+
+def leads(s, address, target):
+    """Does the server of session s come to the server of session target with this address? The same words can mean another server on another machine, port=5432
+    for example. So it looks there for a publication with a name that exists nowhere else. What it makes for that is gone again afterwards."""
+    name = f"{NAME}_{uuid.uuid4().hex}"
+    target.ask(f"CREATE PUBLICATION {name}")
+    try:
+        s.ask("BEGIN")
+        said = secret(s, f"CREATE SUBSCRIPTION {NAME}_test CONNECTION {literal(address)} PUBLICATION {name} WITH (enabled = false, create_slot = false, copy_data = false, slot_name = NONE)")
+        return not any(name in x for x in said)      # a warning that there is no such publication
+    finally:
+        try:
+            s.ask("ROLLBACK")
+        finally:
+            target.ask(f"DROP PUBLICATION {name}")
+
+
+def partner(mine, there):
+    "Locks the other server too. The same words can lead back to this one, localhost for example."
+    if identity(Session(there)) == identity(mine):
+        raise Problem(f"the address of the other server leads to this one: {shown(there)}. Run this command on the machine of this server, or join again with an address that leads to the other one from everywhere")
+    return alone(there)
+
+
+def stranger(here, there, names, finishing=False):
+    """Is the server that we reach at the address of the other one really the one that this server follows or followed? This server reads its address on its own
+    machine, and we read it where we run. Gives the reason if it is not. A database there without anything of ours has nothing to finish."""
+    for d in names:
+        left, right = steady(there, d), steady(here, d)
+        try:
+            address = right.one(f"SELECT subconninfo {MINE}")
+            if not address or finishing and not left.ask(f"SELECT 1 FROM pg_publication WHERE pubname = '{NAME}' UNION ALL SELECT 1 {SLOTS} UNION ALL SELECT 1 {MINE}"):
+                continue
+            theirs, ours = (identity(s).split(" ")[0] for s in (left, right))
+            fits = left.one(READER) == ours or right.one(READER) == theirs
+            try:
+                fits = fits and leads(right, address, left)
+            except Problem:
+                pass      # this server cannot log in there now. That is not what we look for here
+            return "" if fits else (f"another server answers at the address of the other one: {shown(there)}. This server means a different one with it. "
+                                    "Run this command on the machine of this server, or join again with an address that leads to the same server from everywhere")
+        finally:
+            left.close(), right.close()
+    return ""
+
+
+def arrived(source, seconds):
+    "Waits until the server that follows this database has confirmed everything that is written now."
+    source.ask("SET synchronous_commit = local")
+    source.ask("SELECT pg_logical_emit_message(true, 'ingotsql-switch', '')")      # brings to the disk what others wrote without waiting for it
+    end = source.one("SELECT pg_current_wal_lsn()")
+    try:
+        wait("the last changes to arrive", seconds, lambda: source.ask(f"SELECT 1 {SLOTS} AND active AND confirmed_flush_lsn >= '{end}'"))
+    except Problem as x:
+        if x.code != "late":      # it does not answer, so there is nothing to ask it
+            raise
+        far = source.one(f"SELECT pg_size_pretty(pg_wal_lsn_diff('{end}', min(confirmed_flush_lsn))) {SLOTS} AND active")
+        raise Problem(f"{x}. " + (f"The server that follows is still {far} of log behind" if far else "The server that follows does not ask for them now. Its log says why"), "late")
+
+
+def writable(server, names):
+    "Do new sessions accept changes? The set of the answers of all databases."
+    found = set()
+    for d in names:
+        s = Session(server, d)
+        found.add(s.one("SELECT reset_val FROM pg_settings WHERE name = 'default_transaction_read_only'") == "off")
+        s.close()
+    return found
+
+
+def may_look(s):
+    "Not everybody may see what stands in the configuration files."
+    return s.one("SELECT has_table_privilege('pg_file_settings', 'SELECT') AND has_function_privilege('pg_show_all_file_settings()', 'EXECUTE')") == "t"
+
+
+def kept_closed(server, s):
+    """What in its configuration files keeps a server closed, whatever ALTER SYSTEM says: the last line with the setting, or an error, because then the server
+    takes nothing from any of them."""
+    if not may_look(s):
+        return []
+    return s.ask(f"""WITH f AS MATERIALIZED (SELECT * FROM pg_file_settings)
+        SELECT format('line %s of %s keeps the server at %s read-only (%s). Correct it there', sourceline, sourcefile, {literal(shown(server))}, concat_ws(', ', name || ' = ' || setting, error))
+        FROM f WHERE error <> 'setting could not be applied' OR setting !~* '^(of|f|n|0)'
+            AND seqno = (SELECT max(seqno) FROM f WHERE lower(name) = 'default_transaction_read_only' AND sourcefile !~ '/postgresql[.]auto[.]conf$')""")
+
+
+BY_DATABASE = """SELECT coalesce(string_agg(format('ALTER DATABASE %I RESET default_transaction_read_only', datname), '; '), '') FROM pg_database d JOIN pg_db_role_setting ON setdatabase = d.oid
+    WHERE setrole = 0 AND 'default_transaction_read_only=yes' = ANY (setconfig)"""      # what opens a server that was closed by database. Only we write yes, others write on
+
+
+def closed_later(s):
+    "Did ALTER SYSTEM close this server, or will it do that as soon as the server reads its files again?"
+    return may_look(s) and s.ask("SELECT 1 FROM pg_file_settings WHERE name = 'default_transaction_read_only' AND sourcefile ~ '/postgresql[.]auto[.]conf$' AND setting !~* '^(of|f|n|0)'")
+
+
+def opening(s):
+    "What somebody has to run on a server that is read-only, so that it accepts changes."
+    by_database = [f"SET default_transaction_read_only = off; {x}"] if (x := s.one(BY_DATABASE)) else []
+    return "; ".join(by_database + (["ALTER SYSTEM RESET default_transaction_read_only; SELECT pg_reload_conf()"] if not by_database or closed_later(s) else []))
+
+
+def gate(server, names, is_open, s=None):
+    "Opens the server for changes or closes it. Managed services refuse ALTER SYSTEM, there it goes by database."
+    s = s or steady(server)
+    if is_open and (x := kept_closed(server, s)):
+        raise Problem("\n".join(x))      # before it reads its files again, because that would close a server that is open
+    if by_database := is_open and s.one(BY_DATABASE):
+        s.ask(by_database)
+    try:
+        s.ask(f"ALTER SYSTEM {'RESET default_transaction_read_only' if is_open else 'SET default_transaction_read_only = on'}")
+        s.ask("SELECT pg_reload_conf()")
+    except Problem:
+        if not is_open:
+            s.ask(s.one("SELECT string_agg(format('ALTER DATABASE %I SET default_transaction_read_only = yes', datname), '; ') FROM pg_database WHERE datallowconn AND datname <> 'template1'"))
+    if by_database:
+        try:      # who came while it was closed by database would stay read-only until the next login. A pool logs in again by itself
+            s.ask("""SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'client backend' AND state = 'idle' AND application_name <> 'ingotsql-switch'
+                AND (current_setting('is_superuser') = 'on' OR EXISTS (SELECT FROM pg_roles WHERE oid = usesysid AND NOT rolsuper))""")
+        except Problem:
+            pass      # not our sessions, and nobody waits for this
+    s.close()
+    wait(f"the server to {'accept changes' if is_open else 'become read-only'}", 10, lambda: writable(server, names) == {is_open})
+
+
+def publish(server, d, reader):
+    """Sends the changes of all tables that this database has now. It is a list, because a table that is dropped and made again is not in it any more, and take-over
+    sees that. A new table is not in it either, so nothing changes for those who use it."""
+    s = steady(server, d)
+    s.ask(f"CREATE PUBLICATION {NAME}")
+    s.ask(f"COMMENT ON PUBLICATION {NAME} IS '{reader}'")      # the number of the server that reads: its slots for the first copy have it in their names
+    enlist(s, d)
+    s.close()
+
+
+def enlist(s, d, seconds=0):
+    """Adds the tables that the publication does not have yet. seconds: people use it already, and so long this tries to get each table for a moment without a
+    transaction that has written to it. PostgreSQL before 15.13, 16.9 and 17.5 forgets later changes of the table when there is one."""
+    names, end = tables(s, UNLISTED), time.monotonic() + seconds
+    s.ask(f"SET lock_timeout = {100 if seconds else 1000 * min(60, (s.limit or 65) - 5):.0f}")      # so that the reason comes from the server, and before the session gives up
+    while seconds and names:
+        busy = []
+        for x in names:
+            try:
+                s.ask(f"BEGIN \\; LOCK TABLE ONLY {x} IN SHARE ROW EXCLUSIVE MODE \\; ALTER PUBLICATION {NAME} ADD TABLE ONLY {x} \\; COMMIT")
+            except Problem as y:
+                s.ask("ROLLBACK")
+                if y.code != "55P03":
+                    raise
+                busy.append(x)
+        if busy and time.monotonic() > end:
+            raise Problem(f"table {', '.join(busy)} in database {d} was made after join, and somebody's transaction, VACUUM or CREATE INDEX has it all the time. Try again when that has ended", "55P03")
+        names = busy
+        time.sleep(0.1 if busy else 0)
+    try:
+        for x in range(0, len(names), 500):
+            s.ask(f"ALTER PUBLICATION {NAME} ADD TABLE " + ", ".join(f"ONLY {y}" for y in names[x:x + 500]))
+    except Problem as x:
+        raise Problem(f"{x}\nFor a minute somebody's VACUUM, ANALYZE or CREATE INDEX had a table of database {d}. Try again when it is done", x.code) if x.code == "55P03" else x
+
+
+def unpublish(server, names):
+    "Removes our publication and every slot of its reader. A slot without a reader fills the disk."
+    for d in names:
+        s = steady(server, d)
+        reader = re.sub(r"\D", "", s.one(f"SELECT obj_description(oid, 'pg_publication') FROM pg_publication WHERE pubname = '{NAME}'"))
+        slots = f"FROM pg_replication_slots WHERE database = current_database() AND (slot_name ~ '^{NAME}_' OR slot_name ~ '^pg_[0-9]+_sync_[0-9]+_{reader or 'none'}$')"
+
+        def gone():
+            s.ask(f"SELECT pg_terminate_backend(active_pid) {slots} AND active_pid IS NOT NULL")
+            try:
+                s.ask(f"SELECT pg_drop_replication_slot(slot_name) {slots}")
+            except Problem:
+                pass      # its reader is not gone yet
+            return not s.ask(f"SELECT 1 {slots}")
+        if s.ask(f"SELECT 1 {slots}"):
+            wait(f"the slots in database {d} to become free", 30, gone)
+            time.sleep(1)      # a reader that was just starting can have made one more
+            wait(f"the slots in database {d} to become free", 30, gone)
+        for x in s.ask(f"SELECT pubname FROM pg_publication WHERE pubname ~ '^{NAME}(_[0-9a-f]{{32}})?$'"):      # those with a number are from leads()
+            s.ask(f"DROP PUBLICATION {x}")
+        s.close()
+
+
+def clean(server, names):
+    """Removes our schema and triggers from a server that accepts changes. To take a trigger away a table is needed for oneself, and whoever comes meanwhile waits
+    behind us. So this gives up after a moment and tries again. Gives the tables where the trigger is still there. It lets everything pass."""
+    stay = []
+    for d in names:
+        s, end = steady(server, d), time.monotonic() + 30
+        left = json.loads(s.one(f"SELECT coalesce(json_agg(tgrelid::regclass::text), '[]') FROM pg_trigger WHERE tgname = '{NAME}'"))
+        s.ask("SET lock_timeout = '100ms'")
+        while left and time.monotonic() < end:
+            busy = []
+            for x in left:
+                try:
+                    s.ask(f"DROP TRIGGER IF EXISTS {NAME} ON {x}")
+                except Problem as y:
+                    if y.code != "55P03":
+                        raise
+                    busy.append(x)
+            left = busy
+            time.sleep(0.5 if left else 0)
+        if not left:
+            s.ask(f"DROP SCHEMA IF EXISTS {NAME} CASCADE")
+        stay += [f"{x} in database {d}" for x in left]
+        s.close()
+    return stay
+
+
+def unsubscribe(server, names):
+    "Removes our subscription, also when the other server is gone. The slot there is the job of unpublish."
+    for d in names:
+        s = steady(server, d)
+        if s.ask(f"SELECT 1 {MINE}"):
+            for x in DROP:
+                s.ask(x)
+        s.close()
+
+
+def address(server, names):
+    """The server that this one follows or followed, for every database with our subscription whether it is enabled, and whether one of them has the name of
+    its slot. Each of the two servers knows the other one from its subscription. Only the one that follows has it enabled, and it keeps the name until it has
+    opened. So when a take-over died and both are closed, the server without a name is the one that has everything."""
+    there, enabled, follows = "", {}, False
+    for d in names:
+        s = Session(server, d)
+        if x := s.one(f"SELECT concat((subslotname IS NOT NULL)::int, subenabled::int, subconninfo) {MINE}"):
+            there, enabled[d], follows = x[2:].removesuffix(f" dbname={quoted(d)}"), x[1] == "1", follows or x[0] == "1"
+        s.close()
+    return there, enabled, follows
+
+
+def park(server, names, keep_name=False, sessions=None):
+    "Stops following, and waits until nothing arrives any more. The subscription stays, because it knows the address of the other server."
+    for d in names:
+        s = sessions[d] if sessions else steady(server, d)
+        if s.ask(f"SELECT 1 {MINE}"):
+            for x in DROP[:1 if keep_name else 2]:
+                s.ask(x)
+            workers = f"FROM pg_stat_subscription WHERE subid = (SELECT oid {MINE}) AND pid IS NOT NULL"
+            some = s.ask(f"SELECT pid {workers}")
+            s.ask(f"SELECT pg_terminate_backend(pid) {workers}")
+            wait(f"the replication of database {d} to stop", 30, lambda: not s.ask(f"SELECT 1 {workers}") and not (some and s.ask(f"SELECT 1 FROM pg_stat_activity WHERE pid IN ({', '.join(some)})")))      # it writes its counters when it ends
+        if not sessions:
+            s.close()
+
+
+def subscribe(server, source, d, number):
+    "Follows a database of the source from its slot on, without copying anything."
+    s = steady(server, d)
+    s.ask("BEGIN")
+    for x in DROP if s.ask(f"SELECT 1 {MINE}") else ():
+        s.ask(x)
+    secret(s, f"CREATE SUBSCRIPTION {NAME} CONNECTION {literal(f'{source} dbname={quoted(d)}')} PUBLICATION {NAME} WITH (copy_data = false, create_slot = false, slot_name = {NAME}_{number})")
+    s.ask("COMMIT")
+    s.close()
+
+
+def follow_again(here, there, names):
+    park(there, names)
+    unpublish(here, names)
+    for d in names:
+        left, right = steady(there, d), steady(here, d)
+        if right.ask(f"SELECT 1 {MINE}"):
+            right.ask(f"ALTER SUBSCRIPTION {NAME} SET (slot_name = {NAME}_{left.one(f'SELECT {HERE}')})")
+            right.ask(f"ALTER SUBSCRIPTION {NAME} ENABLE")
+        left.close(), right.close()
+
+
+def restore(here, there, names, seconds, why="", closer=None):
+    """Back to the state before take-over: the other server accepts changes and this one follows. In this order, or changes go round in a circle. closer is
+    the process that closed the other server a moment ago, and then this one was never open."""
+    on_signal(signal.SIG_IGN)
+    state = "The server that was open before could not be opened again, so perhaps NONE of the two accepts changes now"
+
+    def reopen():
+        s = steady(there)
+        old = f"FROM pg_stat_activity WHERE pid = {closer or 0} AND application_name = 'ingotsql-switch' AND pid <> pg_backend_pid()"
+        try:      # when it did not answer in time, it can still get what we sent, and close the server after we have opened it
+            if s.ask(f"SELECT pg_terminate_backend(pid) {old}"):
+                wait("the session that closed the server to end", 2, lambda: not s.ask(f"SELECT 1 {old}"))
+        except Problem:
+            pass      # it ends before it takes another statement, and nobody can write until the server is open
+        gate(there, names, True, s)
+    try:
+        if not closer:
+            insist(seconds, lambda: gate(here, names, False))      # first, because two servers that accept changes are the worst that can happen
+        insist(seconds, reopen)
+        state = "The server that was open before accepts changes again, but the other one does not follow it yet"
+        insist(seconds, lambda: follow_again(here, there, names))
+    except Exception as x:
+        raise Problem(f"{why}{state}: {x}\nRun the same command again when both servers can be reached. It repairs that")
+
+
+def obstacles(s, d):
+    "What logical replication from this database does not carry, or what fails with it."
+    lines = s.ask(f"""SELECT CASE WHEN types IS NULL THEN format('ALTER TABLE %s REPLICA IDENTITY FULL;', name) ELSE format('-- %s needs a primary key, because its type %s cannot be compared', name, types) END FROM (
+        SELECT c.oid, relreplident, format('%I.%I', nspname, relname) AS name, (SELECT string_agg(DISTINCT atttypid::regtype::text, ', ') FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0 AND NOT attisdropped
+          AND atttypid::regtype::text ~ '^(json|xml|point|polygon|box|path|line|lseg|circle)([[][]])?$') AS types FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND relpersistence = 'p' AND {USERS}) t
+        WHERE CASE relreplident WHEN 'f' THEN types IS NOT NULL ELSE NOT EXISTS (SELECT FROM pg_index WHERE indrelid = t.oid AND indisvalid AND indimmediate
+          AND CASE relreplident WHEN 'd' THEN indisprimary WHEN 'i' THEN indisreplident END) END ORDER BY name""")
+    return ([f"with logical replication UPDATE and DELETE fail on tables without a key. Run this in database {d}:\n" + "\n".join(f"  {x}" for x in lines)] if lines else []) + [f"{x} in database {d}" for x in s.ask(f"""
+        SELECT 'large objects, which logical replication does not carry,' WHERE EXISTS (SELECT FROM pg_largeobject_metadata)
+        UNION ALL SELECT format('subscription %I, which would go on writing to this server,', subname) FROM pg_subscription WHERE subdbid = {HERE} AND subname <> '{NAME}' AND subenabled
+        UNION ALL SELECT format('trigger %I on %s, which would run on both servers (ENABLE ALWAYS or REPLICA),', tgname, tgrelid::regclass) FROM pg_trigger WHERE tgenabled IN ('A', 'R') AND NOT tgisinternal
+        UNION ALL SELECT format('row security on %I.%I, which hides rows from this login,', nspname, relname) FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'r' AND {USERS} AND row_security_active(c.oid)
+        UNION ALL SELECT format('prepared transaction %L', gid) FROM pg_prepared_xacts WHERE database = current_database()""")] 
+
+
+OWN_SETTING = """SELECT format('%s has a default_transaction_read_only of its own. Take it away, or nobody can see whether the server is closed', coalesce('user ' || rolname, 'database ' || datname))
+    FROM pg_db_role_setting LEFT JOIN pg_roles r ON r.oid = setrole LEFT JOIN pg_database d ON d.oid = setdatabase, unnest(setconfig) x
+    WHERE x ~* '^default_transaction_read_only=' AND (setrole <> 0 OR x <> 'default_transaction_read_only=yes')"""
+
+
+def join_rows(a, old, ours):
+    "For an old server of version 15 to 18: a new server with the same structure, the rows come by logical replication."
+    guard, data, names, wrong, careful = alone(a.old), Path(a.data).absolute(), databases(old), old.ask(SHUT), []
+    n, used = len(names), int(old.one("SELECT greatest((SELECT count(*) FROM pg_replication_slots), (SELECT count(*) FROM pg_stat_replication))"))
+    change = [] if old.one("SHOW wal_level") == "logical" else ["wal_level = logical"]
+    for name, need in (("max_replication_slots", used + n + 2), ("max_wal_senders", used + n + 2), ("max_logical_replication_workers", n), ("max_worker_processes", n + 1)):
+        change += [f"{name} = {need}"] if int(old.one(f"SHOW {name}")) < need else []
+    if change:
+        wrong.append("it needs other settings. Run this there and restart it once (the other way is to stop it and use pg_upgrade, see docs/switch.md):\n" + "\n".join(f"  ALTER SYSTEM SET {x};" for x in change))
+    missing, logins, unlogged = not_here(a.old, old)
+    if missing:
+        wrong.append("it uses these, and they are not installed here: " + ", ".join(sorted(missing)))
+    rests = False
+    for d in names:
+        s = steady(a.old, d)
+        rests |= bool(s.ask(f"SELECT 1 FROM pg_publication WHERE pubname = '{NAME}'") or s.ask(f"SELECT 1 {SLOTS}") or s.ask(f"SELECT 1 {MINE}") or s.ask(f"SELECT 1 WHERE to_regnamespace('{NAME}') IS NOT NULL"))
+        wrong += obstacles(s, d)
+        s.close()
+    if rests:
+        wrong.append(f"an earlier join left its publication, slots or schema {NAME} there. Remove them with: ingotsql-switch finish {shlex.quote(shown(a.old))}")
+    if own := old.ask(OWN_SETTING):
+        wrong += own
+    elif writable(a.old, names) != {True}:
+        wrong.append("it accepts no changes, because its default_transaction_read_only is on. Open it first")
+    wrong += old.ask("""SELECT format('its setting %s = %s leads out of its data directory. Write the whole path there', name, setting) FROM pg_settings
+        WHERE name ~ '^ssl_(cert|key|ca|crl)_file$' AND setting !~ '^/' AND setting ~ '(^|/)[.][.](/|$)' AND current_setting('ssl') = 'on'""")
+    spaces, theirs = [Path(x) for x in old.ask("SELECT pg_tablespace_location(oid) FROM pg_tablespace WHERE spcname !~ '^pg_'")], int(old.one("SHOW server_version_num")) // 10000
+    for x in spaces:
+        if not os.access(x, os.W_OK):
+            wrong.append(f"it has a tablespace in {x}. Make this directory here, for the user who runs the server")
+        elif there := sorted(x.glob(f"PG_{ours}_*")):
+            wrong.append(f"in its tablespace {x} there is a folder of version {ours} already: {there[0].name}. If an earlier join left it, delete that folder")
+        elif there := sorted(x.glob(f"PG_{theirs}_*")):
+            careful.append(f"both servers use the folder {x} for a tablespace. {there[0].name} in it belongs to the old server, PG_{ours}_* to the new one. When you remove the old server, delete only its own part")
+    if old.ask("SELECT 1 FROM pg_database WHERE datname = 'template1' AND datallowconn"):
+        s = steady(a.old, "template1")
+        careful += [f"table {x} in database template1 comes along without its rows" for x in tables(s, "true") if s.one(f"SELECT EXISTS (SELECT FROM {x})") == "t"]
+        s.close()
+    if data.exists() and any(data.iterdir()):
+        wrong.append(f"{data} is not empty")
+    if wrong:
+        raise Problem("the old server cannot be joined yet, and nothing was changed:\n- " + "\n- ".join(wrong))
+    known = {x.split("\t")[0] for x in program("postgres", "--describe-config").splitlines()}
+    lines = [x for x in settings(old) + command_line(old) if x[0].lower() not in ("default_transaction_read_only", "port", "synchronous_standby_names")]
+    skipped = [name for name, _ in lines if name.lower() not in {x.lower() for x in known} and "." not in name]
+    for text, names_ in (("these settings do not exist here any more: {}", skipped), ("the old server was built with {}, this one was not. Logins that need it fail here", sorted(logins))):
+        if names_:
+            print("CAREFUL: " + text.format(", ".join(names_)) + ".")
+    readers(old)
+    print("".join(f"CAREFUL: {x}.\n" for x in careful), end="")
+    archive = old.one("SHOW archive_mode") != "off"
+    if archive:
+        print("CAREFUL: archive_mode is off on the new server, or it would write into the archive of the old one. Give it an archive of its own.")
+    if old.one("SHOW synchronous_standby_names"):
+        print("CAREFUL: synchronous_standby_names is empty on the new server. Set it again when it has standbys.")
+    for x in unlogged:
+        print(f"CAREFUL: table {x} is UNLOGGED, so its rows do not come along. If you need them, run ALTER TABLE ... SET LOGGED on the old server and join again.")
+    field = lambda x: old.one(f"SELECT coalesce(to_jsonb(d)->>'{x}', '') FROM pg_database d WHERE datname = 'postgres'")
+    user, provider, locale = old.one("SELECT rolname FROM pg_roles WHERE oid = 10"), field("datlocprovider"), field("datlocale") or field("daticulocale")
+    print("Making the new server ...", flush=True)
+    program("initdb", "-D", data, "-U", user, "-k", "-E", old.one("SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = 'postgres'"), "--lc-collate", field("datcollate"), "--lc-ctype", field("datctype"),
+            "--auth-local=peer", "--auth-host=scram-sha-256", *{"i": ["--locale-provider=icu", f"--icu-locale={locale}"], "b": ["--locale-provider=builtin", f"--builtin-locale={locale}"]}.get(provider, ["--locale-provider=libc"]))
+    try:
+        fill(a, old, data, names, user, [x for x in lines if x[0] not in skipped], archive)
+    except BaseException as x:
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.SIG_IGN)
+        subprocess.run([BIN / "pg_ctl", "stop", "-w", "-s", "-m", "immediate", "-D", data], capture_output=True, env=ENV)      # first, or its workers make new slots
+        why = x if isinstance(x, Problem) else "stopped by you" if isinstance(x, KeyboardInterrupt) else repr(x)
+        rest = " and ".join(str(x) for x in (data, *(y for x in spaces for y in sorted(x.glob(f"PG_{ours}_*")))))
+        try:
+            unpublish(a.old, names)
+            clean(a.old, names)
+        except Problem as y:
+            raise Problem(f"{why}\nThe old server still has a publication or slots of this join ({y}), and its disk fills up. Run: ingotsql-switch finish {shlex.quote(shown(a.old))}")
+        raise Problem(f"{why}\nThe old server works as before, nothing of this join is left on it. The new one is stopped, delete {rest} before you try again")
+
+
+def last_error(data, s):
+    "What the log of the new server says."
+    for x in (s.one("SELECT pg_current_logfile()"), "startup.log"):
+        try:
+            if x and (found := re.findall("(?:ERROR|FATAL): .*", (data / x).read_text(errors="replace"))):
+                return found[-1]
+        except OSError:
+            pass
+    return "look into the log of the new server"
+
+
+def copy_rows(a, d, data, s, number):
+    "One database: the first copy of every table, and from then on the new server follows. Waits until all tables are there."
+    s.ask(s.one(f"""SELECT coalesce('TRUNCATE ' || string_agg(format('%I.%I', nspname, relname), ', ') || ' CASCADE', 'SELECT 1') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace
+        WHERE relkind IN ('r', 'p') AND relpersistence = 'p' AND {USERS} AND {MEMBER.format('pg_class', 'c')}"""))      # CREATE EXTENSION filled these, and the copy would find its rows twice
+    s.ask(BARRIER)
+    secret(s, f"CREATE SUBSCRIPTION {NAME} CONNECTION {literal(f'{a.old} dbname={quoted(d)}')} PUBLICATION {NAME} WITH (slot_name = {NAME}_{number})")
+    left, before, said = -1, 0, time.monotonic()
+    while count := int(s.one(f"SELECT count(*) FROM pg_subscription_rel WHERE srsubid = (SELECT oid {MINE}) AND srsubstate <> 'r'")):
+        errors = int(s.one(f"SELECT coalesce(sum(apply_error_count + sync_table_error_count), 0) FROM pg_stat_subscription_stats WHERE subid = (SELECT oid {MINE})"))
+        if count != left:
+            left, before = count, errors
+        elif errors >= before + 5:
+            raise Problem(f"the rows of database {d} do not arrive, {count} tables are missing. {last_error(data, s)}")
+        if time.monotonic() > said + 30:
+            said = time.monotonic()
+            print(f"  {count} tables to go, {s.one('SELECT pg_size_pretty(pg_database_size(current_database()))')} are here", flush=True)
+        time.sleep(0.1)
+
+
+def refresh(old, s, d):
+    "Fills the materialized views that have rows on the old server. They can read each other, so what fails gets another chance after the others."
+    names = [s.one(f"SELECT {x}::regclass") for x in s.ask("SELECT oid FROM pg_class WHERE relkind = 'm' ORDER BY oid")]
+    names = [x for x in names if old.one(f"SELECT relispopulated FROM pg_class WHERE oid = to_regclass({literal(x)})") == "t"]
+    while names:
+        failed = {}
+        for x in names:
+            try:
+                s.ask(f"REFRESH MATERIALIZED VIEW {x}")
+            except Problem as y:
+                failed[x] = y
+        if len(failed) == len(names):
+            print("".join(f"CAREFUL: materialized view {x} in database {d} is empty here, because REFRESH fails: {y}\n" for x, y in failed.items()), end="")
+            return
+        names = list(failed)
+
+
+def fill(a, old, data, names, user, lines, archive):
+    "Gives the new server everything of the old one: first settings, roles and structure, then the rows of one database after another."
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.default_int_handler)      # also when the connection to this machine is lost
+    with open(data / "postgresql.conf", "a") as f:
+        f.writelines(setting(*x) for x in lines)
+    with open(data / "postgresql.auto.conf", "a") as f:
+        f.write(setting("default_transaction_read_only", "on") + setting("wal_level", "logical") + setting("port", str(a.port or old.one("SHOW port"))))
+        f.write((setting("unix_socket_directories", a.socket) if a.socket else "") + (setting("archive_mode", "off") if archive else ""))
+        for name, more in (("max_replication_slots", 4), ("max_wal_senders", 4), ("max_logical_replication_workers", 4), ("max_active_replication_origins", 4), ("max_worker_processes", 8)):
+            f.write(setting(name, str(max(len(names) + more, int(program("postgres", "-D", data, "-C", name))))))
+    for x in old.ask("SELECT setting FROM pg_settings WHERE name ~ '^ssl_(cert|key|ca|crl)_file$' AND setting !~ '^(/|$)' AND current_setting('ssl') = 'on'"):
+        (data / x).parent.mkdir(parents=True, exist_ok=True)
+        with open(os.open(data / x, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+            f.write(old.one(f"SELECT pg_read_file({literal(x)})") + "\n")
+    access = {}
+    for name, where in (("pg_hba.conf", "hba_file"), ("pg_ident.conf", "ident_file")):
+        try:
+            access[name] = old.one(f"SELECT pg_read_file(current_setting('{where}'))") + "\n"
+        except Problem:
+            access[name] = (data / name).read_text()
+            print(f"CAREFUL: {name} of the old server cannot be read, so the new one has that of a new installation.")
+    # Until all rows are here only this command can log in. The rules of the old server can ask for a password that nobody has here yet
+    (data / "pg_hba.conf").write_text("local all all peer map=switch\n")
+    (data / "pg_ident.conf").write_text('switch "{}" "{}"\n'.format(*(x.replace('"', '""') for x in (pwd.getpwuid(os.geteuid()).pw_name, user))))
+    start(data)
+    for name, text in access.items():
+        (data / name).write_text(text)
+    s = server_in(data, user)
+    if x := s.ask("SELECT format('%s line %s: %s', file_name, line_number, error) FROM pg_hba_file_rules WHERE error <> '' UNION ALL SELECT format('%s line %s: %s', file_name, line_number, error) FROM pg_ident_file_mappings WHERE error <> ''"):
+        raise Problem("the rules for logins of the old server do not work here:\n  " + "\n  ".join(x))
+    here = s.psql.args[-1]
+    s.close()
+    print("Copying roles and structure ...", flush=True)
+    file, passwords, (address, env) = data / "ingotsql-switch.sql", old.one("SELECT has_table_privilege('pg_authid', 'SELECT')") == "t", login(a.old)
+    if not passwords:
+        print("CAREFUL: this user cannot read the passwords on the old server, so the roles have none here. Set them before take-over.")
+    for d in names:
+        s = steady(a.old, d)
+        remember(s)      # before the copy, so that every later change shows
+        s.close()
+    program("pg_dumpall", "--clean", "--if-exists", "--schema-only", "-w", "-d", address, "-l", old.one("SELECT current_database()"), "-f", file, *([] if passwords else ["--no-role-passwords"]), env=env)
+    r = subprocess.run([BIN / "psql", "-Xq", "-o", os.devnull, "-f", file, here], capture_output=True, text=True, env={**ENV, "PGOPTIONS": "-c default_transaction_read_only=off -c event_triggers=off -c lc_messages=C"})
+    file.unlink()
+    usual = (f'ERROR:  role "{user}" already exists', "ERROR:  current user cannot be dropped")      # the user of initdb is there already
+    if errors := [x for x in r.stderr.splitlines() if re.search("(ERROR|FATAL|error): ", x) and not x.endswith(usual)]:
+        raise Problem("the structure of the old server does not fit here:\n  " + "\n  ".join(errors[:10]))
+    if r.returncode:
+        raise Problem(f"psql ended with {r.returncode} before the whole structure of the old server was here: {r.stderr.strip()[-300:]}")
+    for d in names:
+        left, right = steady(a.old, d), steady(here, d)
+        mine, theirs = set(left.ask(STRUCTURE)), set(right.ask(STRUCTURE))
+        if mine != theirs:
+            raise Problem(f"the structure of database {d} is not the same on both servers:\n  " + "\n  ".join([f"only on the old one: {x}" for x in sorted(mine - theirs)][:10] + [f"only on the new one: {x}" for x in sorted(theirs - mine)][:10]))
+        if x := changed(left):
+            raise Problem(f"somebody changed this on the old server while it was copied: {', '.join(sorted(x)[:10])}. Try again when nobody does")
+        remember(right)
+        left.close(), right.close()
+    s = steady(here)
+    reader = s.one("SELECT system_identifier FROM pg_control_system()")
+    s.close()
+    for d in names:      # before the first row, because somebody's VACUUM can have a table for hours, and then all the copying would be for nothing
+        publish(a.old, d, reader)
+    for d in names:
+        print(f"Copying the rows of database {d} while the old server works ...", flush=True)
+        left, right = steady(a.old, d), steady(here, d)
+        copy_rows(a, d, data, right, left.one(f"SELECT {HERE}"))
+        refresh(left, right, d)
+        right.ask("ANALYZE")
+        left.close(), right.close()
+    s = steady(here)
+    s.ask("SELECT pg_reload_conf()")      # from now on the rules of the old server
+    print(f"The new server follows the old one, on port {s.one('SHOW port')}, and is read-only until take-over. The old one works as before.\n"
+          "Do not change tables, views, functions or roles until then: only rows arrive here. If you have to, do it on both servers. take-over names what was changed on only one.\n"
+          "Until finish the old server refuses ALTER TABLE ... SET UNLOGGED.")
+
+
+STATISTICS = f"FROM (SELECT to_jsonb(x) AS j FROM pg_stat_subscription_stats x WHERE subid = (SELECT oid {MINE})) y"      # the columns differ between versions
+
+
+def differences(left, right, d, *texts):
+    """Between the server that accepts changes and the one that follows: the structure, what was changed since join on only one of them, and what was changed on both and can have given
+    them different rows. texts: the definitions of both, if they were read already."""
+    texts = texts or (definitions(left), definitions(right))
+    ours, others = both_changed(left, right, *texts)
+    def one_side(here, there, text):
+        return [f"{text} on the server that {who}: {x}" for some, others, who in ((here, there, "accepts changes"), (there, here, "follows")) for x in sorted(some - others)[:10]]
+    left.send(STRUCTURE), right.send(STRUCTURE)
+    mine, theirs = set(left.answer()), set(right.answer())
+    twice = sorted(x for x in ours & others if x.startswith(RENAMED)) + own_values(left, right, *texts)
+    return one_side(mine, theirs, f"in database {d} only") or one_side(ours, others, CHANGED) + ([f"{TWICE} {', '.join(twice)}"] if twice else [])
+
+
+CHANGED = "changed since join, but only"
+TWICE = "changed on both servers since join, so the rows can be different:"
+
+
+def without_row(s, d):
+    "The changes that did not find their row on the server that follows. PostgreSQL counts them since version 18."
+    lost = s.one(f"SELECT coalesce(sum(coalesce(j->>'confl_update_missing', '0')::bigint + coalesce(j->>'confl_delete_missing', '0')::bigint), 0) {STATISTICS}")
+    return [] if lost == "0" else [f"{lost} changes in database {d} did not find their row on the server that follows. Look with compare what is different. If nothing is, run there: SELECT pg_stat_reset_subscription_stats(oid) FROM pg_subscription"]
+
+
+def new_tables(left, right, here, d):
+    "Tables that were made after join, or dropped and made again: copies their rows now. Gives the reasons why that is not possible."
+    if not tables(left, UNLISTED) + tables(right, MISSING):
+        return []
+    refresh, full = f"ALTER SUBSCRIPTION {NAME} REFRESH PUBLICATION", lambda: [x for x in tables(right, UNKNOWN) if right.one(f"SELECT EXISTS (SELECT FROM ONLY {x})") == "t"]
+    if not (some := full()):
+        right.ask(refresh)      # this server forgets those that were dropped on the other one, also if they were made again there
+        some = full()
+    if some:
+        return [f"table {x} in database {d} was made after join, or dropped and made again, and has rows on the server that follows. They would stay there. Another table can have had this name before, then they belong to that one. Empty it there first, if nobody needs them:\n"
+                f"    {as_admin(here, d)} -c {shlex.quote(f'DELETE FROM ONLY {x}')}" for x in some]
+    say(f"Copying the rows of {', '.join(tables(right, MISSING))} in database {d}, made after join ...")
+    try:
+        enlist(left, d, 30)
+    except Problem as x:
+        if x.code != "55P03":
+            raise
+        return [str(x)]
+    failed = lambda: int(right.one(f"SELECT coalesce(sum((j->>'apply_error_count')::bigint + coalesce(j->>'sync_table_error_count', j->>'sync_error_count')::bigint), 0) {STATISTICS}"))
+    before = failed()
+    right.ask(refresh)
+    while missing := tables(right, MISSING):
+        if failed() >= before + 3:
+            return [f"the rows of table {x} in database {d} do not arrive. The reason is in the log of the server that follows" for x in missing]
+        time.sleep(0.1)
+    return []
+
+
+def numbers(s):
+    "Where all sequences of a database stand: {name: (last value, was it given already)}. In a few statements, because nobody can write meanwhile."
+    found, names = {}, json.loads(s.one(f"SELECT coalesce(json_agg(format('%I.%I', nspname, relname)), '[]') FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind = 'S' AND {USERS}"))
+    for x in range(0, len(names), 500):
+        some = names[x:x + 500]
+        values = [y.split("|") for y in s.ask(" UNION ALL ".join(f"SELECT {n}, last_value, is_called FROM {y}" for n, y in enumerate(some)) + " ORDER BY 1")]
+        if [y[0] for y in values] != [str(n) for n in range(len(some))]:
+            raise Problem(f"could not read the values of all sequences, only {len(values)} of {len(some)}")
+        found |= {some[int(n)]: (value, called) for n, value, called in values}
+    return found
+
+
+def sequences(left, right):
+    "Gives the sequences here the values that they have on the other server."
+    found = numbers(left)
+    for x in range(0, len(found), 500):
+        right.ask("SELECT count(setval(name::regclass, value::bigint, called::boolean)) FROM (VALUES " +
+                  ", ".join(f"({literal(name)}, '{value}', '{called}')" for name, (value, called) in list(found.items())[x:x + 500]) + ") x(name, value, called)")
+    return found
+
+
+def prepare(here, there, names, seconds):
+    "Finds what can go wrong before anybody has to wait for it. Gives a mark of what both servers have in each database, so that a later change shows."
+    reasons, count, seen, some = [], len(names), {}, []
+    for server, needs in ((here, ("max_replication_slots", "max_wal_senders")), (there, ("max_logical_replication_workers", "max_worker_processes", "max_active_replication_origins"))):
+        s = steady(server)
+        reasons += s.ask(f"{OWN_SETTING} AND setrole <> 0") + s.ask(SHUT) + kept_closed(server, s)
+        for x in needs:
+            used = {"max_replication_slots": "pg_replication_slots", "max_wal_senders": "pg_stat_replication"}.get(x, "pg_stat_subscription WHERE false")
+            reasons += s.ask(f"SELECT format('%s is %s, and %s are needed on the server at %s. Change it there and restart that server', name, setting, {count} + (SELECT count(*) FROM {used}), {literal(shown(server))}) "
+                             f"FROM pg_settings WHERE name = '{x}' AND setting::int < {count} + (SELECT count(*) FROM {used})")
+        if s.one("SHOW wal_level") != "logical":
+            reasons.append("wal_level has to be logical on both servers")
+        if server == here and (version := int(s.one("SHOW server_version_num")) // 10000) < 18:
+            say(f"This server is version {version} and does not count changes that found no row here. If you want to be sure that both are equal, run compare first.")
+        s.close()
+    for d in names:
+        left, right = steady(there, d), steady(here, d)
+        if not right.ask(f"SELECT 1 {MINE}"):
+            reasons.append(f"database {d} was made after join, so nothing of it arrives on the server that follows. Remove it on both, or run finish and start again with join")
+            continue
+        seen[d] = touched(left), touched(right)      # first, so that a change during the look shows too
+        texts = definitions(left), definitions(right)      # what is written down below is what was looked at here, and not what somebody changes meanwhile
+        found = differences(left, right, d, *texts)
+        one, two = map(json.loads, texts)
+        if both := sorted(x for x in set.intersection(*both_changed(left, right, *texts)) if not x.startswith(RENAMED) and one.get(x) != two.get(x)):
+            say(f"Changed on both servers since join. Only you can see whether the last change is the same on both: {', '.join(both)}")
+        some += [d] if any(x.startswith((CHANGED, TWICE)) for x in found) else []
+        found += [x for x in dict.fromkeys(obstacles(left, d) + obstacles(right, d))]
+        found = found or new_tables(left, right, here, d)
+        found += without_row(right, d)
+        if not found:
+            try:
+                arrived(left, max(seconds, 30))      # nobody has to wait for this
+            except Problem as x:
+                if x.code != "late":
+                    raise
+                found.append(f"{x}\n  It applies the changes of a database one after the other. Try again when less is written, or give it more time with --wait")
+        if not found:
+            try:
+                if not leads(left, f"{here} dbname={quoted(d)}", right):
+                    found.append(f"the address of this server leads the other one to a different server: {shown(here)}. Write it so that it leads here from there too, with the name of this machine")
+            except Problem as x:
+                found.append(f"the other server cannot log in here to follow. Write the connection to this server so that it works there too. {x}")
+        if not found:
+            remember(left, texts[0]), remember(right, texts[1])      # what was changed on both is the new beginning
+        reasons += found
+        left.close(), right.close()
+    if some:
+        if any(TWICE in x or f": {RENAMED} " in x for x in reasons):
+            reasons.append("Changes go to the table that has the name at that moment, and each server fills a new column by itself, for example with now() or gen_random_uuid(). So the rows can be "
+                           "different now, and only compare can tell. If it says DIFFERENT, an UPDATE of all rows on the server that accepts changes sends the values of a new column, if the table has a primary key. "
+                           "For anything else run finish and start again with join")
+        reasons.append("What was changed on only one server, change on the other one too. If both are right as they are, run this:" + "".join(f"\n    {as_admin(x, d)} -c 'COMMENT ON SCHEMA {NAME} IS NULL'" for d in some for x in (there, here))
+                       + "\n  A server that is read-only lets you in with these PGOPTIONS")
+    if reasons:
+        raise Problem("nothing was changed, because:\n  " + "\n  ".join(dict.fromkeys(reasons)))
+    return seen
+
+
+def lock_tables(s, d, seconds):
+    """Share locks on all tables of a database, until the session ends. PostgreSQL looks for a deadlock only once per wait, after deadlock_timeout, and who
+    finds one loses its transaction. So all tables are in one statement, and it gives up before a client that waits for us can look."""
+    usual, end = int(s.one("SELECT setting FROM pg_settings WHERE name = 'deadlock_timeout'")), time.monotonic() + seconds
+    s.ask(f"SELECT set_config('deadlock_timeout', '{min(50, usual)}ms', false) WHERE has_parameter_privilege('deadlock_timeout', 'SET')")      # an autovacuum in the way is stopped when we look
+    while True:
+        try:
+            s.ask(f"BEGIN; SET LOCAL statement_timeout = {max(1, min(2000, usual * 8 // 10))}")
+            if tables := s.one(TABLES):
+                s.ask(f"LOCK TABLE {tables} IN SHARE MODE")
+            return
+        except Problem as x:
+            s.ask("ROLLBACK")
+            if time.monotonic() > end:
+                raise Problem(f"no lock on all tables of database {d} within {seconds:g} seconds. The last try said: {x}")
+        time.sleep(0.05)
+
+
+def release(locks):
+    """Lets go of the closed server. Whoever waits for our locks there would write at once, and the server that is open now would never get that change. So those
+    sessions end, and the trigger that refuses everything comes in the same transaction that has the locks."""
+    for s in locks.values():      # all at once, because a server that is frozen now takes the whole time for its answer
+        s.send("""WITH w AS MATERIALIZED (SELECT pid, usename, usesysid FROM pg_stat_activity WHERE datname = current_database() AND coalesce(backend_type, '') <> 'autovacuum worker'
+                    AND pg_backend_pid() = ANY (pg_blocking_pids(pid))) SELECT format('Process %s of user %s', pid, usename) FROM w
+                    WHERE NOT CASE WHEN current_setting('is_superuser') = 'on' OR usesysid IN (SELECT oid FROM pg_roles WHERE NOT rolsuper) THEN pg_terminate_backend(pid) ELSE false END""" + f" \\; SET LOCAL statement_timeout = 0 \\; {BARRIER} \\; COMMIT")      # the limit was for the locks. With thousands of tables this takes longer
+    for d, s in locks.items():
+        try:
+            for x in s.answer():
+                say(f"{x} still wants to write on the closed server, in database {d}. If it opened that server for itself, the server that is open will not get the change.")
+        except Exception as x:      # the other server is open already, so this must not stop the rest
+            say(f"CAREFUL: whoever waited to write on the closed server in database {d} can have written there now, and this server never gets that. Look there for rows that are not here. {x}")
+        s.close()
+
+
+def look_back(s, d, given):
+    """For a server that was closed a moment ago. The slot of the other one stands behind the last change that arrived there. So what is in it now is only here, whoever wrote
+    it and however. The same is true for a table that came while the server closed, and for a sequence that moved since then. R begins the name of a table in the protocol."""
+    try:
+        wait("the slot to be free", 10, lambda: not s.ask(f"SELECT 1 {SLOTS} AND active"))
+        lines, *late = s.ask(f"""WITH x AS MATERIALIZED (SELECT data FROM (SELECT slot_name {SLOTS}) x, LATERAL pg_logical_slot_peek_binary_changes(slot_name, NULL, 100000, 'proto_version', '1', 'publication_names', '{NAME}'))
+            SELECT count(*)::text FROM x UNION ALL (SELECT DISTINCT ('x' || encode(substr(data, 2, 4), 'hex'))::bit(32)::bigint::oid::regclass::text FROM x WHERE get_byte(data, 0) = ascii('R'))""")
+        late += tables(s, UNLISTED)
+        late += [f"the sequence {x}" for x, value in numbers(s).items() if given.get(x, value) != value]
+        if late:
+            say(f"CAREFUL: somebody changed {', '.join(sorted(set(late)))}{' and perhaps more tables' if int(lines) >= 100000 else ''} on the closed server in database {d} after its last change had arrived on the other one. Only the closed server has that. Look at both")
+        if stay := s.ask("""SELECT format('process %s of user %s', pid, usename) FROM pg_stat_activity WHERE datname = current_database() AND coalesce(backend_type, 'client backend') = 'client backend'
+                AND current_setting('is_superuser') = 'off' AND usesysid IN (SELECT oid FROM pg_roles WHERE rolsuper)"""):
+            say(f"CAREFUL: {', '.join(stay)} can still write on the closed server in database {d}. Our login may not end the session of a superuser. End it there")
+    except Problem as x:
+        say(f"CAREFUL: could not see whether somebody changed something on the closed server in database {d} at the last moment. {x}")
+
+
+def bolt(s, d):
+    "For a server that is closed: also stops a client that asks for READ WRITE, and closes a standby of it that takes its place."
+    if s.ask(f"SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = relnamespace WHERE relkind IN ('r', 'p') AND relpersistence <> 't' AND {USERS} AND {BARE} LIMIT 1"):
+        try:
+            s.ask(BARRIER)
+        except Problem as x:
+            say(f"CAREFUL: a client that asks for READ WRITE can still write on the closed server in database {d}, and the other one would never get that. See to it that nobody connects there any more. {x}")
+    try:      # a standby has the catalog of its server, but not what ALTER SYSTEM wrote into a file
+        s.ask(s.one("SELECT format('ALTER DATABASE %I SET default_transaction_read_only = yes', current_database())"))
+    except Problem as x:
+        say(f"CAREFUL: if a standby of the closed server takes its place, it accepts changes in database {d}. {x}")
+
+
+def turn_round(here, there, names, seconds, given={}):
+    """The server that was closed follows this one. It comes after this one has opened, because nobody has to wait for it: the slots here were made before
+    that and keep every change. A server of version 15 starts its workers 5 seconds apart. Safe to repeat."""
+    try:
+        park(here, names)      # it has opened, so it is not the one that follows any more
+        for d in names:
+            right, left = steady(here, d), steady(there, d)
+            number = right.one(f"SELECT {HERE}")
+            bolt(left, d)
+            state = right.one(f"SELECT coalesce(max(wal_status), 'gone') {SLOTS}")
+            if state in ("gone", "lost"):
+                raise Problem(f"the changes of database {d} were not kept for it, so it can never follow again. Run finish here, and join a server again")
+            address = f"{here} dbname={quoted(d)}"
+            if not leads(left, address, right):
+                raise Problem(f"the address of this server leads the other one to a different server: {shown(here)}. Write it so that it leads here from there too")
+            enabled = left.one(f"SELECT subenabled::int {MINE} AND subslotname = '{NAME}_{number}'")
+            if enabled and left.one(f"SELECT subconninfo {MINE}") != address:
+                secret(left, f"ALTER SUBSCRIPTION {NAME} CONNECTION {literal(address)}")
+            if enabled == "0":      # a take-over there was given up on the way back. The subscription knows what it has already, a new one does not
+                left.ask(f"ALTER SUBSCRIPTION {NAME} ENABLE")
+            elif not enabled:
+                look_back(left, d, given.get(d, {}))
+                subscribe(there, here, d, number)
+            right.close(), left.close()
+        for d in names:
+            s = steady(here, d)
+            wait(f"the other server to follow in database {d}", max(seconds, 30), lambda: s.ask(f"SELECT 1 {SLOTS} AND active"))
+            s.close()
+        unpublish(there, names)
+    except Exception as x:
+        raise Problem(f"this server stays open, but the other one does not follow it yet, so there is NO WAY BACK now: {x}\n"
+                      "The changes are kept for it here and fill the disk. Run the same command again, or finish if the other server is not needed any more")
+    say("The other one is read-only and follows. That is your way back: take-over there. When you are sure, run finish.")
+
+
+def change_places(here, seconds):
+    "This server opens, and the one that it follows closes and follows it from then on. The two never accept changes at the same time."
+    on_signal(once)
+    Session.limit = max(seconds, 30)      # nobody has to wait for us yet
+    mine = alone(here)
+    names = databases(mine)
+    there, enabled, follows = address(here, names)
+    if not there:
+        if True in writable(here, names):
+            raise Problem("this server accepts changes already")
+        raise Problem("this server does not follow another one, so there is nothing to take over" +
+                      ("\nAnother one follows this one. If its take-over stopped halfway, run that again: it opens this server first" if mine.ask(f"SELECT 1 FROM pg_replication_slots WHERE slot_name ~ '^{NAME}_'") else ""))
+    try:
+        other = partner(mine, there)
+    except Problem as x:
+        if x.code == "busy":
+            raise
+        raise Problem(f"take-over needs both servers, and the other one cannot be reached: {x}\nNothing was changed")
+    for server, s in ((here, mine), (there, other)):
+        if in_recovery(s):
+            raise Problem(f"the server at {shown(server)} is a standby of another one, so it cannot take part. Nothing was changed")
+        if x := s.ask(f"{OWN_SETTING} AND setrole = 0"):
+            raise Problem(f"nothing was changed, because on the server at {shown(server)}:\n  " + "\n  ".join(x))
+    if names != databases(other):
+        raise Problem(f"the two servers do not have the same databases: {', '.join(sorted(set(names) ^ set(databases(other))))}")
+    if x := stranger(here, there, names):
+        raise Problem(f"{x}. Nothing was changed")
+    is_open, others_open = writable(here, names), writable(there, names)
+    others_enabled, other_follows = address(there, names)[1:]
+    if True in is_open:
+        if True in others_open:
+            raise Problem("both servers accept changes, so they can differ. Nothing was done. Decide which one is right, and make the other one read-only")
+        if any(enabled.values()):
+            raise Problem("somebody opened this server while it still follows the other one. Nothing was done. Make it read-only again and repeat take-over")
+        on_signal(signal.SIG_IGN)
+        gate(here, names, True)      # an earlier take-over was here already, and perhaps it stopped before its end
+        say("This server accepts changes.")
+        turn_round(here, there, names, seconds)
+        return
+    if True not in others_open and not follows:
+        if not other_follows:
+            raise Problem("none of the two servers accepts changes, and it cannot be seen which one did before. Nothing was done\nOpen that one yourself:" +
+                          "".join(f"\n  Run at {shown(server)}: {opening(s)}" for server, s in ((here, mine), (there, other))))
+        say("A take-over by the other server stopped halfway, and this one was open before. Everything goes back to where it was ...")
+        restore(there, here, names, seconds)
+        say("This server accepts changes, and the other one follows it.")
+        return
+    left_over = any(Session(here, d).ask(f"SELECT 1 FROM pg_publication WHERE pubname = '{NAME}' UNION ALL SELECT 1 {SLOTS}") for d in names)
+    if False in others_open or not all(enabled.values()) or left_over or any(others_enabled.values()):
+        say("An earlier take-over stopped halfway. First everything goes back to where it was ...")
+        restore(here, there, names, seconds)
+        on_signal(once)
+    seen, number = prepare(here, there, names, seconds), identity(other).split(" ")[0]
+    try:
+        for d in names:
+            publish(here, d, number)      # before anybody has to wait, because each table waits for a VACUUM that has it
+    except BaseException as x:
+        on_signal(signal.SIG_IGN)
+        unpublish(here, names)
+        raise Problem(f"{x}\nNothing was changed") if isinstance(x, Problem) else x
+    (left, right, locks), given = ({d: steady(x, d) for d in names} for x in (there, here, there)), {}
+    closer = steady(there)
+    process = closer.one("SELECT pg_backend_pid()")
+    for s in (*left.values(), *right.values(), *locks.values()):
+        s.ask(f"SET statement_timeout = '{seconds:g}s'")
+    Session.limit, start = seconds + 1, time.monotonic()      # a server that still works says by itself why it took longer
+    try:
+        gate(there, names, False, closer)
+        other.ask("""SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name <> 'ingotsql-switch' AND pid <> pg_backend_pid()
+            AND (coalesce(backend_type, 'client backend') = 'client backend' OR xact_start IS NOT NULL AND backend_type !~ '^(walsender|autovacuum|logical|slotsync|parallel)')
+            AND (current_setting('is_superuser') = 'on' OR EXISTS (SELECT FROM pg_roles WHERE oid = usesysid AND NOT rolsuper))""")      # they can have begun a change before the server was closed. Those of superusers only a superuser may end
+        for d, s in locks.items():      # stops everybody who opened the server for himself
+            lock_tables(s, d, seconds)
+        for d in names:
+            arrived(left[d], seconds)
+            found = [] if (touched(left[d]), touched(right[d])) == seen[d] else differences(left[d], right[d], d)
+            if found := found + [f"table {x} in database {d} was made a moment ago" for x in tables(left[d], UNLISTED) + tables(right[d], MISSING)]:
+                raise Problem("somebody changed the structure just now:\n  " + "\n  ".join(found))
+            given[d] = sequences(left[d], right[d])
+        park(here, names, keep_name=True, sessions=right)
+        if x := [y for d, s in right.items() for y in without_row(s, d)]:      # once more, because the process that applied the changes counts the last ones when it ends
+            raise Problem("\n".join(x))
+        for s in right.values():
+            s.ask(f"SELECT pg_create_logical_replication_slot('{NAME}_' || {HERE}, 'pgoutput')")
+        opener = steady(here)      # logs in while there is still a way back
+        opener.ask(f"SET statement_timeout = '{seconds:g}s'")
+        for s in locks.values():
+            s.ask("SELECT 1")      # still there, so nobody changed anything meanwhile
+        on_signal(signal.SIG_IGN)
+    except BaseException as x:      # whatever it was, the other server has to open again
+        on_signal(signal.SIG_IGN)
+        why = "stopped by you" if isinstance(x, KeyboardInterrupt) else str(x) if isinstance(x, Problem) else repr(x)
+        for s in locks.values():
+            s.psql.send_signal(signal.SIGINT)      # ends a statement that still waits
+        end = time.monotonic() + min(seconds, 5)
+        for s in locks.values():      # this time is for all together, because nobody can write until the other server is open again
+            s.limit = max(0.1, end - time.monotonic())
+            s.close()
+        restore(here, there, names, seconds, f"{why}\n", process)
+        raise Problem(f"{why}\nThe other server accepts changes as before, and this one was told to follow it again")
+    try:
+        try:
+            gate(here, names, True, opener)
+        except Exception:      # it can have arrived, and then there are changes already: from here on there is only the way forward
+            insist(seconds, lambda: gate(here, names, True))
+        pause = time.monotonic() - start
+    except Exception as x:
+        raise Problem(f"{x}\nThis server was just being opened and can have changes already, so the other one stays read-only, and perhaps NONE of the two accepts changes now.\n"
+                      "Run the same command again when both servers can be reached. It repairs that")
+    finally:
+        release(locks)
+    say(f"This server accepts changes, and it has everything that the other one had. Nobody could write for {pause:.1f} seconds.")
+    Session.limit = max(seconds, 30)
+    turn_round(here, there, names, seconds, given)
+
+
+def finish(a):
+    "Ends the replication with the other server, and removes what is needed for it on both. Safe to repeat."
+    on_signal(once)
+    Session.limit = 30
+    mine = alone(a.data)
+    names = databases(mine)
+    there, gone, stay = address(a.data, names)[0], "", []
+    known = [(a.data, mine, writable(a.data, names))]
+    if there:
+        try:
+            other = partner(mine, there)
+            others = databases(other)
+            if x := stranger(a.data, there, [d for d in names if d in others], finishing=True):
+                raise Problem(x)
+            known.append((there, other, writable(there, others)))
+        except Problem as x:
+            if x.code == "busy":
+                raise
+            gone = str(x)
+        if not gone and not any(True in found for *_, found in known):
+            raise Problem("none of the two servers accepts changes, because a take-over stopped halfway. Run the same take-over again, and then finish")
+    closed, open_ = [], [x for x, _, found in known if False not in found]
+    for server, s, found in known:
+        if False in found and open_:      # was it open until a take-over stopped halfway? Then the other one has what follows it, and nobody has looked at what came last
+            for d in {*names} & {*databases(s)}:
+                x, other = steady(server, d), steady(open_[0], d)
+                if x.ask(f"SELECT 1 {SLOTS}") and other.ask(f"SELECT 1 {MINE}"):
+                    bolt(x, d), look_back(x, d, {})
+                x.close(), other.close()
+        if False in found:
+            closed.append(f"The server at {shown(server)} is read-only. To open it run there: {opening(s)};\nIts tables keep the trigger {NAME} until then, which refuses every change. When it is open, finish there removes it.")
+        elif closed_later(s):
+            s.ask("ALTER SYSTEM RESET default_transaction_read_only")      # a take-over was given up because this server did not answer, and it did what we asked for later. At its next reload it would close
+    try:
+        park(a.data, names)
+        if there and not gone:
+            unsubscribe(there, others)
+            unpublish(there, others)
+        unpublish(a.data, names)
+        unsubscribe(a.data, names)      # after the rest, because it knows the address of the other one
+        for server, s, found in known:
+            if False not in found:      # on a closed server the triggers stay, because an application with the old address would write there, and nobody would see it
+                stay += clean(server, databases(s))
+    except (Problem, KeyboardInterrupt) as x:
+        raise Problem(f"{str(x) or 'stopped by you'}\nfinish stopped halfway. Run it again, or a slot can stay that fills the disk of its server")
+    if stay:
+        say(f"The trigger {NAME} is still on these tables, because somebody always works with them: {', '.join(stay)}. It lets everything pass. Run finish again when less is going on.")
+    if gone:
+        raise Problem("\n".join((f"this server is done and keeps its rows, but the other one cannot be reached: {gone}", *closed, *(["What the other one wrote last can be missing here."] if closed else []),
+                                 "If the other one still exists, run finish there too, or its disk can fill up")))
+    if there:
+        say("\n".join(("Both servers are on their own now and keep their rows.", *(closed or ["Both accept changes."]))))
+    else:
+        say("\n".join(("Nothing of ingotsql-switch is left on this server. It does not know another one. If one follows it, run finish there too.", *closed)))
 
 
 def main():
@@ -339,15 +1735,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--bin", type=Path, help="folder with the programs of the server on this machine (default: the folder of this file, the PATH, or that of the packages)")
     ap.add_argument("--user", default="postgres", help="database user for the server on this machine (default: postgres)")
-    commands = ap.add_subparsers(dest="command", required=True, metavar="join|compare|take-over|follow")
-    j, c, t, f = (commands.add_parser(x) for x in ("join", "compare", "take-over", "follow"))
+    commands = ap.add_subparsers(dest="command", required=True, metavar="join|compare|take-over|follow|finish")
+    j, c, t, f, e = (commands.add_parser(x) for x in ("join", "compare", "take-over", "follow", "finish"))
     j.add_argument("old"), j.add_argument("data")
     j.add_argument("--port", type=int, help="port of the new server (default: the same as the old one)")
     j.add_argument("--socket", help="folder for the socket of the new server")
     c.add_argument("old"), c.add_argument("new")
-    t.add_argument("data"), f.add_argument("data"), f.add_argument("new")
+    t.add_argument("data"), f.add_argument("data"), f.add_argument("new"), e.add_argument("data")
     for x in (t, f):
-        x.add_argument("--wait", type=float, default=600, metavar="SECONDS", help="how long to wait for you (default: 600)")
+        x.add_argument("--wait", type=float, metavar="SECONDS", help="how long to wait for you (default: 600), or for the last changes of a server of version 15 to 18 (default: 30)")
     mine, more = sys.argv[1:], []
     if "--" in mine:
         mine, more = mine[:mine.index("--")], mine[mine.index("--") + 1:]
@@ -356,10 +1752,12 @@ def main():
     BIN = a.bin or next((x for x in usual if (x / "pg_ctl").exists()), None)      # beside this file, in the PATH, or where packages put them
     if not BIN:
         ap.error("cannot find pg_ctl, so say with --bin in which folder it is")
-    if any("://" in x for x in (getattr(a, "old", ""), getattr(a, "new", ""))):
+    if any("://" in x for x in (getattr(a, "old", ""), getattr(a, "new", ""), getattr(a, "data", ""))):
         ap.error('write the connection like this: "host=db1 port=5432 user=postgres"')
     try:
-        return join(a, more) if a.command == "join" else {"compare": compare, "take-over": take_over, "follow": follow}[a.command](a)
+        for x in filter(is_connection, (getattr(a, y, "") for y in ("old", "new", "data"))):
+            one_server(x)
+        return join(a, more) if a.command == "join" else {"compare": compare, "take-over": take_over, "follow": follow, "finish": finish}[a.command](a)
     except Problem as x:
         return f"ingotsql-switch: {x}"
     except KeyboardInterrupt:
