@@ -18,31 +18,31 @@ started again, and every row on those pages was asked for by primary key.
 | 5 | After those kills the map still works: 600 zeroed pages | 600 caught, 600 healed | not run | not run | [crash](2026-12-26-crash.json) |
 | 6 | A PostgreSQL 19 data directory opens in our build and goes back, also after a kill, and `pg_upgrade` works with copy, link and swap | 10 starts and 3 upgrades, same content, 0 false alarms | is the other half of the test | not run | [swap](2026-12-26-swap.json) |
 | 7 | Passes the core, isolation and contrib tests of PostgreSQL 19.0 | 600 of 600 | 600 of 600 | not run | [regress](2026-12-26-regress.txt) |
-| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-27-nine-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
+| 8 | Passes PostgreSQL's own tests for recovery, replication, backup, upgrade and tools, with internal assertions on | 36 of 37 groups, and the last one with `crash_recovery_margin = 0` | 37 of 37 groups | not run | [ours](2026-12-28-ten-patches-tap.txt), [PostgreSQL](2026-12-26-tap.txt) |
 | 9 | A power cut at a random moment loses no confirmed transaction | 400 cuts, 0 lost | 400 cuts, 0 lost | 194 cuts, 0 lost | ours [1](2026-12-26-powercut-ours-1.json) [2](2026-12-26-powercut-ours-2.json), PostgreSQL [1](2026-12-26-powercut-postgresql-1.json) [2](2026-12-26-powercut-postgresql-2.json), [pgrust](2026-12-26-powercut-pgrust.json) |
 | 10 | After a power cut no healthy page is called damaged | 0 of 400 cuts | 6 of 400 cuts | 4 of 194 cuts | the same files |
 
-Row 8 was measured with all nine patches. With [four](2026-12-26-tap-repeat.txt), [five](2026-12-27-tap.txt),
-[six](2026-12-27-six-patches-tap.txt), [seven](2026-12-27-seven-patches-tap.txt) and
-[eight](2026-12-27-eight-patches-tap.txt) it gave the same. With the default
-settings 12 checks in 6 of the 59 files of `src/test/recovery` fail, and 33 checks did not run because two of those files stop
+Row 8 was measured with all ten patches. With [four](2026-12-26-tap-repeat.txt), [five](2026-12-27-tap.txt),
+[six](2026-12-27-six-patches-tap.txt), [seven](2026-12-27-seven-patches-tap.txt),
+[eight](2026-12-27-eight-patches-tap.txt) and [nine](2026-12-27-nine-patches-tap.txt) it gave the same. With the default
+settings 12 checks in 6 of the 60 files of `src/test/recovery` fail, and 33 checks did not run because two of those files stop
 at a failure. All 12 expect that old WAL is removed at once, or that a replication slot becomes invalid because its WAL is
 gone. `crash_recovery_margin` keeps that WAL a minute longer.
 
-IngotSQL is PostgreSQL 19.0 with nine patches, which came one after another. The other rows show the first measurements: rows 1 to 7 with one patch, rows 9 and 10 with three, rows 11 to 15 with four.
+IngotSQL is PostgreSQL 19.0 with ten patches, which came one after another. The other rows show the first measurements: rows 1 to 7 with one patch, rows 9 and 10 with three, rows 11 to 15 with four.
 The tests ran again with every later patch. The files of row 7 hold only names and results, so they are the same for every
 version.
 
-| Test | Four patches | Five patches | Six patches | Seven patches | Eight patches | Nine patches |
-| --- | --- | --- | --- | --- | --- | --- |
-| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) | [0 wrong answers](2026-12-27-seven-patches-damage.json) | [0 wrong answers](2026-12-27-eight-patches-damage.json) | [0 wrong answers](2026-12-27-nine-patches-damage.json) |
-| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) | 71 kills, [0 of 8,875 lost](2026-12-27-seven-patches-crash.json) | 64 kills, [0 of 9,455 lost](2026-12-27-eight-patches-crash.json) | 64 kills, [0 of 7,816 lost](2026-12-27-nine-patches-crash.json) |
-| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) | [same content](2026-12-27-seven-patches-swap.json) | [same content](2026-12-27-eight-patches-swap.json) | [same content](2026-12-27-nine-patches-swap.json) |
-| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) | [same content](2026-12-27-seven-patches-swap-six-patches.json) | [same content](2026-12-27-eight-patches-swap-seven-patches.json) | [same content](2026-12-27-nine-patches-swap-eight-patches.json) |
-| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) | [600 pass](2026-12-27-seven-patches-regress.txt) | [600 pass](2026-12-27-eight-patches-regress.txt) | [600 pass](2026-12-27-nine-patches-regress.txt) |
-| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) | [0 of 24,419 lost](2026-12-27-seven-patches-powercut.json) | [0 of 23,717 lost](2026-12-27-eight-patches-powercut.json) | [0 of 19,225 lost](2026-12-27-nine-patches-powercut.json) |
-| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) | 0 of 14,752 lost, 399 starts right: [1](2026-12-27-seven-patches-forgetful-disk-1.json) [2](2026-12-27-seven-patches-forgetful-disk-2.json) [3](2026-12-27-seven-patches-forgetful-disk-3.json) [4](2026-12-27-seven-patches-forgetful-disk-4.json) | 0 of 19,065 lost, 400 starts right: [1](2026-12-27-eight-patches-forgetful-disk-1.json) [2](2026-12-27-eight-patches-forgetful-disk-2.json) [3](2026-12-27-eight-patches-forgetful-disk-3.json) [4](2026-12-27-eight-patches-forgetful-disk-4.json) | 775 cuts, 0 of 29,200 lost, 772 starts right: [1](2026-12-27-nine-patches-forgetful-disk-try-1.json) [2](2026-12-27-nine-patches-forgetful-disk-try-2.json) [3](2026-12-27-nine-patches-forgetful-disk-try-3.json) |
-| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) | [60 right](2026-12-27-seven-patches-staged-failures.json) | [60 right](2026-12-27-eight-patches-staged-failures.json) | [60 right](2026-12-27-nine-patches-staged-failures.json) |
+| Test | Four patches | Five patches | Six patches | Seven patches | Eight patches | Nine patches | Ten patches |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Rows 1 to 3, 600 damaged pages | [0 wrong answers](2026-12-26-damage-repeat.json) | [0 wrong answers](2026-12-27-damage.json) | [0 wrong answers](2026-12-27-six-patches-damage.json) | [0 wrong answers](2026-12-27-seven-patches-damage.json) | [0 wrong answers](2026-12-27-eight-patches-damage.json) | [0 wrong answers](2026-12-27-nine-patches-damage.json) | [0 wrong answers](2026-12-28-ten-patches-damage.json) |
+| Rows 4 and 5, `kill -9` | 73 kills, [0 of 9,707 lost](2026-12-26-crash-repeat.json) | 32 kills, [0 of 3,843 lost](2026-12-27-crash.json) | 35 kills, [0 of 5,951 lost](2026-12-27-six-patches-crash.json) | 71 kills, [0 of 8,875 lost](2026-12-27-seven-patches-crash.json) | 64 kills, [0 of 9,455 lost](2026-12-27-eight-patches-crash.json) | 64 kills, [0 of 7,816 lost](2026-12-27-nine-patches-crash.json) | 86 kills, [0 of 12,622 lost](2026-12-28-ten-patches-crash.json) |
+| Row 6, to PostgreSQL 19 and back | [same content](2026-12-26-swap-repeat.json) | [same content](2026-12-27-swap.json) | [same content](2026-12-27-six-patches-swap.json) | [same content](2026-12-27-seven-patches-swap.json) | [same content](2026-12-27-eight-patches-swap.json) | [same content](2026-12-27-nine-patches-swap.json) | [same content](2026-12-28-ten-patches-swap.json) |
+| To the build with one patch less and back | not run | [same content](2026-12-27-swap-four-patches.json) | [same content](2026-12-27-six-patches-swap-five-patches.json) | [same content](2026-12-27-seven-patches-swap-six-patches.json) | [same content](2026-12-27-eight-patches-swap-seven-patches.json) | [same content](2026-12-27-nine-patches-swap-eight-patches.json) | [same content](2026-12-28-ten-patches-swap-nine-patches.json) |
+| Row 7, PostgreSQL's 600 tests | [600 pass](2026-12-26-regress-repeat.txt) | [600 pass](2026-12-27-regress.txt) | [600 pass](2026-12-27-six-patches-regress.txt) | [600 pass](2026-12-27-seven-patches-regress.txt) | [600 pass](2026-12-27-eight-patches-regress.txt) | [600 pass](2026-12-27-nine-patches-regress.txt) | [600 pass](2026-12-28-ten-patches-regress.txt) |
+| Rows 9 and 10, 200 power cuts | [0 of 24,810 lost](2026-12-26-powercut-ours-repeat.json) | [0 of 26,381 lost](2026-12-27-powercut-ours.json) | [0 of 24,680 lost](2026-12-27-six-patches-powercut.json) | [0 of 24,419 lost](2026-12-27-seven-patches-powercut.json) | [0 of 23,717 lost](2026-12-27-eight-patches-powercut.json) | [0 of 19,225 lost](2026-12-27-nine-patches-powercut.json) | [0 of 26,663 lost](2026-12-28-ten-patches-powercut.json) |
+| Rows 11 to 13, 400 power cuts on a disk that forgets | see there | 0 of 16,714 lost, 399 starts right: [1](2026-12-27-forgetful-disk-ours-1.json) [2](2026-12-27-forgetful-disk-ours-2.json) [3](2026-12-27-forgetful-disk-ours-3.json) [4](2026-12-27-forgetful-disk-ours-4.json) | 0 of 16,221 lost, 397 starts right: [1](2026-12-27-six-patches-forgetful-disk-1.json) [2](2026-12-27-six-patches-forgetful-disk-2.json) [3](2026-12-27-six-patches-forgetful-disk-3.json) [4](2026-12-27-six-patches-forgetful-disk-4.json) | 0 of 14,752 lost, 399 starts right: [1](2026-12-27-seven-patches-forgetful-disk-1.json) [2](2026-12-27-seven-patches-forgetful-disk-2.json) [3](2026-12-27-seven-patches-forgetful-disk-3.json) [4](2026-12-27-seven-patches-forgetful-disk-4.json) | 0 of 19,065 lost, 400 starts right: [1](2026-12-27-eight-patches-forgetful-disk-1.json) [2](2026-12-27-eight-patches-forgetful-disk-2.json) [3](2026-12-27-eight-patches-forgetful-disk-3.json) [4](2026-12-27-eight-patches-forgetful-disk-4.json) | 775 cuts, 0 of 29,200 lost, 772 starts right: [1](2026-12-27-nine-patches-forgetful-disk-try-1.json) [2](2026-12-27-nine-patches-forgetful-disk-try-2.json) [3](2026-12-27-nine-patches-forgetful-disk-try-3.json) | 400 cuts, 0 of 19,253 lost, 398 starts right: [1](2026-12-28-ten-patches-forgetful-disk-1.json) [2](2026-12-28-ten-patches-forgetful-disk-2.json) [3](2026-12-28-ten-patches-forgetful-disk-3.json) [4](2026-12-28-ten-patches-forgetful-disk-4.json) |
+| Row 15, 60 staged failures | see there | [60 right](2026-12-27-staged-failures-ours.json) | [60 right](2026-12-27-six-patches-staged-failures.json) | [60 right](2026-12-27-seven-patches-staged-failures.json) | [60 right](2026-12-27-eight-patches-staged-failures.json) | [60 right](2026-12-27-nine-patches-staged-failures.json) | [60 right](2026-12-28-ten-patches-staged-failures.json) |
 
 None of these runs called a healthy page damaged. With nine patches every try on the forgetful disk is counted. The test
 machines shared a busy server, and 9 of 40 of them did not start or confirmed nothing, so those parts ran again. In 3 of the 775
@@ -181,8 +181,9 @@ Raw data: [ours](2026-12-27-damaged-standby-ours.json), [ours with internal
 assertions](2026-12-27-damaged-standby-ours-assertions.json), [PostgreSQL](2026-12-27-damaged-standby-postgresql.json). With
 the seventh patch it is 22 of 22 again ([ours](2026-12-27-seven-patches-damaged-standby.json), [with
 assertions](2026-12-27-seven-patches-damaged-standby-assertions.json)), and with the eighth
-([ours](2026-12-27-eight-patches-damaged-standby.json), [with assertions](2026-12-27-eight-patches-damaged-standby-assertions.json)) and the ninth
-([ours](2026-12-27-nine-patches-damaged-standby.json), [with assertions](2026-12-27-nine-patches-damaged-standby-assertions.json)). PostgreSQL has no repair, so in 14 of the situations
+([ours](2026-12-27-eight-patches-damaged-standby.json), [with assertions](2026-12-27-eight-patches-damaged-standby-assertions.json)), the ninth
+([ours](2026-12-27-nine-patches-damaged-standby.json), [with assertions](2026-12-27-nine-patches-damaged-standby-assertions.json)) and the tenth
+([ours](2026-12-28-ten-patches-damaged-standby.json), [with assertions](2026-12-28-ten-patches-damaged-standby-assertions.json)). PostgreSQL has no repair, so in 14 of the situations
 an error is the best that it can do. In 14 of its other 19 the standby stopped. In 3 a query got an error and the page
 stayed damaged. In 1, a sequence, the page was not repaired. In 1, with an old page, the query got wrong rows and no error.
 
@@ -314,6 +315,19 @@ once it wanted to stop a process that had just ended, once it put `psql` back be
 | 38 | A standby that takes the place of the closed server refuses every write too, also from a session that was there before. It goes on following, and `take-over` back to it works | every write refused, and a later row arrived | the same file |
 | 39 | When `take-over` is killed at the worst moment and somebody still writes on the old server, the next `take-over` or `finish` names the tables | both named them, and the old server refused every write from then on | the same file |
 | 40 | This is no advantage over PostgreSQL 19: with an unmodified 19.0 as the new server the test of rows 29 to 31 passes too | 0 of 608,888 lost, 0 twice | from [15](2026-12-28-switch-from-15-to-postgresql-19.txt) and [17](2026-12-28-switch-from-17-to-postgresql-19.txt) |
+
+### Rows that a copy of a running server must not lose
+
+A program that copies a running server for logical replication makes a slot and reads all tables through its snapshot, which shows
+them as they were at that moment. In PostgreSQL 19.0 there is an instant in which nothing protects the old rows: the slot has given
+up its protection, and the session does not count yet. A `VACUUM` in that instant removes rows that the snapshot still has to show,
+and the copy gets no error. The tenth patch changes the order of these two steps. [gap.py](../bench/switch/gap.py) stops the server
+there with a debugger, deletes 100 of 1,000 rows, changes 100 others and runs `VACUUM`. How often this happens without a debugger
+we do not know. The first copy of a table in PostgreSQL's own logical replication does not use such a snapshot.
+
+| # | Claim | IngotSQL | PostgreSQL 19.0 | Raw data |
+| --- | --- | --- | --- | --- |
+| 41 | The snapshot of a new slot shows every row as it was | 1,000 of 1,000 rows right | 100 rows missing and 100 with their later value, without an error. Through the index 200 are missing | [snapshot](2026-12-28-exported-snapshot.txt) |
 
 ## What it costs
 

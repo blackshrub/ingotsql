@@ -1,0 +1,8670 @@
+{
+ "engine": "ours",
+ "recovery_ms_median": 479,
+ "kernel": "6.12",
+ "lie": 0,
+ "seed": 11,
+ "outcomes": {
+  "right": 200
+ },
+ "cuts": 200,
+ "confirmed_at_the_cuts": 26663,
+ "lost": 0,
+ "holes": 0,
+ "alarms": 0,
+ "checked_by": {
+  "kernel": 10,
+  "e2fsck": 190
+ },
+ "seconds": {
+  "prepare": 7.8,
+  "all": 201.1
+ },
+ "machines": [
+  {
+   "boot_seconds": 41.1,
+   "events": 2700,
+   "flushes": 667,
+   "confirmed": 300,
+   "written_without_standby": 0,
+   "cuts": [
+    {
+     "at": 171,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "checked_by": "kernel",
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 27190,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 249,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 319,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 259,
+     "writes_not_flushed": 3,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 274,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 303,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 1,
+      "2": 1,
+      "1": 1
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       1,
+       1
+      ],
+      "0": [
+       1,
+       1
+      ],
+      "2": [
+       2,
+       2
+      ],
+      "1": [
+       1,
+       1
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 362,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 526,
+     "writes_not_flushed": 1,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 7,
+      "2": 9,
+      "1": 9,
+      "3": 8
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       8,
+       8
+      ],
+      "0": [
+       7,
+       7
+      ],
+      "2": [
+       9,
+       9
+      ],
+      "1": [
+       9,
+       9
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1087,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 406,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 576,
+     "writes_not_flushed": 10,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 9,
+      "2": 12,
+      "1": 11,
+      "3": 9
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       10,
+       10
+      ],
+      "0": [
+       9,
+       9
+      ],
+      "2": [
+       12,
+       12
+      ],
+      "1": [
+       11,
+       11
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1099,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 300,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 613,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 10,
+      "2": 13,
+      "1": 12,
+      "3": 10
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       10,
+       10
+      ],
+      "0": [
+       10,
+       10
+      ],
+      "2": [
+       13,
+       13
+      ],
+      "1": [
+       12,
+       12
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 899,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 636,
+     "writes_not_flushed": 9,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 11,
+      "2": 14,
+      "1": 12,
+      "3": 11
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       11,
+       11
+      ],
+      "0": [
+       11,
+       11
+      ],
+      "2": [
+       14,
+       14
+      ],
+      "1": [
+       12,
+       12
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 347,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 723,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 12,
+      "2": 15,
+      "1": 14,
+      "3": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       13,
+       13
+      ],
+      "0": [
+       12,
+       12
+      ],
+      "2": [
+       15,
+       15
+      ],
+      "1": [
+       14,
+       14
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 345,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 845,
+     "writes_not_flushed": 19,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 17,
+      "2": 20,
+      "1": 18,
+      "3": 15
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       15,
+       15
+      ],
+      "0": [
+       17,
+       17
+      ],
+      "2": [
+       20,
+       20
+      ],
+      "1": [
+       18,
+       18
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1112,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 442,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 870,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "confirmed": {
+      "0": 18,
+      "2": 22,
+      "1": 19,
+      "3": 16
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       16,
+       16
+      ],
+      "0": [
+       18,
+       18
+      ],
+      "2": [
+       22,
+       22
+      ],
+      "1": [
+       20,
+       20
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1112,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 373,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 878,
+     "writes_not_flushed": 10,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 18,
+      "2": 22,
+      "1": 20,
+      "3": 16
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       16,
+       16
+      ],
+      "0": [
+       18,
+       18
+      ],
+      "2": [
+       22,
+       22
+      ],
+      "1": [
+       20,
+       20
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1112,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 510,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 961,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 22,
+      "2": 25,
+      "1": 25,
+      "3": 19
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       19,
+       19
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       26,
+       26
+      ],
+      "1": [
+       25,
+       25
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1119,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 603,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 963,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 23,
+      "2": 26,
+      "1": 25,
+      "3": 19
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       19,
+       19
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       26,
+       26
+      ],
+      "1": [
+       25,
+       25
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1120,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 356,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1012,
+     "writes_not_flushed": 6,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 23,
+      "2": 26,
+      "1": 26,
+      "3": 20
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       20,
+       20
+      ],
+      "0": [
+       24,
+       24
+      ],
+      "2": [
+       27,
+       27
+      ],
+      "1": [
+       26,
+       26
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1129,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 577,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1180,
+     "writes_not_flushed": 4,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 28,
+      "2": 31,
+      "1": 30,
+      "3": 23
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       23,
+       23
+      ],
+      "0": [
+       28,
+       28
+      ],
+      "2": [
+       31,
+       31
+      ],
+      "1": [
+       30,
+       30
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 470,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1257,
+     "writes_not_flushed": 14,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 29,
+      "2": 33,
+      "1": 31,
+      "3": 25
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       25,
+       25
+      ],
+      "0": [
+       29,
+       29
+      ],
+      "2": [
+       33,
+       33
+      ],
+      "1": [
+       31,
+       31
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 417,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1285,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 30,
+      "2": 33,
+      "1": 31,
+      "3": 25
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       25,
+       25
+      ],
+      "0": [
+       30,
+       30
+      ],
+      "2": [
+       33,
+       33
+      ],
+      "1": [
+       31,
+       31
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1159,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 524,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1309,
+     "writes_not_flushed": 16,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 30,
+      "2": 34,
+      "1": 31,
+      "3": 25
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       32,
+       32
+      ],
+      "3": [
+       25,
+       25
+      ],
+      "2": [
+       34,
+       34
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 511,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1375,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 31,
+      "2": 35,
+      "1": 32,
+      "3": 26
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       31,
+       31
+      ],
+      "1": [
+       33,
+       33
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       35,
+       35
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 533,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1400,
+     "writes_not_flushed": 18,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 31,
+      "2": 35,
+      "1": 33,
+      "3": 26
+     },
+     "checked_by": "kernel",
+     "clients": {
+      "0": [
+       31,
+       31
+      ],
+      "1": [
+       33,
+       33
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       35,
+       35
+      ]
+     },
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 28240,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1402,
+     "writes_not_flushed": 20,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 31,
+      "2": 35,
+      "1": 33,
+      "3": 26
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       31,
+       31
+      ],
+      "1": [
+       33,
+       33
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       35,
+       35
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 685,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1419,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 31,
+      "2": 35,
+      "1": 33,
+      "3": 26
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       31,
+       31
+      ],
+      "1": [
+       33,
+       33
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       36,
+       36
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 527,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1554,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 32,
+      "2": 36,
+      "1": 34,
+      "3": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       33,
+       33
+      ],
+      "1": [
+       35,
+       35
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       37,
+       37
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1161,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 493,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1595,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 34,
+      "2": 37,
+      "1": 36,
+      "3": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       34,
+       34
+      ],
+      "1": [
+       36,
+       36
+      ],
+      "3": [
+       29,
+       29
+      ],
+      "2": [
+       37,
+       37
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1161,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 505,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1676,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 37,
+      "2": 39,
+      "1": 39,
+      "3": 31
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       37,
+       37
+      ],
+      "1": [
+       39,
+       39
+      ],
+      "3": [
+       31,
+       31
+      ],
+      "2": [
+       40,
+       40
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 506,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1809,
+     "writes_not_flushed": 27,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 40,
+      "2": 44,
+      "1": 43,
+      "3": 34
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       40,
+       40
+      ],
+      "1": [
+       43,
+       43
+      ],
+      "3": [
+       34,
+       34
+      ],
+      "2": [
+       44,
+       44
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1168,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 508,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2040,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 50,
+      "2": 52,
+      "1": 56,
+      "3": 39
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       50,
+       50
+      ],
+      "1": [
+       56,
+       56
+      ],
+      "3": [
+       39,
+       39
+      ],
+      "2": [
+       52,
+       52
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1166,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 510,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2122,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 52,
+      "2": 53,
+      "1": 58,
+      "3": 40
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       52,
+       52
+      ],
+      "1": [
+       58,
+       58
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       54,
+       54
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1173,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 612,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2148,
+     "writes_not_flushed": 13,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 53,
+      "2": 55,
+      "1": 60,
+      "3": 41
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       53,
+       53
+      ],
+      "1": [
+       60,
+       60
+      ],
+      "3": [
+       41,
+       41
+      ],
+      "2": [
+       55,
+       55
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1173,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 542,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2198,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 58,
+      "2": 58,
+      "1": 62,
+      "3": 44
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       59,
+       59
+      ],
+      "1": [
+       62,
+       62
+      ],
+      "3": [
+       44,
+       44
+      ],
+      "2": [
+       58,
+       58
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1173,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 422,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2303,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 68,
+      "2": 64,
+      "1": 71,
+      "3": 51
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       68,
+       68
+      ],
+      "1": [
+       71,
+       71
+      ],
+      "3": [
+       51,
+       51
+      ],
+      "2": [
+       64,
+       64
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1165,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 617,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2330,
+     "writes_not_flushed": 1,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 70,
+      "2": 65,
+      "1": 72,
+      "3": 52
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       70,
+       70
+      ],
+      "1": [
+       72,
+       72
+      ],
+      "3": [
+       52,
+       52
+      ],
+      "2": [
+       66,
+       66
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1088,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 566,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2372,
+     "writes_not_flushed": 5,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 71,
+      "2": 68,
+      "1": 75,
+      "3": 53
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       71,
+       71
+      ],
+      "1": [
+       75,
+       75
+      ],
+      "3": [
+       53,
+       53
+      ],
+      "2": [
+       68,
+       68
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1088,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 562,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2395,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 71,
+      "2": 68,
+      "1": 75,
+      "3": 53
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       72,
+       72
+      ],
+      "1": [
+       75,
+       75
+      ],
+      "3": [
+       54,
+       54
+      ],
+      "2": [
+       68,
+       68
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1088,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 479,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2483,
+     "writes_not_flushed": 21,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 74,
+      "2": 70,
+      "1": 79,
+      "3": 57
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       74,
+       74
+      ],
+      "1": [
+       79,
+       79
+      ],
+      "3": [
+       57,
+       57
+      ],
+      "2": [
+       70,
+       70
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1100,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 477,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2496,
+     "writes_not_flushed": 34,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 74,
+      "2": 70,
+      "1": 79,
+      "3": 57
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       74,
+       74
+      ],
+      "1": [
+       79,
+       79
+      ],
+      "3": [
+       57,
+       57
+      ],
+      "2": [
+       70,
+       70
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1100,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 606,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2498,
+     "writes_not_flushed": 36,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 74,
+      "2": 70,
+      "1": 79,
+      "3": 57
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       74,
+       74
+      ],
+      "1": [
+       79,
+       79
+      ],
+      "3": [
+       57,
+       57
+      ],
+      "2": [
+       70,
+       70
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1100,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 409,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2580,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 76,
+      "2": 71,
+      "1": 80,
+      "3": 61
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       77,
+       77
+      ],
+      "1": [
+       82,
+       82
+      ],
+      "3": [
+       61,
+       61
+      ],
+      "2": [
+       72,
+       72
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1100,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 436,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2626,
+     "writes_not_flushed": 19,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 78,
+      "2": 72,
+      "1": 80,
+      "3": 61
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       78,
+       78
+      ],
+      "1": [
+       82,
+       82
+      ],
+      "3": [
+       61,
+       61
+      ],
+      "2": [
+       72,
+       72
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1100,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 336,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    }
+   ]
+  },
+  {
+   "boot_seconds": 41.8,
+   "events": 2799,
+   "flushes": 688,
+   "confirmed": 302,
+   "written_without_standby": 0,
+   "cuts": [
+    {
+     "at": 142,
+     "writes_not_flushed": 10,
+     "lost_share": 0.9,
+     "checked_by": "kernel",
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 27600,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 145,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 265,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 170,
+     "writes_not_flushed": 1,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 299,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 178,
+     "writes_not_flushed": 9,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 358,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 490,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 8,
+      "2": 6,
+      "1": 7,
+      "3": 8
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       8,
+       8
+      ],
+      "0": [
+       8,
+       8
+      ],
+      "2": [
+       6,
+       6
+      ],
+      "1": [
+       7,
+       7
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1080,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 738,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 512,
+     "writes_not_flushed": 12,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 8,
+      "2": 7,
+      "1": 7,
+      "3": 9
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       9,
+       9
+      ],
+      "0": [
+       8,
+       8
+      ],
+      "2": [
+       7,
+       7
+      ],
+      "1": [
+       7,
+       7
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1086,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 1159,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 546,
+     "writes_not_flushed": 3,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 9,
+      "2": 8,
+      "1": 8,
+      "3": 10
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       11,
+       11
+      ],
+      "0": [
+       9,
+       9
+      ],
+      "2": [
+       8,
+       8
+      ],
+      "1": [
+       9,
+       9
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1098,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 339,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 610,
+     "writes_not_flushed": 10,
+     "lost_share": 0.9,
+     "confirmed": {
+      "0": 12,
+      "2": 9,
+      "1": 10,
+      "3": 12
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       12,
+       12
+      ],
+      "0": [
+       12,
+       12
+      ],
+      "2": [
+       9,
+       9
+      ],
+      "1": [
+       10,
+       10
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 382,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 654,
+     "writes_not_flushed": 20,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 13,
+      "2": 10,
+      "1": 11,
+      "3": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       13,
+       13
+      ],
+      "0": [
+       13,
+       13
+      ],
+      "2": [
+       10,
+       10
+      ],
+      "1": [
+       11,
+       11
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 332,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 673,
+     "writes_not_flushed": 39,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 13,
+      "2": 10,
+      "1": 11,
+      "3": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       13,
+       13
+      ],
+      "0": [
+       13,
+       13
+      ],
+      "2": [
+       10,
+       10
+      ],
+      "1": [
+       11,
+       11
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 279,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 697,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "confirmed": {
+      "0": 14,
+      "2": 10,
+      "1": 12,
+      "3": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       13,
+       13
+      ],
+      "0": [
+       14,
+       14
+      ],
+      "2": [
+       11,
+       11
+      ],
+      "1": [
+       12,
+       12
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 261,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 847,
+     "writes_not_flushed": 7,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 18,
+      "2": 16,
+      "1": 16,
+      "3": 15
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       15,
+       15
+      ],
+      "0": [
+       18,
+       18
+      ],
+      "2": [
+       16,
+       16
+      ],
+      "1": [
+       16,
+       16
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1116,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 352,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 907,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 19,
+      "2": 17,
+      "1": 17,
+      "3": 16
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       17,
+       17
+      ],
+      "0": [
+       19,
+       19
+      ],
+      "2": [
+       17,
+       17
+      ],
+      "1": [
+       17,
+       17
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1124,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 286,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1015,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 22,
+      "2": 20,
+      "1": 20,
+      "3": 19
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       19,
+       19
+      ],
+      "0": [
+       22,
+       22
+      ],
+      "2": [
+       20,
+       20
+      ],
+      "1": [
+       20,
+       20
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1148,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 614,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1025,
+     "writes_not_flushed": 2,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 23,
+      "2": 20,
+      "1": 21,
+      "3": 19
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       19,
+       19
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       20,
+       20
+      ],
+      "1": [
+       21,
+       21
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1152,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 603,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1033,
+     "writes_not_flushed": 10,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 23,
+      "2": 20,
+      "1": 21,
+      "3": 19
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       19,
+       19
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       20,
+       20
+      ],
+      "1": [
+       21,
+       21
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1152,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 510,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1052,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 23,
+      "2": 21,
+      "1": 21,
+      "3": 20
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       20,
+       20
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       21,
+       21
+      ],
+      "1": [
+       22,
+       22
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 301,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1074,
+     "writes_not_flushed": 1,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 24,
+      "2": 21,
+      "1": 22,
+      "3": 20
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       20,
+       20
+      ],
+      "0": [
+       24,
+       24
+      ],
+      "2": [
+       21,
+       21
+      ],
+      "1": [
+       22,
+       22
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 788,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1239,
+     "writes_not_flushed": 8,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 30,
+      "2": 27,
+      "1": 27,
+      "3": 24
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       24,
+       24
+      ],
+      "0": [
+       30,
+       30
+      ],
+      "2": [
+       27,
+       27
+      ],
+      "1": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 891,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1247,
+     "writes_not_flushed": 16,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 30,
+      "2": 27,
+      "1": 27,
+      "3": 24
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       24,
+       24
+      ],
+      "0": [
+       30,
+       30
+      ],
+      "2": [
+       27,
+       27
+      ],
+      "1": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 454,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1254,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 30,
+      "2": 27,
+      "1": 27,
+      "3": 24
+     },
+     "checked_by": "kernel",
+     "clients": {
+      "3": [
+       24,
+       24
+      ],
+      "0": [
+       31,
+       31
+      ],
+      "2": [
+       27,
+       27
+      ],
+      "1": [
+       27,
+       27
+      ]
+     },
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 29430,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1319,
+     "writes_not_flushed": 9,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 33,
+      "2": 29,
+      "1": 29,
+      "3": 26
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       26,
+       26
+      ],
+      "0": [
+       33,
+       33
+      ],
+      "2": [
+       29,
+       29
+      ],
+      "1": [
+       29,
+       29
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 582,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1474,
+     "writes_not_flushed": 27,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 36,
+      "2": 32,
+      "1": 31,
+      "3": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       36,
+       36
+      ],
+      "1": [
+       31,
+       31
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       32,
+       32
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1161,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 445,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1492,
+     "writes_not_flushed": 45,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 36,
+      "2": 32,
+      "1": 31,
+      "3": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       36,
+       36
+      ],
+      "1": [
+       31,
+       31
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       32,
+       32
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1161,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 557,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1611,
+     "writes_not_flushed": 7,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 38,
+      "2": 33,
+      "1": 33,
+      "3": 30
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       38,
+       38
+      ],
+      "1": [
+       33,
+       33
+      ],
+      "3": [
+       30,
+       30
+      ],
+      "2": [
+       33,
+       33
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1161,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 427,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1728,
+     "writes_not_flushed": 11,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 40,
+      "2": 35,
+      "1": 37,
+      "3": 31
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       40,
+       40
+      ],
+      "1": [
+       37,
+       37
+      ],
+      "3": [
+       31,
+       31
+      ],
+      "2": [
+       35,
+       35
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 524,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1784,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 43,
+      "2": 38,
+      "1": 39,
+      "3": 32
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       43,
+       43
+      ],
+      "1": [
+       40,
+       40
+      ],
+      "3": [
+       32,
+       32
+      ],
+      "2": [
+       39,
+       39
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 515,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1826,
+     "writes_not_flushed": 5,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 44,
+      "2": 40,
+      "1": 42,
+      "3": 33
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       44,
+       44
+      ],
+      "1": [
+       42,
+       42
+      ],
+      "3": [
+       33,
+       33
+      ],
+      "2": [
+       40,
+       40
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1166,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 611,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1861,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 45,
+      "2": 40,
+      "1": 42,
+      "3": 33
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       45,
+       45
+      ],
+      "1": [
+       42,
+       42
+      ],
+      "3": [
+       33,
+       33
+      ],
+      "2": [
+       40,
+       40
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1168,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 521,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1906,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 47,
+      "2": 43,
+      "1": 44,
+      "3": 35
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       47,
+       47
+      ],
+      "1": [
+       45,
+       45
+      ],
+      "3": [
+       35,
+       35
+      ],
+      "2": [
+       43,
+       43
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1168,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 604,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1940,
+     "writes_not_flushed": 26,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 47,
+      "2": 43,
+      "1": 45,
+      "3": 35
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       47,
+       47
+      ],
+      "1": [
+       45,
+       45
+      ],
+      "3": [
+       36,
+       36
+      ],
+      "2": [
+       43,
+       43
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1168,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 497,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2050,
+     "writes_not_flushed": 1,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 54,
+      "2": 48,
+      "1": 50,
+      "3": 40
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       54,
+       54
+      ],
+      "1": [
+       50,
+       50
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       48,
+       48
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1175,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 492,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2055,
+     "writes_not_flushed": 6,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 54,
+      "2": 48,
+      "1": 50,
+      "3": 40
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       54,
+       54
+      ],
+      "1": [
+       50,
+       50
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       48,
+       48
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1175,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 534,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2184,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 60,
+      "2": 54,
+      "1": 55,
+      "3": 44
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       60,
+       60
+      ],
+      "1": [
+       55,
+       55
+      ],
+      "3": [
+       45,
+       45
+      ],
+      "2": [
+       54,
+       54
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1175,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 494,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2250,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 64,
+      "2": 58,
+      "1": 59,
+      "3": 48
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       65,
+       65
+      ],
+      "1": [
+       60,
+       60
+      ],
+      "3": [
+       48,
+       48
+      ],
+      "2": [
+       58,
+       58
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1090,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 491,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2313,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 70,
+      "2": 62,
+      "1": 64,
+      "3": 51
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       70,
+       70
+      ],
+      "1": [
+       64,
+       64
+      ],
+      "3": [
+       51,
+       51
+      ],
+      "2": [
+       62,
+       62
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1102,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 520,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2477,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 77,
+      "2": 68,
+      "1": 69,
+      "3": 55
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       77,
+       77
+      ],
+      "1": [
+       69,
+       69
+      ],
+      "3": [
+       55,
+       55
+      ],
+      "2": [
+       68,
+       68
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 417,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2609,
+     "writes_not_flushed": 64,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 80,
+      "2": 69,
+      "1": 71,
+      "3": 57
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       80,
+       80
+      ],
+      "1": [
+       71,
+       71
+      ],
+      "3": [
+       57,
+       57
+      ],
+      "2": [
+       69,
+       69
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 357,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2706,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "confirmed": {
+      "0": 83,
+      "2": 72,
+      "1": 74,
+      "3": 60
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       83,
+       83
+      ],
+      "1": [
+       74,
+       74
+      ],
+      "3": [
+       60,
+       60
+      ],
+      "2": [
+       72,
+       72
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 364,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2748,
+     "writes_not_flushed": 3,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 85,
+      "2": 75,
+      "1": 76,
+      "3": 61
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       85,
+       85
+      ],
+      "1": [
+       76,
+       76
+      ],
+      "3": [
+       61,
+       61
+      ],
+      "2": [
+       75,
+       75
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 434,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    }
+   ]
+  },
+  {
+   "boot_seconds": 44.3,
+   "events": 2700,
+   "flushes": 621,
+   "confirmed": 300,
+   "written_without_standby": 0,
+   "cuts": [
+    {
+     "at": 122,
+     "writes_not_flushed": 5,
+     "lost_share": 0.9,
+     "checked_by": "kernel",
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 27490,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 284,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 1,
+      "1": 1,
+      "3": 1,
+      "0": 1
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       1,
+       1
+      ],
+      "0": [
+       1,
+       1
+      ],
+      "2": [
+       1,
+       1
+      ],
+      "1": [
+       1,
+       1
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1071,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 529,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 362,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "2": 2,
+      "1": 3,
+      "3": 2,
+      "0": 3
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       2,
+       2
+      ],
+      "0": [
+       3,
+       3
+      ],
+      "2": [
+       2,
+       2
+      ],
+      "1": [
+       3,
+       3
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1071,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 307,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 389,
+     "writes_not_flushed": 1,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 3,
+      "1": 4,
+      "3": 4,
+      "0": 4
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       4,
+       4
+      ],
+      "0": [
+       4,
+       4
+      ],
+      "2": [
+       3,
+       3
+      ],
+      "1": [
+       4,
+       4
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1071,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 330,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 648,
+     "writes_not_flushed": 27,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 9,
+      "1": 11,
+      "3": 10,
+      "0": 10
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       11,
+       11
+      ],
+      "0": [
+       10,
+       10
+      ],
+      "2": [
+       10,
+       10
+      ],
+      "1": [
+       11,
+       11
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 508,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 760,
+     "writes_not_flushed": 19,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 13,
+      "1": 14,
+      "3": 13,
+      "0": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       13,
+       13
+      ],
+      "0": [
+       13,
+       13
+      ],
+      "2": [
+       13,
+       13
+      ],
+      "1": [
+       14,
+       14
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1111,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 439,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 789,
+     "writes_not_flushed": 48,
+     "lost_share": 0.9,
+     "confirmed": {
+      "2": 13,
+      "1": 14,
+      "3": 13,
+      "0": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       13,
+       13
+      ],
+      "0": [
+       13,
+       13
+      ],
+      "2": [
+       13,
+       13
+      ],
+      "1": [
+       14,
+       14
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1111,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 358,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 797,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 13,
+      "1": 15,
+      "3": 14,
+      "0": 14
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       14,
+       14
+      ],
+      "0": [
+       14,
+       14
+      ],
+      "2": [
+       13,
+       13
+      ],
+      "1": [
+       15,
+       15
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1111,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 506,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 836,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 15,
+      "1": 16,
+      "3": 15,
+      "0": 16
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       15,
+       15
+      ],
+      "0": [
+       16,
+       16
+      ],
+      "2": [
+       15,
+       15
+      ],
+      "1": [
+       16,
+       16
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1111,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 587,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 860,
+     "writes_not_flushed": 10,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 16,
+      "1": 17,
+      "3": 16,
+      "0": 18
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       16,
+       16
+      ],
+      "0": [
+       18,
+       18
+      ],
+      "2": [
+       16,
+       16
+      ],
+      "1": [
+       18,
+       18
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1111,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 428,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 890,
+     "writes_not_flushed": 11,
+     "lost_share": 0.1,
+     "confirmed": {
+      "2": 17,
+      "1": 17,
+      "3": 17,
+      "0": 18
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       17,
+       17
+      ],
+      "0": [
+       18,
+       18
+      ],
+      "2": [
+       17,
+       17
+      ],
+      "1": [
+       19,
+       19
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1120,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 551,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1043,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 22,
+      "1": 23,
+      "3": 20,
+      "0": 24
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       21,
+       21
+      ],
+      "0": [
+       24,
+       24
+      ],
+      "2": [
+       22,
+       22
+      ],
+      "1": [
+       23,
+       23
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1145,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 461,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1180,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 27,
+      "1": 27,
+      "3": 24,
+      "0": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       28,
+       28
+      ],
+      "1": [
+       27,
+       27
+      ],
+      "3": [
+       24,
+       24
+      ],
+      "2": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 366,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1192,
+     "writes_not_flushed": 14,
+     "lost_share": 0.9,
+     "confirmed": {
+      "2": 27,
+      "1": 27,
+      "3": 24,
+      "0": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       28,
+       28
+      ],
+      "1": [
+       27,
+       27
+      ],
+      "3": [
+       24,
+       24
+      ],
+      "2": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 589,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1211,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "2": 27,
+      "1": 27,
+      "3": 24,
+      "0": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       28,
+       28
+      ],
+      "1": [
+       27,
+       27
+      ],
+      "3": [
+       24,
+       24
+      ],
+      "2": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1158,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 617,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1241,
+     "writes_not_flushed": 8,
+     "lost_share": 1.0,
+     "confirmed": {
+      "2": 29,
+      "1": 29,
+      "3": 26,
+      "0": 30
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       29,
+       29
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       29,
+       29
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 590,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1243,
+     "writes_not_flushed": 10,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 29,
+      "1": 29,
+      "3": 26,
+      "0": 30
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       29,
+       29
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       29,
+       29
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 581,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1280,
+     "writes_not_flushed": 7,
+     "lost_share": 0.1,
+     "confirmed": {
+      "2": 30,
+      "1": 30,
+      "3": 28,
+      "0": 33
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       33,
+       33
+      ],
+      "1": [
+       30,
+       30
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       30,
+       30
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 545,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1329,
+     "writes_not_flushed": 26,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 33,
+      "1": 32,
+      "3": 29,
+      "0": 34
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       34,
+       34
+      ],
+      "1": [
+       32,
+       32
+      ],
+      "3": [
+       29,
+       29
+      ],
+      "2": [
+       33,
+       33
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 535,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1335,
+     "writes_not_flushed": 32,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 33,
+      "1": 32,
+      "3": 29,
+      "0": 34
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       34,
+       34
+      ],
+      "1": [
+       32,
+       32
+      ],
+      "3": [
+       29,
+       29
+      ],
+      "2": [
+       33,
+       33
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 478,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1508,
+     "writes_not_flushed": 55,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 35,
+      "1": 35,
+      "3": 31,
+      "0": 37
+     },
+     "checked_by": "kernel",
+     "clients": {
+      "0": [
+       37,
+       37
+      ],
+      "1": [
+       35,
+       35
+      ],
+      "3": [
+       31,
+       31
+      ],
+      "2": [
+       35,
+       35
+      ]
+     },
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 33850,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1527,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "2": 36,
+      "1": 35,
+      "3": 31,
+      "0": 38
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       38,
+       38
+      ],
+      "1": [
+       35,
+       35
+      ],
+      "3": [
+       31,
+       31
+      ],
+      "2": [
+       36,
+       36
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 485,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1544,
+     "writes_not_flushed": 16,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 36,
+      "1": 35,
+      "3": 31,
+      "0": 38
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       38,
+       38
+      ],
+      "1": [
+       35,
+       35
+      ],
+      "3": [
+       31,
+       31
+      ],
+      "2": [
+       36,
+       36
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 483,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1559,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 36,
+      "1": 36,
+      "3": 31,
+      "0": 38
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       38,
+       38
+      ],
+      "1": [
+       36,
+       36
+      ],
+      "3": [
+       31,
+       31
+      ],
+      "2": [
+       36,
+       36
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 505,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1643,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "confirmed": {
+      "2": 37,
+      "1": 37,
+      "3": 32,
+      "0": 39
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       40,
+       40
+      ],
+      "1": [
+       37,
+       37
+      ],
+      "3": [
+       32,
+       32
+      ],
+      "2": [
+       38,
+       38
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 609,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1700,
+     "writes_not_flushed": 16,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 38,
+      "1": 38,
+      "3": 33,
+      "0": 40
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       40,
+       40
+      ],
+      "1": [
+       38,
+       38
+      ],
+      "3": [
+       33,
+       33
+      ],
+      "2": [
+       38,
+       38
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 486,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1707,
+     "writes_not_flushed": 23,
+     "lost_share": 0.9,
+     "confirmed": {
+      "2": 38,
+      "1": 38,
+      "3": 33,
+      "0": 40
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       40,
+       40
+      ],
+      "1": [
+       38,
+       38
+      ],
+      "3": [
+       33,
+       33
+      ],
+      "2": [
+       38,
+       38
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 526,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1959,
+     "writes_not_flushed": 15,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 46,
+      "1": 45,
+      "3": 39,
+      "0": 49
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       49,
+       49
+      ],
+      "1": [
+       45,
+       45
+      ],
+      "3": [
+       39,
+       39
+      ],
+      "2": [
+       46,
+       46
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 518,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1978,
+     "writes_not_flushed": 1,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 46,
+      "1": 45,
+      "3": 39,
+      "0": 49
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       49,
+       49
+      ],
+      "1": [
+       45,
+       45
+      ],
+      "3": [
+       39,
+       39
+      ],
+      "2": [
+       46,
+       46
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 438,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1991,
+     "writes_not_flushed": 2,
+     "lost_share": 1.0,
+     "confirmed": {
+      "2": 47,
+      "1": 46,
+      "3": 39,
+      "0": 50
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       50,
+       50
+      ],
+      "1": [
+       46,
+       46
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       47,
+       47
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 472,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2005,
+     "writes_not_flushed": 16,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 47,
+      "1": 46,
+      "3": 39,
+      "0": 50
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       50,
+       50
+      ],
+      "1": [
+       46,
+       46
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       47,
+       47
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 554,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2017,
+     "writes_not_flushed": 28,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 47,
+      "1": 46,
+      "3": 40,
+      "0": 50
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       50,
+       50
+      ],
+      "1": [
+       46,
+       46
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       47,
+       47
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 494,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2024,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 47,
+      "1": 46,
+      "3": 40,
+      "0": 50
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       50,
+       50
+      ],
+      "1": [
+       47,
+       47
+      ],
+      "3": [
+       40,
+       40
+      ],
+      "2": [
+       47,
+       47
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 504,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2085,
+     "writes_not_flushed": 14,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 49,
+      "1": 49,
+      "3": 41,
+      "0": 52
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       52,
+       52
+      ],
+      "1": [
+       49,
+       49
+      ],
+      "3": [
+       41,
+       41
+      ],
+      "2": [
+       49,
+       49
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 471,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2175,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 53,
+      "1": 54,
+      "3": 44,
+      "0": 59
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       60,
+       60
+      ],
+      "1": [
+       54,
+       54
+      ],
+      "3": [
+       44,
+       44
+      ],
+      "2": [
+       54,
+       54
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1177,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 373,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2209,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 54,
+      "1": 55,
+      "3": 45,
+      "0": 61
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       61,
+       61
+      ],
+      "1": [
+       55,
+       55
+      ],
+      "3": [
+       46,
+       46
+      ],
+      "2": [
+       55,
+       55
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1178,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 306,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2642,
+     "writes_not_flushed": 14,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 75,
+      "1": 80,
+      "3": 59,
+      "0": 81
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       81,
+       81
+      ],
+      "1": [
+       80,
+       80
+      ],
+      "3": [
+       59,
+       59
+      ],
+      "2": [
+       75,
+       75
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 367,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2650,
+     "writes_not_flushed": 2,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "2": 76,
+      "1": 80,
+      "3": 59,
+      "0": 81
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       81,
+       81
+      ],
+      "1": [
+       80,
+       80
+      ],
+      "3": [
+       59,
+       59
+      ],
+      "2": [
+       76,
+       76
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 337,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2688,
+     "writes_not_flushed": 10,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "2": 76,
+      "1": 81,
+      "3": 60,
+      "0": 82
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       82,
+       82
+      ],
+      "1": [
+       82,
+       82
+      ],
+      "3": [
+       60,
+       60
+      ],
+      "2": [
+       76,
+       76
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1107,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 317,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2697,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "2": 76,
+      "1": 82,
+      "3": 60,
+      "0": 82
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       82,
+       82
+      ],
+      "1": [
+       82,
+       82
+      ],
+      "3": [
+       60,
+       60
+      ],
+      "2": [
+       77,
+       77
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1107,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 370,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    }
+   ]
+  },
+  {
+   "boot_seconds": 38.6,
+   "events": 2760,
+   "flushes": 666,
+   "confirmed": 302,
+   "written_without_standby": 0,
+   "cuts": [
+    {
+     "at": 147,
+     "writes_not_flushed": 9,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "checked_by": "kernel",
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 26290,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 214,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 494,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 300,
+     "writes_not_flushed": 7,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 1,
+      "3": 1,
+      "2": 1,
+      "1": 1
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       1,
+       1
+      ],
+      "0": [
+       1,
+       1
+      ],
+      "2": [
+       1,
+       1
+      ],
+      "1": [
+       1,
+       1
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 607,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 404,
+     "writes_not_flushed": 14,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 4,
+      "3": 4,
+      "2": 3,
+      "1": 3
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       4,
+       4
+      ],
+      "0": [
+       4,
+       4
+      ],
+      "2": [
+       3,
+       3
+      ],
+      "1": [
+       3,
+       3
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 557,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 467,
+     "writes_not_flushed": 11,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 6,
+      "3": 8,
+      "2": 5,
+      "1": 5
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       8,
+       8
+      ],
+      "0": [
+       6,
+       6
+      ],
+      "2": [
+       5,
+       5
+      ],
+      "1": [
+       5,
+       5
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1073,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 452,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 580,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "confirmed": {
+      "0": 8,
+      "3": 10,
+      "2": 7,
+      "1": 8
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       10,
+       10
+      ],
+      "0": [
+       8,
+       8
+      ],
+      "2": [
+       7,
+       7
+      ],
+      "1": [
+       8,
+       8
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1095,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 508,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 601,
+     "writes_not_flushed": 2,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 9,
+      "3": 11,
+      "2": 7,
+      "1": 8
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       11,
+       11
+      ],
+      "0": [
+       9,
+       9
+      ],
+      "2": [
+       8,
+       8
+      ],
+      "1": [
+       8,
+       8
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1100,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 440,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 859,
+     "writes_not_flushed": 5,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 21,
+      "3": 18,
+      "2": 16,
+      "1": 21
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       18,
+       18
+      ],
+      "0": [
+       21,
+       21
+      ],
+      "2": [
+       16,
+       16
+      ],
+      "1": [
+       21,
+       21
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1117,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 695,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 939,
+     "writes_not_flushed": 9,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 23,
+      "3": 19,
+      "2": 18,
+      "1": 24
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       19,
+       19
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       18,
+       18
+      ],
+      "1": [
+       24,
+       24
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1131,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 591,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 975,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 24,
+      "3": 21,
+      "2": 19,
+      "1": 25
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       21,
+       21
+      ],
+      "0": [
+       24,
+       24
+      ],
+      "2": [
+       19,
+       19
+      ],
+      "1": [
+       25,
+       25
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1140,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 476,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1037,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 24,
+      "3": 21,
+      "2": 20,
+      "1": 25
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       21,
+       21
+      ],
+      "0": [
+       25,
+       25
+      ],
+      "2": [
+       20,
+       20
+      ],
+      "1": [
+       26,
+       26
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1148,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 603,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1046,
+     "writes_not_flushed": 1,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 25,
+      "3": 22,
+      "2": 20,
+      "1": 26
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       22,
+       22
+      ],
+      "0": [
+       25,
+       25
+      ],
+      "2": [
+       21,
+       21
+      ],
+      "1": [
+       26,
+       26
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1150,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 516,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1055,
+     "writes_not_flushed": 5,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 25,
+      "3": 22,
+      "2": 21,
+      "1": 26
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       22,
+       22
+      ],
+      "0": [
+       25,
+       25
+      ],
+      "2": [
+       21,
+       21
+      ],
+      "1": [
+       26,
+       26
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1153,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 534,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1088,
+     "writes_not_flushed": 5,
+     "lost_share": 0.9,
+     "confirmed": {
+      "0": 26,
+      "3": 22,
+      "2": 21,
+      "1": 27
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       23,
+       23
+      ],
+      "0": [
+       26,
+       26
+      ],
+      "2": [
+       22,
+       22
+      ],
+      "1": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 504,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1133,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 26,
+      "3": 23,
+      "2": 22,
+      "1": 27
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       23,
+       23
+      ],
+      "0": [
+       26,
+       26
+      ],
+      "2": [
+       22,
+       22
+      ],
+      "1": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1160,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 563,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1216,
+     "writes_not_flushed": 11,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 28,
+      "3": 24,
+      "2": 22,
+      "1": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       28,
+       28
+      ],
+      "1": [
+       28,
+       28
+      ],
+      "3": [
+       24,
+       24
+      ],
+      "2": [
+       23,
+       23
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1162,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 481,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1262,
+     "writes_not_flushed": 19,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 30,
+      "3": 25,
+      "2": 24,
+      "1": 30
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       30,
+       30
+      ],
+      "3": [
+       25,
+       25
+      ],
+      "2": [
+       24,
+       24
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 499,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1313,
+     "writes_not_flushed": 9,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 30,
+      "3": 26,
+      "2": 24,
+      "1": 30
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       30,
+       30
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       24,
+       24
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 440,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1381,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 31,
+      "3": 26,
+      "2": 25,
+      "1": 31
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       31,
+       31
+      ],
+      "1": [
+       31,
+       31
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       25,
+       25
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 361,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1542,
+     "writes_not_flushed": 8,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 34,
+      "3": 27,
+      "2": 27,
+      "1": 33
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       34,
+       34
+      ],
+      "1": [
+       33,
+       33
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       27,
+       27
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 393,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1549,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 34,
+      "3": 27,
+      "2": 27,
+      "1": 33
+     },
+     "checked_by": "kernel",
+     "clients": {
+      "0": [
+       34,
+       34
+      ],
+      "1": [
+       34,
+       34
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       27,
+       27
+      ]
+     },
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 34160,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1763,
+     "writes_not_flushed": 13,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 42,
+      "3": 33,
+      "2": 34,
+      "1": 42
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       42,
+       42
+      ],
+      "1": [
+       42,
+       42
+      ],
+      "3": [
+       33,
+       33
+      ],
+      "2": [
+       34,
+       34
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 308,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1826,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 45,
+      "3": 36,
+      "2": 37,
+      "1": 46
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       45,
+       45
+      ],
+      "1": [
+       47,
+       47
+      ],
+      "3": [
+       36,
+       36
+      ],
+      "2": [
+       37,
+       37
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1170,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 341,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1858,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "0": 46,
+      "3": 36,
+      "2": 38,
+      "1": 47
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       46,
+       46
+      ],
+      "1": [
+       48,
+       48
+      ],
+      "3": [
+       36,
+       36
+      ],
+      "2": [
+       38,
+       38
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1170,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 311,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1869,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 46,
+      "3": 38,
+      "2": 40,
+      "1": 48
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       46,
+       46
+      ],
+      "1": [
+       48,
+       48
+      ],
+      "3": [
+       38,
+       38
+      ],
+      "2": [
+       40,
+       40
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1170,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 343,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1947,
+     "writes_not_flushed": 5,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 51,
+      "3": 42,
+      "2": 43,
+      "1": 51
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       51,
+       51
+      ],
+      "1": [
+       52,
+       52
+      ],
+      "3": [
+       42,
+       42
+      ],
+      "2": [
+       44,
+       44
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1176,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 312,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2159,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 62,
+      "3": 51,
+      "2": 52,
+      "1": 60
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       63,
+       63
+      ],
+      "1": [
+       60,
+       60
+      ],
+      "3": [
+       51,
+       51
+      ],
+      "2": [
+       53,
+       53
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1177,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 327,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2189,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 66,
+      "3": 53,
+      "2": 55,
+      "1": 63
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       67,
+       67
+      ],
+      "1": [
+       64,
+       64
+      ],
+      "3": [
+       54,
+       54
+      ],
+      "2": [
+       55,
+       55
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1169,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 356,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2225,
+     "writes_not_flushed": 2,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 70,
+      "3": 56,
+      "2": 59,
+      "1": 67
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       70,
+       70
+      ],
+      "1": [
+       67,
+       67
+      ],
+      "3": [
+       56,
+       56
+      ],
+      "2": [
+       59,
+       59
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1094,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 353,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2225,
+     "writes_not_flushed": 2,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 70,
+      "3": 56,
+      "2": 59,
+      "1": 67
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       70,
+       70
+      ],
+      "1": [
+       67,
+       67
+      ],
+      "3": [
+       56,
+       56
+      ],
+      "2": [
+       59,
+       59
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1094,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 431,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2248,
+     "writes_not_flushed": 1,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 71,
+      "3": 57,
+      "2": 59,
+      "1": 67
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       71,
+       71
+      ],
+      "1": [
+       68,
+       68
+      ],
+      "3": [
+       58,
+       58
+      ],
+      "2": [
+       60,
+       60
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1097,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 369,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2258,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 71,
+      "3": 58,
+      "2": 60,
+      "1": 68
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       72,
+       72
+      ],
+      "1": [
+       68,
+       68
+      ],
+      "3": [
+       58,
+       58
+      ],
+      "2": [
+       60,
+       60
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1099,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 275,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2298,
+     "writes_not_flushed": 31,
+     "lost_share": 0.5,
+     "confirmed": {
+      "0": 72,
+      "3": 58,
+      "2": 60,
+      "1": 68
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       72,
+       72
+      ],
+      "1": [
+       68,
+       68
+      ],
+      "3": [
+       58,
+       58
+      ],
+      "2": [
+       60,
+       60
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1101,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 360,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2329,
+     "writes_not_flushed": 16,
+     "lost_share": 0.9,
+     "confirmed": {
+      "0": 73,
+      "3": 58,
+      "2": 61,
+      "1": 68
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       73,
+       73
+      ],
+      "1": [
+       68,
+       68
+      ],
+      "3": [
+       58,
+       58
+      ],
+      "2": [
+       61,
+       61
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 352,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2475,
+     "writes_not_flushed": 2,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 76,
+      "3": 59,
+      "2": 62,
+      "1": 71
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       76,
+       76
+      ],
+      "1": [
+       71,
+       71
+      ],
+      "3": [
+       59,
+       59
+      ],
+      "2": [
+       62,
+       62
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 322,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2577,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 78,
+      "3": 59,
+      "2": 63,
+      "1": 73
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       79,
+       79
+      ],
+      "1": [
+       73,
+       73
+      ],
+      "3": [
+       59,
+       59
+      ],
+      "2": [
+       64,
+       64
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 279,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2656,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 81,
+      "3": 60,
+      "2": 65,
+      "1": 74
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       82,
+       82
+      ],
+      "1": [
+       75,
+       75
+      ],
+      "3": [
+       60,
+       60
+      ],
+      "2": [
+       65,
+       65
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 294,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2698,
+     "writes_not_flushed": 5,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 83,
+      "3": 61,
+      "2": 67,
+      "1": 77
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       83,
+       83
+      ],
+      "1": [
+       77,
+       77
+      ],
+      "3": [
+       61,
+       61
+      ],
+      "2": [
+       67,
+       67
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 337,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2719,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 512,
+     "confirmed": {
+      "0": 85,
+      "3": 61,
+      "2": 68,
+      "1": 78
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       85,
+       85
+      ],
+      "1": [
+       79,
+       79
+      ],
+      "3": [
+       61,
+       61
+      ],
+      "2": [
+       69,
+       69
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 277,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2721,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "0": 85,
+      "3": 62,
+      "2": 69,
+      "1": 79
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       85,
+       85
+      ],
+      "1": [
+       79,
+       79
+      ],
+      "3": [
+       62,
+       62
+      ],
+      "2": [
+       69,
+       69
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1106,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 273,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    }
+   ]
+  },
+  {
+   "boot_seconds": 36.7,
+   "events": 2758,
+   "flushes": 668,
+   "confirmed": 302,
+   "written_without_standby": 0,
+   "cuts": [
+    {
+     "at": 206,
+     "writes_not_flushed": 1,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "checked_by": "kernel",
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 27420,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 264,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "checked_by": "e2fsck",
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1067,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 320,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 285,
+     "writes_not_flushed": 13,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 1
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "1": [
+       1,
+       1
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 486,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 320,
+     "writes_not_flushed": 1,
+     "lost_share": 0.9,
+     "confirmed": {
+      "1": 4,
+      "0": 2,
+      "3": 2,
+      "2": 1
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       2,
+       2
+      ],
+      "0": [
+       2,
+       2
+      ],
+      "2": [
+       1,
+       1
+      ],
+      "1": [
+       4,
+       4
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 362,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 326,
+     "writes_not_flushed": 2,
+     "lost_share": 0.5,
+     "confirmed": {
+      "1": 5,
+      "0": 2,
+      "3": 2,
+      "2": 1
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       2,
+       2
+      ],
+      "0": [
+       3,
+       3
+      ],
+      "2": [
+       1,
+       1
+      ],
+      "1": [
+       5,
+       5
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 278,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 359,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 6,
+      "0": 3,
+      "3": 3,
+      "2": 2
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       3,
+       3
+      ],
+      "0": [
+       4,
+       4
+      ],
+      "2": [
+       2,
+       2
+      ],
+      "1": [
+       6,
+       6
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1070,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 213,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 408,
+     "writes_not_flushed": 7,
+     "lost_share": 0.1,
+     "confirmed": {
+      "1": 6,
+      "0": 5,
+      "3": 4,
+      "2": 3
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       4,
+       4
+      ],
+      "0": [
+       5,
+       5
+      ],
+      "2": [
+       3,
+       3
+      ],
+      "1": [
+       6,
+       6
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1071,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 248,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 419,
+     "writes_not_flushed": 8,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 7,
+      "0": 6,
+      "3": 5,
+      "2": 4
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       5,
+       5
+      ],
+      "0": [
+       6,
+       6
+      ],
+      "2": [
+       4,
+       4
+      ],
+      "1": [
+       7,
+       7
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1071,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 269,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 470,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 8,
+      "0": 7,
+      "3": 6,
+      "2": 4
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       6,
+       6
+      ],
+      "0": [
+       7,
+       7
+      ],
+      "2": [
+       5,
+       5
+      ],
+      "1": [
+       9,
+       9
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1071,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 309,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 578,
+     "writes_not_flushed": 2,
+     "lost_share": 0.5,
+     "confirmed": {
+      "1": 11,
+      "0": 8,
+      "3": 8,
+      "2": 6
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       8,
+       8
+      ],
+      "0": [
+       8,
+       8
+      ],
+      "2": [
+       6,
+       6
+      ],
+      "1": [
+       11,
+       11
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1093,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 310,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 646,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 13,
+      "0": 9,
+      "3": 9,
+      "2": 8
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       9,
+       9
+      ],
+      "0": [
+       9,
+       9
+      ],
+      "2": [
+       8,
+       8
+      ],
+      "1": [
+       13,
+       13
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1101,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 339,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 688,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 13,
+      "0": 10,
+      "3": 10,
+      "2": 8
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       11,
+       11
+      ],
+      "0": [
+       10,
+       10
+      ],
+      "2": [
+       8,
+       8
+      ],
+      "1": [
+       14,
+       14
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1105,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 400,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 767,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 18,
+      "0": 13,
+      "3": 13,
+      "2": 11
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       14,
+       14
+      ],
+      "0": [
+       13,
+       13
+      ],
+      "2": [
+       11,
+       11
+      ],
+      "1": [
+       18,
+       18
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1110,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 349,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 851,
+     "writes_not_flushed": 28,
+     "lost_share": 0.9,
+     "confirmed": {
+      "1": 21,
+      "0": 15,
+      "3": 15,
+      "2": 13
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       15,
+       15
+      ],
+      "0": [
+       15,
+       15
+      ],
+      "2": [
+       13,
+       13
+      ],
+      "1": [
+       21,
+       21
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1110,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 284,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 924,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "confirmed": {
+      "1": 24,
+      "0": 18,
+      "3": 17,
+      "2": 16
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       17,
+       17
+      ],
+      "0": [
+       18,
+       18
+      ],
+      "2": [
+       16,
+       16
+      ],
+      "1": [
+       24,
+       24
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1114,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 295,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1037,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 30,
+      "0": 22,
+      "3": 20,
+      "2": 20
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       20,
+       20
+      ],
+      "0": [
+       22,
+       22
+      ],
+      "2": [
+       20,
+       20
+      ],
+      "1": [
+       30,
+       30
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1143,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 527,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1054,
+     "writes_not_flushed": 10,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 31,
+      "0": 23,
+      "3": 20,
+      "2": 21
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       20,
+       20
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       21,
+       21
+      ],
+      "1": [
+       31,
+       31
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1146,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 299,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1102,
+     "writes_not_flushed": 19,
+     "lost_share": 1.0,
+     "confirmed": {
+      "1": 32,
+      "0": 23,
+      "3": 21,
+      "2": 21
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       21,
+       21
+      ],
+      "0": [
+       23,
+       23
+      ],
+      "2": [
+       21,
+       21
+      ],
+      "1": [
+       32,
+       32
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1156,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 893,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1173,
+     "writes_not_flushed": 23,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 34,
+      "0": 25,
+      "3": 22,
+      "2": 23
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "3": [
+       22,
+       22
+      ],
+      "0": [
+       25,
+       25
+      ],
+      "2": [
+       23,
+       23
+      ],
+      "1": [
+       34,
+       34
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1161,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 365,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1300,
+     "writes_not_flushed": 3,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 36,
+      "0": 27,
+      "3": 24,
+      "2": 25
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       27,
+       27
+      ],
+      "1": [
+       36,
+       36
+      ],
+      "3": [
+       24,
+       24
+      ],
+      "2": [
+       25,
+       25
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 295,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1368,
+     "writes_not_flushed": 18,
+     "lost_share": 0.9,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 37,
+      "0": 28,
+      "3": 24,
+      "2": 26
+     },
+     "checked_by": "kernel",
+     "clients": {
+      "0": [
+       28,
+       28
+      ],
+      "1": [
+       37,
+       37
+      ],
+      "3": [
+       24,
+       24
+      ],
+      "2": [
+       26,
+       26
+      ]
+     },
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "redo": 1,
+     "finished": true,
+     "recovery_ms": 27580,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1567,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "confirmed": {
+      "1": 39,
+      "0": 30,
+      "3": 26,
+      "2": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       39,
+       39
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       28,
+       28
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 321,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1582,
+     "writes_not_flushed": 5,
+     "lost_share": 0.5,
+     "confirmed": {
+      "1": 39,
+      "0": 30,
+      "3": 26,
+      "2": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       39,
+       39
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       28,
+       28
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 489,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1589,
+     "writes_not_flushed": 12,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 39,
+      "0": 30,
+      "3": 26,
+      "2": 28
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       30,
+       30
+      ],
+      "1": [
+       39,
+       39
+      ],
+      "3": [
+       26,
+       26
+      ],
+      "2": [
+       28,
+       28
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 736,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1672,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 42,
+      "0": 31,
+      "3": 27,
+      "2": 30
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       31,
+       31
+      ],
+      "1": [
+       42,
+       42
+      ],
+      "3": [
+       27,
+       27
+      ],
+      "2": [
+       30,
+       30
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 376,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1702,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 44,
+      "0": 33,
+      "3": 28,
+      "2": 31
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       33,
+       33
+      ],
+      "1": [
+       44,
+       44
+      ],
+      "3": [
+       28,
+       28
+      ],
+      "2": [
+       31,
+       31
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1163,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 507,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1758,
+     "writes_not_flushed": 0,
+     "lost_share": 0.9,
+     "confirmed": {
+      "1": 45,
+      "0": 35,
+      "3": 29,
+      "2": 32
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       35,
+       35
+      ],
+      "1": [
+       46,
+       46
+      ],
+      "3": [
+       29,
+       29
+      ],
+      "2": [
+       32,
+       32
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1164,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 333,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1882,
+     "writes_not_flushed": 8,
+     "lost_share": 0.1,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 51,
+      "0": 41,
+      "3": 33,
+      "2": 35
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       41,
+       41
+      ],
+      "1": [
+       51,
+       51
+      ],
+      "3": [
+       33,
+       33
+      ],
+      "2": [
+       36,
+       36
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1169,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 500,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 1990,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 59,
+      "0": 48,
+      "3": 38,
+      "2": 42
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       48,
+       48
+      ],
+      "1": [
+       59,
+       59
+      ],
+      "3": [
+       38,
+       38
+      ],
+      "2": [
+       42,
+       42
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1167,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 410,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2075,
+     "writes_not_flushed": 12,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 63,
+      "0": 53,
+      "3": 41,
+      "2": 46
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       53,
+       53
+      ],
+      "1": [
+       64,
+       64
+      ],
+      "3": [
+       41,
+       41
+      ],
+      "2": [
+       46,
+       46
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1167,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 401,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2096,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 64,
+      "0": 53,
+      "3": 42,
+      "2": 46
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       54,
+       54
+      ],
+      "1": [
+       64,
+       64
+      ],
+      "3": [
+       42,
+       42
+      ],
+      "2": [
+       47,
+       47
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1173,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 552,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2166,
+     "writes_not_flushed": 0,
+     "lost_share": 0.5,
+     "confirmed": {
+      "1": 67,
+      "0": 57,
+      "3": 45,
+      "2": 50
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       57,
+       57
+      ],
+      "1": [
+       67,
+       67
+      ],
+      "3": [
+       46,
+       46
+      ],
+      "2": [
+       51,
+       51
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1174,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 541,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2252,
+     "writes_not_flushed": 3,
+     "lost_share": 0.5,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 75,
+      "0": 65,
+      "3": 50,
+      "2": 57
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       65,
+       65
+      ],
+      "1": [
+       76,
+       76
+      ],
+      "3": [
+       51,
+       51
+      ],
+      "2": [
+       57,
+       57
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1166,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 327,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2332,
+     "writes_not_flushed": 1,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 78,
+      "0": 67,
+      "3": 52,
+      "2": 58
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       68,
+       68
+      ],
+      "1": [
+       78,
+       78
+      ],
+      "3": [
+       52,
+       52
+      ],
+      "2": [
+       59,
+       59
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1091,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 514,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2333,
+     "writes_not_flushed": 2,
+     "lost_share": 0.1,
+     "confirmed": {
+      "1": 78,
+      "0": 67,
+      "3": 52,
+      "2": 59
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       68,
+       68
+      ],
+      "1": [
+       78,
+       78
+      ],
+      "3": [
+       52,
+       52
+      ],
+      "2": [
+       59,
+       59
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1091,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 555,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2345,
+     "writes_not_flushed": 14,
+     "lost_share": 1.0,
+     "torn_at": 4096,
+     "confirmed": {
+      "1": 78,
+      "0": 67,
+      "3": 52,
+      "2": 59
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       68,
+       68
+      ],
+      "1": [
+       78,
+       78
+      ],
+      "3": [
+       52,
+       52
+      ],
+      "2": [
+       59,
+       59
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1091,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 376,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2484,
+     "writes_not_flushed": 0,
+     "lost_share": 0.1,
+     "confirmed": {
+      "1": 81,
+      "0": 70,
+      "3": 54,
+      "2": 62
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       71,
+       71
+      ],
+      "1": [
+       82,
+       82
+      ],
+      "3": [
+       54,
+       54
+      ],
+      "2": [
+       62,
+       62
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1101,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 580,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2510,
+     "writes_not_flushed": 0,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 83,
+      "0": 72,
+      "3": 54,
+      "2": 63
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       72,
+       72
+      ],
+      "1": [
+       83,
+       83
+      ],
+      "3": [
+       54,
+       54
+      ],
+      "2": [
+       63,
+       63
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1101,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 638,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2635,
+     "writes_not_flushed": 8,
+     "lost_share": 1.0,
+     "torn_at": 512,
+     "confirmed": {
+      "1": 87,
+      "0": 76,
+      "3": 55,
+      "2": 67
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       76,
+       76
+      ],
+      "1": [
+       87,
+       87
+      ],
+      "3": [
+       55,
+       55
+      ],
+      "2": [
+       67,
+       67
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 666,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    },
+    {
+     "at": 2704,
+     "writes_not_flushed": 2,
+     "lost_share": 0.9,
+     "confirmed": {
+      "1": 90,
+      "0": 80,
+      "3": 57,
+      "2": 70
+     },
+     "checked_by": "e2fsck",
+     "clients": {
+      "0": [
+       80,
+       80
+      ],
+      "1": [
+       90,
+       90
+      ],
+      "3": [
+       57,
+       57
+      ],
+      "2": [
+       70,
+       70
+      ]
+     },
+     "fsck": 1,
+     "origin_off": 0,
+     "balance": 0,
+     "accounts_off": 0,
+     "index": 3,
+     "pages": 1103,
+     "wal_from_standby": 0,
+     "lost_files": 0,
+     "pages_from_standby": 0,
+     "finished": true,
+     "recovery_ms": 529,
+     "lost": 0,
+     "holes": 0,
+     "outcome": "right"
+    }
+   ]
+  }
+ ]
+}

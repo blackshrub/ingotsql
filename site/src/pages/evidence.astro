@@ -6,11 +6,11 @@ import { compiledContent, getHeadings } from '../../../evidence/claims.md';
 import { cost, move, n, powerCuts } from '../data/evidence.ts';
 import { damages, total, tried } from '../data/recording.ts';
 import { onSite, withoutTitle } from '../lib/doc.ts';
-const { postgresql: p, nine } = powerCuts;
+const { postgresql: p, latest } = powerCuts;
 const rows: [what: string, theirs: string, ours: string, best: 'postgresql' | 'ingotsql' | 'close' | ''][] = [
   [`${tried} damaged pages, with a standby`, `${total('postgresql', 'wrong')} wrong answers, ${total('postgresql', 'error')} errors`, `${total('ingotsql', 'right')} right answers`, 'ingotsql'],
   [`${tried} damaged pages, without a standby`, `${total('postgresql', 'wrong')} wrong answers, ${total('postgresql', 'error')} errors`, `${total('alone', 'error')} errors`, 'ingotsql'],
-  ['Power cuts on a disk that forgets', `${p.count.right + p.count.alarm} of ${p.total} times right`, `${nine.count.right} of ${nine.total} times right`, 'ingotsql'],
+  ['Power cuts on a disk that forgets', `${p.count.right + p.count.alarm} of ${p.total} times right`, `${latest.count.right} of ${latest.total} times right`, 'ingotsql'],
   ['400 power cuts on a disk that keeps its word', 'nothing lost', 'nothing lost', ''],
   ['New orders per minute on one server', n(cost.orders.postgresql), n(cost.orders.ingotsql), 'close'],
   ['Start after a power cut', `${n(cost.start.postgresql, 1)} s`, `${n(cost.start.ingotsql, 1)} s`, 'postgresql'],

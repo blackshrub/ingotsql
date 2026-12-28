@@ -1,7 +1,7 @@
 ---
 // Every power cut is one mark, wrong answers first.
 import { powerCuts, type End } from '../data/evidence.ts';
-const { postgresql, nine } = powerCuts;
+const { postgresql, latest } = powerCuts;
 const says: Record<End, string> = { wrong: 'wrong, and nobody was told', reported: 'wrong, but reported', error: 'with an error, or no start', alarm: 'right, but with a false alarm', right: 'right' };
 const ACROSS = 40, PITCH = 10, SIDE = 7.4;
 /** One mark. A right one is an ingot with its stamp, like the sign of IngotSQL. */
@@ -16,7 +16,7 @@ function field(count: Record<End, number>, down: number) {
   order.forEach((end, i) => { paths[end] = (paths[end] ?? '') + mark(end, Math.floor(i / down) * PITCH + 1.3, (i % down) * PITCH + 1.3); });
   return Object.entries(paths);
 }
-const servers = [{ name: 'PostgreSQL 19.0', look: '', ...postgresql }, { name: 'IngotSQL', look: 'right', ...nine }].map((s) => {
+const servers = [{ name: 'PostgreSQL 19.0', look: '', ...postgresql }, { name: 'IngotSQL', look: 'right', ...latest }].map((s) => {
   const share = (s.count.right + s.count.alarm) / s.total * 100;
   return { ...s, down: Math.ceil(s.total / ACROSS), share: `${share > 99 ? Math.floor(share * 10) / 10 : Math.round(share)}%` };      // never rounded up to 100
 });
@@ -40,5 +40,5 @@ const servers = [{ name: 'PostgreSQL 19.0', look: '', ...postgresql }, { name: '
       </article>
     ))}
   </div>
-  <p class="aside">IngotSQL gets what the disk forgot from the standby. The other {nine.count.error} times it did not start by itself and asked first whether to do that. No confirmed transaction was lost. On a disk that keeps its word neither server lost one in 400 cuts. <a href="/evidence#a-disk-that-forgets-what-it-confirmed">All of it, with the raw data</a></p>
+  <p class="aside">IngotSQL gets what the disk forgot from the standby. The other {latest.count.error} times it did not start by itself and asked first whether to do that. No confirmed transaction was lost. On a disk that keeps its word neither server lost one in 400 cuts. <a href="/evidence#a-disk-that-forgets-what-it-confirmed">All of it, with the raw data</a></p>
 </section>

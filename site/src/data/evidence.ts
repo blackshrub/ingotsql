@@ -1,14 +1,14 @@
 // Every number of a test on these pages is counted from its raw data in ../evidence. The build stops when a sentence no longer fits.
 const files = import.meta.glob([
   '../../../evidence/2026-12-26-forgetful-disk-{ours,postgresql}-[1-4].json',
-  '../../../evidence/2026-12-27-nine-patches-forgetful-disk-try-[1-3].json',
+  '../../../evidence/2026-12-28-ten-patches-forgetful-disk-[1-4].json',
   '../../../evidence/2026-12-27-damaged-files-eight-databases.json',
   '../../../evidence/2026-12-27-transactions.json',
   '../../../evidence/2026-12-27-clickbench.json',
   '../../../evidence/2026-12-27-map-cost-{memory,disk}.json',
   '../../../evidence/2026-12-26-margin{,-warm}.json',
   '../../../evidence/2026-12-27-nine-patches-switch.json',
-  '../../../evidence/2026-12-27-nine-patches-regress.txt',
+  '../../../evidence/2026-12-28-ten-patches-regress.txt',
 ], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 
 const text = (name: string) => files[`../../../evidence/${name}`] ?? must(false, `${name} is there`);
@@ -32,12 +32,12 @@ function cuts(names: string[]) {
 export const powerCuts = {
   postgresql: cuts([1, 2, 3, 4].map((k) => `2026-12-26-forgetful-disk-postgresql-${k}.json`)),
   ingotsql: cuts([1, 2, 3, 4].map((k) => `2026-12-26-forgetful-disk-ours-${k}.json`)),
-  nine: cuts([1, 2, 3].map((k) => `2026-12-27-nine-patches-forgetful-disk-try-${k}.json`)),
+  latest: cuts([1, 2, 3, 4].map((k) => `2026-12-28-ten-patches-forgetful-disk-${k}.json`)),
 };
 {
-  const { postgresql: p, ingotsql: i, nine } = powerCuts;
+  const { postgresql: p, ingotsql: i, latest } = powerCuts;
   must(p.total === i.total && i.count.right + i.count.error === i.total && i.count.error === 1, 'IngotSQL came back right every time but one');
-  must(nine.count.right + nine.count.error === nine.total && nine.total > 700 && !nine.lost, 'with nine patches a cut came back right or asked, and lost nothing');
+  must(latest.count.right + latest.count.error === latest.total && latest.total === p.total && !latest.lost, 'with ten patches a cut came back right or asked, and lost nothing');
 }
 
 /* The same damage in eight databases */
@@ -79,6 +79,6 @@ must(moved.lost === 0 && moved.twice === 0 && moved.balance_ok && moved.clients 
 export const move = { confirmed: moved.confirmed as number, clients: moved.clients as number };
 
 /* PostgreSQL's own tests */
-const suites = text('2026-12-27-nine-patches-regress.txt');
+const suites = text('2026-12-28-ten-patches-regress.txt');
 export const ownTests = sum([...suites.matchAll(/pass, (\d+) tests ok, 0 not ok/g)].map((m) => Number(m[1])));
 must(ownTests === 600 && !/FAIL/.test(suites), 'all 600 tests pass');

@@ -4,7 +4,7 @@
 another table, IngotSQL notices and answers with the right copy from the standby.
 
 It is still PostgreSQL 19 and passes its [600 core, isolation and contrib
-tests](evidence/2026-12-27-nine-patches-regress.txt). **[Move a running PostgreSQL 19 here with
+tests](evidence/2026-12-28-ten-patches-regress.txt). **[Move a running PostgreSQL 19 here with
 four commands, and go back the same way](#switch-and-go-back)**.
 
 Early work. Try it with a copy of your server first, and do not keep production data on it yet.
@@ -105,10 +105,11 @@ to ask it. Over all cuts 11% of the confirmed transactions were gone. IngotSQL: 
 case the disk had forgotten the first start, the data looked like an old copy, and IngotSQL asked for a decision ([raw
 data](evidence/claims.md#a-disk-that-forgets-what-it-confirmed)).
 
-This was with four of our nine patches. With all nine, 772 of 775 more cuts came back right, and none lost
-a transaction ([first](evidence/2026-12-27-nine-patches-forgetful-disk-try-1.json),
+This was with four of our ten patches. With later builds 1,170 of 1,175 more cuts came back right, and none lost a
+transaction: 772 of 775 with nine patches ([first](evidence/2026-12-27-nine-patches-forgetful-disk-try-1.json),
 [second](evidence/2026-12-27-nine-patches-forgetful-disk-try-2.json),
-[third](evidence/2026-12-27-nine-patches-forgetful-disk-try-3.json) try). The other 3 asked for a decision too.
+[third](evidence/2026-12-27-nine-patches-forgetful-disk-try-3.json) try) and 398 of 400 with ten
+([raw data](evidence/claims.md#proven)). The other 5 asked for a decision too.
 
 <p>
 <picture>

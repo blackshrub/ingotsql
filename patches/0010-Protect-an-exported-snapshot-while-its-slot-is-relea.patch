@@ -1,0 +1,214 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: blackshrub <12421725+blackshrub@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 00:01:42 +0000
+Subject: [PATCH 10/10] Protect an exported snapshot while its slot is released
+
+CREATE_REPLICATION_SLOT ... LOGICAL ... (SNAPSHOT 'export') returns a
+snapshot that other sessions can import, to copy the tables as they were
+when the slot was made. For a moment nothing protected the rows of that
+snapshot. A VACUUM or the pruning of a page in that moment could remove old
+row versions that the snapshot still has to show. The sessions that imported
+it got no error. Rows deleted since were missing, rows updated since were
+missing or came with their new value, and a sequential scan and an index scan
+could give different answers.
+
+This concerns every program that copies tables with such a snapshot: tools
+for logical replication that make their own slot, and pg_dump --snapshot. The
+first copy of a table by a subscription is not affected. It makes its slot
+inside a transaction, and there the flag described below is never set.
+
+The cause is the order of two steps in ReplicationSlotRelease(). While a
+walsender decodes, PROC_IN_LOGICAL_DECODING tells others to ignore its own
+xmin, because the slot holds one for it. On release, the slot first gave up
+its xmin, and only afterwards did the walsender clear the flag. In between,
+neither of the two counted. Now the flag goes first, so at least one of them
+counts at any time.
+
+PostgreSQL 15.20, 16.16, 17.12, 18.7 and 19.0 lose the rows in the same way
+when a debugger holds the walsender between the two steps. Older versions were
+not tested.
+
+The new test holds the walsender at an injection point after the slot has
+given up its xmin, changes rows, vacuums the table and then reads it through
+the snapshot. With the old order it finds 900 rows with a sequential scan and
+800 with an index scan, instead of 1000.
+---
+ src/backend/replication/slot.c                | 39 +++++---
+ src/test/recovery/meson.build                 |  1 +
+ .../recovery/t/063_export_snapshot_gap.pl     | 91 +++++++++++++++++++
+ 3 files changed, 117 insertions(+), 14 deletions(-)
+ create mode 100644 src/test/recovery/t/063_export_snapshot_gap.pl
+
+diff --git a/src/backend/replication/slot.c b/src/backend/replication/slot.c
+index ec46e2f..e622181 100644
+--- a/src/backend/replication/slot.c
++++ b/src/backend/replication/slot.c
+@@ -783,6 +783,28 @@ ReplicationSlotRelease(void)
+ 	if (am_walsender)
+ 		slotname = pstrdup(NameStr(slot->data.name));
+ 
++	/*
++	 * Clear PROC_IN_LOGICAL_DECODING before the slot gives up its xmin below,
++	 * not after.  While the flag is set, our own xmin is ignored when horizons
++	 * are computed, and only the slot protects the rows that are visible to a
++	 * snapshot exported by CREATE_REPLICATION_SLOT.  In the opposite order,
++	 * nothing would protect them for a moment, and a concurrent VACUUM or
++	 * on-access pruning could remove them.  StartupDecodingContext() likewise
++	 * sets the flag only after the slot's xmin has been set.
++	 *
++	 * Update statusFlags only if PROC_IN_LOGICAL_DECODING is set.  An
++	 * auxiliary process (checkpointer or startup process) may invalidate a
++	 * slot.  Auxiliary processes are not in the proc array, and pgxactoff
++	 * would point at something which is not its own.
++	 */
++	if (MyProc->statusFlags & PROC_IN_LOGICAL_DECODING)
++	{
++		LWLockAcquire(ProcArrayLock, LW_EXCLUSIVE);
++		MyProc->statusFlags &= ~PROC_IN_LOGICAL_DECODING;
++		ProcGlobal->statusFlags[MyProc->pgxactoff] = MyProc->statusFlags;
++		LWLockRelease(ProcArrayLock);
++	}
++
+ 	if (slot->data.persistency == RS_EPHEMERAL)
+ 	{
+ 		/*
+@@ -806,6 +828,9 @@ ReplicationSlotRelease(void)
+ 			slot->effective_xmin = InvalidTransactionId;
+ 			SpinLockRelease(&slot->mutex);
+ 			ReplicationSlotsComputeRequiredXmin(false);
++
++			/* from here on, only our own xmin protects an exported snapshot */
++			INJECTION_POINT("replication-slot-release-xmin", NULL);
+ 		}
+ 
+ 		/*
+@@ -832,20 +857,6 @@ ReplicationSlotRelease(void)
+ 		MyReplicationSlot = NULL;
+ 	}
+ 
+-	/*
+-	 * Update statusFlags only if PROC_IN_LOGICAL_DECODING is set.  An
+-	 * auxiliary process (checkpointer or startup process) may invalidate a
+-	 * slot.  Auxiliary processes are not in the proc array, and pgxactoff
+-	 * would point at something which is not its own.
+-	 */
+-	if (MyProc->statusFlags & PROC_IN_LOGICAL_DECODING)
+-	{
+-		LWLockAcquire(ProcArrayLock, LW_EXCLUSIVE);
+-		MyProc->statusFlags &= ~PROC_IN_LOGICAL_DECODING;
+-		ProcGlobal->statusFlags[MyProc->pgxactoff] = MyProc->statusFlags;
+-		LWLockRelease(ProcArrayLock);
+-	}
+-
+ 	if (am_walsender)
+ 	{
+ 		ereport(log_replication_commands ? LOG : DEBUG1,
+diff --git a/src/test/recovery/meson.build b/src/test/recovery/meson.build
+index 9dd6cf4..241dabb 100644
+--- a/src/test/recovery/meson.build
++++ b/src/test/recovery/meson.build
+@@ -69,6 +69,7 @@ tests += {
+       't/059_remote_apply_status_interval.pl',
+       't/060_multixact_crashed_updater.pl',
+       't/061_new_wal_file_name.pl',
++      't/063_export_snapshot_gap.pl',
+     ],
+   },
+ }
+diff --git a/src/test/recovery/t/063_export_snapshot_gap.pl b/src/test/recovery/t/063_export_snapshot_gap.pl
+new file mode 100644
+index 0000000..3e9afee
+--- /dev/null
++++ b/src/test/recovery/t/063_export_snapshot_gap.pl
+@@ -0,0 +1,91 @@
++# Copyright (c) 2026, PostgreSQL Global Development Group
++
++# The rows visible to a snapshot exported by CREATE_REPLICATION_SLOT must stay
++# protected while the slot is released.  The slot gives up its xmin there, and
++# from that moment on the xmin of the walsender has to count.  Holds the
++# walsender right after the slot has given up its xmin, changes rows and
++# vacuums the table meanwhile, and checks that a session importing the snapshot
++# still sees every row with its old value.
++use strict;
++use warnings FATAL => 'all';
++
++use PostgreSQL::Test::Cluster;
++use PostgreSQL::Test::Utils;
++use Test::More;
++
++plan skip_all => 'Injection points not supported by this build'
++  unless $ENV{enable_injection_points} eq 'yes';
++
++my $node = PostgreSQL::Test::Cluster->new('primary');
++$node->init(allows_streaming => 'logical');
++# An autovacuum worker could hold back the horizon and hide the problem.
++$node->append_conf('postgresql.conf', 'autovacuum = off');
++$node->start;
++
++if (!$node->check_extension('injection_points'))
++{
++	plan skip_all => 'Extension injection_points not installed';
++}
++
++$node->safe_psql('postgres', q(CREATE EXTENSION injection_points));
++$node->safe_psql(
++	'postgres',
++	q(CREATE TABLE tab(id int PRIMARY KEY, val text);
++	  INSERT INTO tab SELECT i, 'old' FROM generate_series(1, 1000) i));
++
++# Hold the walsender where the slot has given up its xmin.
++$node->safe_psql('postgres',
++	q(SELECT injection_points_attach('replication-slot-release-xmin', 'wait'))
++);
++my $walsender =
++  $node->background_psql('postgres', replication => 'database');
++$walsender->query_until(
++	qr/started/, q(\echo started
++CREATE_REPLICATION_SLOT slot_gap TEMPORARY LOGICAL test_decoding (SNAPSHOT 'export');
++));
++$node->wait_for_event('walsender', 'replication-slot-release-xmin');
++
++# All these changes are newer than the snapshot, so VACUUM must keep the old
++# row versions.
++$node->safe_psql(
++	'postgres',
++	q(DELETE FROM tab WHERE id <= 100;
++	  UPDATE tab SET val = 'new' WHERE id BETWEEN 101 AND 200;
++	  VACUUM tab));
++
++$node->safe_psql(
++	'postgres',
++	q(SELECT injection_points_wakeup('replication-slot-release-xmin');
++	  SELECT injection_points_detach('replication-slot-release-xmin')));
++
++# The walsender keeps the snapshot exported until its next command.
++my $result = $walsender->query_until(qr/test_decoding/, '');
++my ($snapshot) = $result =~ /^slot_gap\|[^|]+\|([^|]+)\|test_decoding/m
++  or die "unexpected result of CREATE_REPLICATION_SLOT: $result";
++
++# Import the snapshot, and count all rows and those with their old value.
++foreach my $scan ([ 'Seq Scan', 'enable_indexscan' ],
++	[ 'Index Scan', 'enable_seqscan' ])
++{
++	my ($node_type, $disable) = @$scan;
++	my $query =
++	  q(SELECT count(*), count(*) FILTER (WHERE val = 'old') FROM tab WHERE id > 0);
++
++	my $out = $node->safe_psql(
++		'postgres',
++		qq(BEGIN ISOLATION LEVEL REPEATABLE READ;
++		   SET TRANSACTION SNAPSHOT '$snapshot';
++		   SET LOCAL enable_bitmapscan = off;
++		   SET LOCAL $disable = off;
++		   EXPLAIN (COSTS OFF) $query;
++		   $query;
++		   COMMIT));
++	like($out, qr/\b$node_type\b.* on tab$/m, "query uses $node_type");
++	is((split /\n/, $out)[-1],
++		'1000|1000', "$node_type sees every row with its old value");
++}
++
++$walsender->quit;
++$node->stop;
++
++done_testing();
