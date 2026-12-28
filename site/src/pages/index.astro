@@ -1,0 +1,31 @@
+---
+import Base from '../layouts/Base.astro';
+import Bench from '../components/Bench.astro';
+import Cost from '../components/Cost.astro';
+import Cuts from '../components/Cuts.astro';
+import Eight from '../components/Eight.astro';
+import Missing from '../components/Missing.astro';
+import Standby from '../components/Standby.astro';
+import Switch from '../components/Switch.astro';
+import Try from '../components/Try.astro';
+import { ownTests } from '../data/evidence.ts';
+---
+<Base title="IngotSQL: PostgreSQL that does not take the disk's word for it" description="When the disk returns an old page, an empty page or a page of another table, IngotSQL notices and answers with the right copy from the standby. It is still PostgreSQL 19.">
+  <section class="hero wrap">
+    <h1>PostgreSQL that does not take the disk’s word for it</h1>
+    <p class="early">Free and open source. Early work: try it with a copy of your server, and keep production data where it is.</p>
+    <div class="lead">
+      <p>When the disk returns a wrong page, IngotSQL notices it and answers with the right copy from the standby. Without a standby it gives an error instead of a wrong answer. It is still PostgreSQL&nbsp;19 and passes its {ownTests} regression tests.</p>
+      <p class="start"><a class="button" href="#try">Try it on one machine</a> <a class="go" href="/switch">Switch from PostgreSQL, and back</a></p>
+    </div>
+  </section>
+  <Bench />
+  <Standby />
+  <Switch />
+  <Cuts />
+  <Eight />
+  <Cost />
+  <Missing />
+  <Try />
+</Base>
+<script src="../scripts/copy.ts"></script>

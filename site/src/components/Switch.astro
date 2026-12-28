@@ -1,0 +1,37 @@
+---
+import Braid from './Braid.astro';
+import Code from './Code.astro';
+import { move, n } from '../data/evidence.ts';
+const steps = [
+  ['join', 'IngotSQL copies your server while it runs, and follows it.'],
+  ['compare', 'Both servers compute one number from every table, for the same moment, while people write.'],
+  ['take-over', 'You stop the old server. IngotSQL checks that nothing is missing, and opens.'],
+  ['follow', 'The old server follows IngotSQL and gets every change.'],
+  ['and back', 'The same two commands the other way round, with everything that was written since.'],
+];
+const machines = [
+  ['On the new machine', ['join "host=db1 user=postgres" /data/ingotsql', 'compare "host=db1 user=postgres" "host=db2 user=postgres"', 'take-over /data/ingotsql']],
+  ['On the old one', ['follow /var/lib/postgresql/19/main "host=db2 user=postgres"']],
+] as const;
+---
+<section class="switch" aria-labelledby="switch-title">
+  <div class="wrap band">
+    <div class="intro">
+      <h2 id="switch-title">One restart to switch, one to go back</h2>
+      <p>Keep the server that you have. IngotSQL runs next to it until you trust it, and then your old server becomes the way back.</p>
+    </div>
+    <Braid />
+    <ol class="steps">{steps.map(([name, what], k) => <li><h3>{k < 4 && <span>{k + 1}</span>}{name}</h3><p>{what}</p></li>)}</ol>
+    <div class="how">
+      <div class="commands">
+        {machines.map(([where, lines]) => <><h3>{where}</h3>{lines.map((line) => <Code text={`ingotsql-switch ${line}`} label={line.split(' ')[0]} />)}</>)}
+      </div>
+      <div class="facts">
+        <p><strong>{n(move.confirmed)} confirmed transactions, none lost, none done twice.</strong> Eight clients wrote all the while, there and back. <a href="/evidence#moving-a-running-server-here-and-back">The test</a></p>
+        <p>In your application one line changes: the connection string names both servers.</p>
+        <p>The program comes with the build. Before you compare, the old server needs our extension <code>table_sum</code>. <a href="/switch#next-to-the-old-server">What to prepare</a></p>
+        <p><a class="go" href="/switch">What do you run today?</a> There is a way from PostgreSQL 19, from 15 to 18 and from a cloud provider. From Oracle, SQL Server, MySQL and Db2 there is none yet.</p>
+      </div>
+    </div>
+  </div>
+</section>

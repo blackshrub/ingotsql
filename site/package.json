@@ -1,0 +1,12 @@
+{
+  "name": "ingotsql-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "test": "node --test 'src/lib/*.test.ts'",
+    "build": "astro check && astro build"
+  },
+  "dependencies": { "astro": "^7.5.3" },
+  "devDependencies": { "@astrojs/check": "^0.9.6", "typescript": "^5.9.3" }
+}

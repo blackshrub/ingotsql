@@ -1,0 +1,26 @@
+---
+import { single, type Interval } from '../data/evidence.ts';
+const REACH = Math.max(12, Math.ceil(Math.max(...single.flatMap((s) => [s.memory, s.disk]).flatMap((i) => [-i.low, i.high]))) + 1);      // the widest interval fits, and so do the marks at 10%
+const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).toFixed(1)}%`;
+const at = (v: number) => `${(50 + (v / REACH) * 50).toFixed(2)}%`;
+const places = [['in memory', 'memory'], ['on a disk', 'disk']] as const;
+---
+<section class="wrap" id="speed" aria-labelledby="single-title">
+  <div class="single">
+    <div>
+      <h2 id="single-title">Extra time for single operations</h2>
+      <p>Against PostgreSQL 19.0, on a server that did nothing else. The dot is the median and the line is the 95% interval. <a href="#what-it-costs">How it was measured</a></p>
+    </div>
+    <div class="scale" role="table" aria-label="Extra time against PostgreSQL 19.0, median and 95% interval">
+      <div class="legend" aria-hidden="true"><span style={`left:${at(-10)}`}>−10%</span><span style="left:50%">0</span><span style={`left:${at(10)}`}>+10%</span></div>
+      {single.map((s) => (
+        <div class="operation" role="row">
+          <span role="rowheader">{s.name}</span>
+          {places.map(([words, place]) => { const i = s[place] as Interval; return (
+            <span class="place" role="cell"><em>{words}</em><b>{signed(i.median)}</b><span class={`line ${place}`} role="img" aria-label={`between ${signed(i.low)} and ${signed(i.high)}`}><i style={`left:${at(i.low)};right:calc(100% - ${at(i.high)})`}></i><u style={`left:${at(i.median)}`}></u></span></span>
+          ); })}
+        </div>
+      ))}
+    </div>
+  </div>
+</section>

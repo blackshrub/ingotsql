@@ -1,0 +1,22 @@
+---
+import Code from './Code.astro';
+import { REPO, file } from '../lib/links.ts';
+const packages = `sudo apt-get install build-essential bison flex perl pkg-config patch curl bzip2 \\
+  libicu-dev libssl-dev liblz4-dev libzstd-dev libxml2-dev libreadline-dev zlib1g-dev`;
+const commands = `git clone ${REPO} && cd ingotsql
+sh build.sh ~/ingotsql-try
+sh bench/demo.sh ~/ingotsql-try`;
+const says = `             PostgreSQL IngotSQL
+primary says        100     1000
+standby now         100     1000
+log             nothing repaired`;
+---
+<section class="try wrap band" id="try" aria-labelledby="try-title">
+  <div>
+    <h2 id="try-title">Try it on one machine</h2>
+    <p>This builds PostgreSQL 19.0 with and without our patches, loses one write in each and asks for the balance. Run it as a normal user, not as root. The build takes about 7 minutes on 8 cores, and all of it 1 GB of disk space.</p>
+    <details><summary>What the build needs on Ubuntu 24.04 or Debian 12</summary><Code text={packages} label="Packages" /></details>
+    <p><a href={file('docs/setup.md')}>Set it up on two servers</a></p>
+  </div>
+  <div><Code text={commands} label="Commands for the demo" /><pre class="says" tabindex="0" aria-label="What the demo prints">{says}</pre></div>
+</section>

@@ -1,0 +1,38 @@
+---
+// What one lost write does to a pair of servers. The answers are the recorded ones of the first screen.
+import { result } from '../data/recording.ts';
+import { must } from '../data/evidence.ts';
+const postgres = result('postgresql', 'lost_write'), ingot = result('ingotsql', 'lost_write');
+must(postgres.answer === '100' && postgres.standby === '100', 'after a lost write both PostgreSQL servers say 100');
+must(ingot.answer === '1000' && ingot.standby === '1000', 'after a lost write both IngotSQL servers say 1,000');
+---
+<section class="standby wrap band" aria-labelledby="standby-title">
+  <h2 id="standby-title">A standby alone does not save you</h2>
+  <div class="fork">
+    <div class="start-of">
+      <h3>Before anybody asks</h3>
+      <dl class="state">
+        <div><dt>Primary, its disk lost the payment</dt><dd class="wrong">100</dd></div>
+        <div><dt>Standby</dt><dd class="right"><span>1,000</span></dd></div>
+      </dl>
+    </div>
+    <div class="course">
+      <h3>PostgreSQL 19.0</h3>
+      <p>Somebody asks for the balance. The first <code>SELECT</code> marks the old row as committed, and for that PostgreSQL writes the whole old page into the WAL. The standby takes it over.</p>
+      <p><code>pg_checksums</code> finds no bad checksum.</p>
+    </div>
+    <dl class="state">
+      <div><dt>Primary</dt><dd class="wrong">100</dd></div>
+      <div><dt>Standby</dt><dd class="wrong">100</dd></div>
+    </dl>
+    <div class="course">
+      <h3>IngotSQL</h3>
+      <p>Somebody asks for the balance. The old page does not fit its fingerprint, so the query waits for the right page from the standby. Then it answers, and the disk is repaired.</p>
+      <p>A standby repairs itself from the primary in the same way.</p>
+    </div>
+    <dl class="state">
+      <div><dt>Primary</dt><dd class="right"><span>1,000</span></dd></div>
+      <div><dt>Standby</dt><dd class="right"><span>1,000</span></dd></div>
+    </dl>
+  </div>
+</section>

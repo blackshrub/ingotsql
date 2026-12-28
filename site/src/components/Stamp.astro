@@ -1,0 +1,7 @@
+---
+// The stamp of a page, drawn from its fingerprint.
+import { stampSvg } from '../lib/stamp.ts';
+interface Props { print: number; id: string; came?: boolean }
+const { print, id, came = false } = Astro.props;
+---
+<svg class={`stamp ${came ? 'came' : 'kept'}`} viewBox="-104 -104 208 208" aria-hidden="true"><circle class="none" r="92" /><g data-came={came ? '' : undefined} set:html={stampSvg(print, id)} /></svg>

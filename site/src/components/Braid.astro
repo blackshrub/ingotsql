@@ -1,0 +1,13 @@
+---
+// The two servers as strands, once for wide and once for narrow windows.
+import { braid } from '../lib/braid.ts';
+const shapes = [{ look: 'broad', ...braid(1240, 190, 0.035, [0.5, 0.86], 30, 150) }, { look: 'slim', ...braid(360, 150, 0.13, [0.52, 0.85], 18, 62) }];
+// `names` puts the commands under the places where they happen. The home page has them in its steps.
+const { names = false } = Astro.props;
+---
+<div class="braid" role="img" aria-label="Two strands from left to right. The wide one is where your application writes: first on your old server, after take-over on IngotSQL, and after a second take-over on your old server again. The narrow one is the server that follows. They change places twice in the same way.">
+  <span class="up">Your PostgreSQL</span><span class="low">IngotSQL</span>
+  {shapes.map((b) => <svg class={b.look} viewBox={`0 0 ${b.width} ${b.height}`} aria-hidden="true"><path class="narrow" d={b.narrow} /><path class="wide" d={b.wide} /></svg>)}
+</div>
+{names && <ol class="steps short">{['join', 'compare', 'take-over', 'follow', 'and back'].map((name) => <li>{name}</li>)}</ol>}
+<p class="reading">Your application writes to the wide strand. The narrow one is the server that follows.</p>

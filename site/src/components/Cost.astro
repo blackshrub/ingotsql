@@ -1,0 +1,22 @@
+---
+import { cost, must, n, single } from '../data/evidence.ts';
+const medians = single.flatMap((s) => [s.memory.median, s.disk.median].map((value) => ({ name: s.name, value }))).sort((x, y) => x.value - y.value);
+const fastest = medians[0], slowest = medians[medians.length - 1];
+must(fastest.name === 'Load a table' && fastest.value < 0 && slowest.name === 'Checkpoint after that', 'loading a table gains most, and a checkpoint loses most');
+const rows = [
+  ['New orders per minute', n(cost.orders.postgresql), n(cost.orders.ingotsql), `${n(cost.spread.less)}% less. The rounds of one server differ more: ${cost.spread.ingotsql} against ${cost.spread.postgresql}`],
+  ['Start after a power cut', `${n(cost.start.postgresql, 1)} s`, `${n(cost.start.ingotsql, 1)} s`, 'Twice as long, because it replays one more minute'],
+  ['WAL that stays on the disk', `${n(cost.wal.postgresql)} MB`, `${n(cost.wal.ingotsql)} MB`, 'It keeps that minute, for a disk that forgets'],
+];
+must(cost.clickbench.ingotsql > cost.clickbench.postgresql, 'analytics is slower than in PostgreSQL');
+---
+<section class="cost wrap band" id="speed" aria-labelledby="cost-title">
+  <h2 id="cost-title">What it costs in speed and disk space</h2>
+  <div class="ledger scroll" tabindex="0" role="region" aria-labelledby="cost-title">
+    <table>
+      <thead><tr><td></td><th scope="col">PostgreSQL 19.0</th><th scope="col">IngotSQL</th><td></td></tr></thead>
+      <tbody>{rows.map(([what, theirs, ours, note]) => <tr><th scope="row">{what}</th><td>{theirs}</td><td>{ours}</td><td>{note}</td></tr>)}</tbody>
+    </table>
+  </div>
+  <p class="rest">For single operations it was between {n(-fastest.value)}% faster (loading a table) and {n(slowest.value)}% slower (a checkpoint after 300 new tables). Analytics is slower too: {n(cost.clickbench.ingotsql)} s against {n(cost.clickbench.postgresql)} s for the {cost.clickbench.questions} queries of ClickBench, where DuckDB needs {n(cost.clickbench.duckdb, 1)} s. <a href="/evidence#speed">All measurements</a></p>
+</section>

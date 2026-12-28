@@ -1,0 +1,17 @@
+---
+import { blocks, databases } from '../data/evidence.ts';
+import { raw } from '../lib/links.ts';
+---
+<section class="eight wrap band" aria-labelledby="eight-title">
+  <div class="intro">
+    <h2 id="eight-title">The same damage in eight databases</h2>
+    <p>{blocks} damaged blocks for each, and nobody had a standby. An error is a good answer here. We counted wrong answers that came without one. <a href={raw('2026-12-27-damaged-files-eight-databases.json')}>Raw data</a></p>
+  </div>
+  <table>
+    <thead><tr><th scope="col">Database</th><th scope="col">Wrong, without an error</th><td aria-hidden="true">{blocks} blocks</td></tr></thead>
+    <tbody>
+      {databases.map((d) => <tr class={d.wrong ? 'wrong' : 'none'}><th scope="row">{d.name}</th><td class="count">{d.wrong}</td><td class="bar" aria-hidden="true"><i style={`width:max(${(d.wrong / blocks * 100).toFixed(2)}%, ${d.wrong ? 2 : 0}px)`}></i></td></tr>)}
+    </tbody>
+  </table>
+  <p class="aside">Damage to something that no query reads, such as an old version of a row, changes no answer and does not count as wrong.</p>
+</section>

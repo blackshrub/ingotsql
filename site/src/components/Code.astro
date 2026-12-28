@@ -1,0 +1,6 @@
+---
+interface Props { text: string; label: string }
+const { text, label } = Astro.props;
+const parts = text.trim().split(/("[^"]*")/);      // a line may break between two arguments, and not inside one
+---
+<div class="code"><pre tabindex="0" aria-label={label}><code>{parts.map((part) => part.startsWith('"') ? <span class="whole">{part}</span> : part)}</code></pre><button class="copy with-script" type="button" aria-live="polite">Copy</button></div>

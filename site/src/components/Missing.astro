@@ -1,0 +1,24 @@
+---
+import { file } from '../lib/links.ts';
+const missing = [
+  ['Nobody from outside has reviewed it,', 'and it has held no production data so far.'],
+  ['There is no release yet.', 'You build it from the source, and we do not promise yet how soon a security fix of PostgreSQL arrives here.'],
+  ['It does not fail over by itself.', 'Your tools have to switch to the standby.'],
+  ['Thousands of connections need a pooler, such as PgBouncer.', 'With 10,000 direct ones, without huge pages, PostgreSQL and IngotSQL both ran out of 32 GB of memory.'],
+  ['12 checks in PostgreSQL’s recovery tests fail with our default settings,', 'and 33 more did not run after them. They expect that old WAL goes away at once, and IngotSQL keeps it for a minute. Without that minute all of them pass.'],
+  ['Some files have no fingerprint yet:', 'the WAL, the control file, the commit log and the free space map.'],
+  ['We cut the power of virtual machines with ext4,', 'not of real hardware.'],
+];
+---
+<section class="missing wrap band" aria-labelledby="missing-title">
+  <div>
+    <h2 id="missing-title">What is missing</h2>
+    <ul>{missing.map(([what, more]) => <li><strong>{what}</strong> {more}</li>)}</ul>
+    <p><a href="/evidence#not-proven">Everything that is not proven</a></p>
+  </div>
+  <div class="one">
+    <h2>One edition</h2>
+    <p>Everything is in the repository, our own code under <span class="whole">Apache-2.0</span>. We sell no edition with more in it.</p>
+    <p><a href={file('ROADMAP.md#one-edition')}>What others keep for paying customers, and when we plan to have it</a></p>
+  </div>
+</section>

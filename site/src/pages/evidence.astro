@@ -1,0 +1,35 @@
+---
+import Base from '../layouts/Base.astro';
+import Guide from '../components/Guide.astro';
+import Single from '../components/Single.astro';
+import { compiledContent, getHeadings } from '../../../evidence/claims.md';
+import { cost, move, n, powerCuts } from '../data/evidence.ts';
+import { damages, total, tried } from '../data/recording.ts';
+import { onSite, withoutTitle } from '../lib/doc.ts';
+const { postgresql: p, nine } = powerCuts;
+const rows: [what: string, theirs: string, ours: string, best: 'postgresql' | 'ingotsql' | 'close' | ''][] = [
+  [`${tried} damaged pages, with a standby`, `${total('postgresql', 'wrong')} wrong answers, ${total('postgresql', 'error')} errors`, `${total('ingotsql', 'right')} right answers`, 'ingotsql'],
+  [`${tried} damaged pages, without a standby`, `${total('postgresql', 'wrong')} wrong answers, ${total('postgresql', 'error')} errors`, `${total('alone', 'error')} errors`, 'ingotsql'],
+  ['Power cuts on a disk that forgets', `${p.count.right + p.count.alarm} of ${p.total} times right`, `${nine.count.right} of ${nine.total} times right`, 'ingotsql'],
+  ['400 power cuts on a disk that keeps its word', 'nothing lost', 'nothing lost', ''],
+  ['New orders per minute on one server', n(cost.orders.postgresql), n(cost.orders.ingotsql), 'close'],
+  ['Start after a power cut', `${n(cost.start.postgresql, 1)} s`, `${n(cost.start.ingotsql, 1)} s`, 'postgresql'],
+  [`Analytics, the ${cost.clickbench.questions} queries of ClickBench`, `${n(cost.clickbench.postgresql)} s`, `${n(cost.clickbench.ingotsql)} s`, 'postgresql'],
+  ['A running server moved there and back', 'not tested', `${n(move.confirmed)} transactions, none lost`, ''],
+];
+if (damages.length !== 6) throw new Error('six kinds of damage');
+const says = { postgresql: 'PostgreSQL is better', ingotsql: 'IngotSQL is better', close: `${n(cost.spread.less)}% less, and the rounds of one server differ more`, '': 'A tie' };
+---
+<Base title="IngotSQL: every claim with its test and its raw data" description="What was measured on IngotSQL and PostgreSQL 19.0, where IngotSQL is better, where it is a tie and where it loses, with the raw data and the commands to repeat it.">
+  <header class="title wrap"><h1>Every claim has its test and its raw data</h1></header>
+  <section class="ways measured wrap" aria-label="Summary">
+    <table class="cards">
+      <thead><tr><th>Measured</th><th>PostgreSQL 19.0</th><th>IngotSQL</th><th>Result</th></tr></thead>
+      <tbody>{rows.map(([what, theirs, ours, best]) => (
+        <tr><td>{what}</td><td data-of="PostgreSQL 19.0" class:list={{ best: best === 'postgresql' }}>{theirs}</td><td data-of="IngotSQL" class:list={{ best: best === 'ingotsql' }}>{ours}</td><td data-of="Result">{theirs === 'not tested' ? 'Nothing to compare' : says[best]}</td></tr>
+      ))}</tbody>
+    </table>
+  </section>
+  <Single />
+  <Guide html={onSite(withoutTitle(await compiledContent()), 'evidence')} headings={getHeadings()} />
+</Base>

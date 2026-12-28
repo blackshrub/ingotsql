@@ -1,0 +1,126 @@
+---
+// The first screen: damage a real page and see what both servers answer. Choosing works without a script, by the radio
+// buttons and :has(). The script draws the page and lets people change bytes of it.
+import Sign from './Sign.astro';
+import Stamp from './Stamp.astro';
+import { checks, DAMAGE_FILE, faults, last, pages, result, type Fault, type Server } from '../data/recording.ts';
+
+import { raw } from '../lib/links.ts';
+
+// The fingerprint is made of the header of the page: when that is unchanged, the checksum has to notice the damage.
+const noticed = (same: boolean) => (same ? 'The checksum does not fit' : 'This is not the page that was written last');
+const repaired = 'so IngotSQL used the standby’s copy and repaired the disk.';
+const seen = (same: boolean) => (same ? 'The header is the one that was written last, but the checksum does not fit.' : 'This is not the page that was written last.');
+
+const thousands = (answer: string) => Number(answer).toLocaleString('en-US');
+const wrong: Partial<Record<Fault, string>> = {
+  lost_write: 'The payment is gone.',
+  zeroed: 'PostgreSQL says that there is no account 1.',
+  misplaced_other_table: 'This is the amount of loan 1, from another table.',
+};
+function said(server: Server, fault: Fault) {
+  const r = result(server, fault);
+  if (fault === 'good') return { ...r, number: thousands(r.answer), head: 'Right.', text: '' };
+  if (r.outcome === 'error') return { ...r, number: 'Error', head: 'No answer.', text: 'The checksum noticed it, and the page stays damaged.' };
+  if (r.outcome === 'right') return { ...r, number: thousands(r.answer), head: 'Right.', text: `${noticed(checks(fault).same)}, ${repaired}` };
+  const spread = r.standby !== '1000' ? ` Now the standby says ${thousands(r.standby)} too.` : '';
+  return { ...r, number: r.answer ? thousands(r.answer) : '0 rows', head: 'Wrong, without an error.', text: `${wrong[fault]}${spread}` };
+}
+const why: Record<Fault, string> = {
+  good: 'The checksum fits the content.',
+  lost_write: 'The disk still has the page from before the payment. Its old checksum fits its old content.',
+  zeroed: 'A page of zeros counts as a page that nobody has used yet, so there is no checksum to look at.',
+  misplaced_other_table: 'The checksum knows the number of the page, and both tables have a page 0. It does not know the table.',
+  misplaced_same_table: 'The checksum knows the number of the page, and this one belongs in another place.',
+  torn: 'Half of the page is new and half is old, so the checksum does not fit.',
+  bitflip: '1,000 became 2,024 on the disk, so the checksum does not fit.',
+};
+const servers = [{ id: 'postgresql', name: 'PostgreSQL 19.0' }, { id: 'ingotsql', name: 'IngotSQL' }] as const;
+// An answer that is always the same stands still while the other one changes.
+const always = (server: Server) => { const all = faults.map((f) => said(server, f.id).number); return all.every((number) => number === all[0]) ? all[0] : ''; };
+const first: Fault = 'lost_write';
+const rules = faults.map((f) => `.bench:has([value=${f.id}]:checked) [data-fault=${f.id}]`).join(',');
+---
+<section class="bench wrap" aria-labelledby="bench-title">
+  <style is:inline set:html={`${rules}{opacity:1;visibility:visible;translate:none;transition:var(--in)}`}></style>
+  <fieldset class="faults">
+    <legend id="bench-title">Account 1 had 100 and got 900 more. What does the disk do with its 8&nbsp;kB page?</legend>
+    <div class="choices">
+      {faults.map((f) => <label><input type="radio" name="fault" value={f.id} checked={f.id === first} autocomplete="off" /><span>{f.label}</span></label>)}
+    </div>
+  </fieldset>
+
+  <div class="answers">
+    {servers.map((server) => (
+      <article class={`server ${server.id}`}>
+        <h3>{server.name}</h3>
+        {always(server.id) && <div class="answer right still"><p class="number"><span>{always(server.id)}</span></p></div>}
+        <div class="stack">
+          {faults.map((f) => { const s = said(server.id, f.id); return (
+            <div class={`answer ${s.outcome}`} data-fault={f.id}>
+              {!always(server.id) && <p class="number"><span>{s.number}</span></p>}
+              <p class="verdict"><strong>{s.head}</strong> {s.text} <a href={raw(DAMAGE_FILE)}>Same in {s.count} of {s.of} tests</a></p>
+            </div>
+          ); })}
+          <div class={`answer ${server.id === 'ingotsql' ? 'right' : 'error'}`} data-fault="own">
+            {!always(server.id) && <p class="number"><span>Error</span></p>}
+            <p class="verdict">{server.id === 'ingotsql'
+              ? <><strong>Right.</strong> <span class="if-same">{noticed(true)}</span><span class="if-other">{noticed(false)}</span>, {repaired}</>
+              : <><strong>No answer.</strong> The checksum noticed it, and the page stays damaged.</>}</p>
+          </div>
+        </div>
+      </article>
+    ))}
+  </div>
+  <div class="why">
+    <div class="sheet">
+      <h3>The page that the disk returns, byte by byte</h3>
+      <div class="paper"><div class="plate" data-plate><canvas width="1024" height="1024" data-page tabindex="0" role="application" aria-label="The 8,192 bytes of the page, 128 in each of 64 lines. The arrow keys choose a byte, and Enter flips a bit in it."></canvas></div></div>
+      <p class="aside" data-did aria-live="polite">The thicker the line, the higher the byte. A red byte is not the one that the server wrote. <span class="with-script">Choose a byte to flip a bit in it.</span></p>
+      <p class="reads with-script with-pointer" data-reads aria-live="polite">Point at a byte to read what it holds.</p>
+    </div>
+    <div class="look">
+      <h2>A wrong page can still fit its own checksum</h2>
+      <div class="check">
+        <div class="stack">
+          {[...faults.map((f) => ({ id: f.id, ...checks(f.id) })), null].map((c) => (
+            <div class="pair" data-fault={c ? c.id : 'own'}>
+              <p class="sum" data-stored={c ? undefined : ''}>{c && (c.id === 'zeroed' ? 'none' : c.stored)}</p>
+              <Sign same={c ? c.fits : false} />
+              <p class="sum" data-needs={c ? undefined : ''}>{c && (c.id === 'zeroed' ? 'none' : c.computed)}</p>
+              <small>kept in the page</small><small>computed from it</small>
+            </div>
+          ))}
+        </div>
+        <div>
+          <h3>PostgreSQL: the checksum in the page</h3>
+          <div class="stack">
+            {faults.map((f) => <p data-fault={f.id}>{why[f.id]} {checks(f.id).fits ? <b class={f.id === 'good' ? 'fine' : 'bad'}>{f.id === 'good' ? 'Accepted.' : 'Accepted, although it is wrong.'}</b> : <b>Refused.</b>}</p>)}
+            <p data-fault="own">You changed the content, so the checksum does not fit. <b>Refused.</b></p>
+          </div>
+        </div>
+      </div>
+      <div class="check">
+        <div class="pair prints">
+          <Stamp print={last} id="k" />
+          <Sign same={false} />
+          <Stamp print={checks(first).print} id="c" came />
+          <small>kept outside it</small><small class="with-script">made from the page</small>
+        </div>
+        <div>
+          <h3>IngotSQL: also the fingerprint outside the page</h3>
+          <div class="stack">
+            {faults.map((f) => <p data-fault={f.id}>{f.id === 'good'
+              ? <>This is the page that was written last. <b class="fine">Accepted.</b></>
+              : <>{seen(checks(f.id).same)} <b class="fine">Refused, and the standby sends the right one.</b></>}</p>)}
+            <p data-fault="own"><span class="if-same">{seen(true)}</span><span class="if-other">{seen(false)}</span> <b class="fine">Refused, and the standby sends the right one.</b></p>
+          </div>
+        </div>
+      </div>
+      <p class="aside with-script">Your browser does both checks on this real page, as the two servers do. The round stamps are pictures of two fingerprints: every version of a page has its own. A fingerprint is made of the checksum and the page’s place in the log (LSN).</p>
+    </div>
+  </div>
+  <p class="unseen" aria-live="polite" data-live></p>
+  <script type="application/json" data-pages set:html={JSON.stringify({ last, pages })}></script>
+</section>
+<script src="../scripts/bench.ts"></script>

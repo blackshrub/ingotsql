@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ingotsql.com/sitemap.txt

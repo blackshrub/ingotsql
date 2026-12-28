@@ -1,0 +1,13 @@
+---
+import Mark from './Mark.astro';
+import { REPO } from '../lib/links.ts';
+const here = Astro.url.pathname.replace(/\/$/, '') || '/';
+const places = [['/switch', 'Switch'], ['/evidence', 'Evidence'], ['/#speed', 'Speed'], ['/#try', 'Try it']];
+---
+<header class="top wrap">
+  <a class="brand" href="/" aria-label="IngotSQL, home"><Mark /><span>IngotSQL</span></a>
+  <nav aria-label="Main">
+    {places.map(([to, name]) => <a href={to} aria-current={here === to ? 'page' : undefined}>{name}</a>)}
+    <a href={REPO}>GitHub</a>
+  </nav>
+</header>
