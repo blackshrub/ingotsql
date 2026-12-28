@@ -20,7 +20,7 @@ const rows: [what: string, theirs: string, ours: string, best: 'postgresql' | 'i
 if (damages.length !== 6) throw new Error('six kinds of damage');
 const says = { postgresql: 'PostgreSQL is better', ingotsql: 'IngotSQL is better', close: `${n(cost.spread.less)}% less, and the rounds of one server differ more`, '': 'A tie' };
 ---
-<Base title="IngotSQL: every claim with its test and its raw data" description="What was measured on IngotSQL and PostgreSQL 19.0, where IngotSQL is better, where it is a tie and where it loses, with the raw data and the commands to repeat it.">
+<Base title="IngotSQL and PostgreSQL 19 compared: every test and its raw data" description="What was measured on IngotSQL and PostgreSQL 19.0, where IngotSQL is better, where it is a tie and where it loses, with the raw data and the commands to repeat it.">
   <header class="title wrap"><h1>Every claim has its test and its raw data</h1></header>
   <section class="ways measured wrap" aria-label="Summary">
     <table class="cards">

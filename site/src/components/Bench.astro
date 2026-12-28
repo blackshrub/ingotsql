@@ -118,6 +118,7 @@ const rules = faults.map((f) => `.bench:has([value=${f.id}]:checked) [data-fault
         </div>
       </div>
       <p class="aside with-script">Your browser does both checks on this real page, as the two servers do. The round stamps are pictures of two fingerprints: every version of a page has its own. A fingerprint is made of the checksum and the page’s place in the log (LSN).</p>
+      <p class="aside">On the server that you have today: <a href="/data-checksums">turn on checksums and see what they miss</a>, or <a href="/invalid-page-in-block">fix the error “invalid page in block”</a>.</p>
     </div>
   </div>
   <p class="unseen" aria-live="polite" data-live></p>

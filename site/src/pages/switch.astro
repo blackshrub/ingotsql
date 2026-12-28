@@ -6,7 +6,7 @@ import { compiledContent, getHeadings } from '../../../docs/switch.md';
 import { firstTable, onSite, withoutTitle } from '../lib/doc.ts';
 const { before, table, after } = firstTable(withoutTitle(await compiledContent()));
 ---
-<Base title="Switch from PostgreSQL to IngotSQL, and back" description="IngotSQL runs next to the PostgreSQL server that you have, compares every table with it, and takes over with one restart. Then your old server follows and is the way back.">
+<Base title="Migrate from PostgreSQL 15–19 to IngotSQL, and back" description="IngotSQL runs next to your PostgreSQL server, from version 15 on, compares every table with it and takes over with one restart. Your old server is the way back.">
   <header class="title wrap">
     <h1>Switch to IngotSQL, and back</h1>
     <div class="prose" set:html={onSite(before, 'docs')} />

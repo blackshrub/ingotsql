@@ -1,0 +1,868 @@
+
+== postgres (PostgreSQL) 19.0
+accounts: 100000 rows, 710 pages, 141 rows in page 5, file base/5/16384; a standby follows
+
+== One bit of page 5 of the table is wrong
+=> SELECT count(*) FROM accounts;
+    ERROR:  invalid page in block 5 of relation "base/5/16384"
+pass the query ends with the error 
+=> SELECT datname, checksum_failures, checksum_last_failure FROM pg_stat_database
+WHERE checksum_failures > 0;
+     datname  | checksum_failures |     checksum_last_failure     
+    ----------+-------------------+-------------------------------
+     postgres |                 1 | 2026-12-28 05:07:19.994439+00
+    (1 row)
+pass the server counts it 
+=> SELECT oid::regclass AS name, relkind FROM pg_class
+WHERE oid = pg_filenode_relation(1663, 16384);
+       name   | relkind 
+    ----------+---------
+     accounts | r
+    (1 row)
+pass the number in the error leads to the table 
+=> SELECT datname FROM pg_database WHERE oid = 5;
+     datname  
+    ----------
+     postgres
+    (1 row)
+pass the number before it to the database 
+$ export PGDATABASE=shop
+
+
+== A copy of everything, the damaged page too
+$ pg_basebackup --no-verify-checksums --format=tar -D /mnt/other-disk/damaged
+
+pass the copy is made while the server runs 
+pass the damaged page is in it as it is 
+pass without the option it ends with an error pg_basebackup: error: checksum error occurred
+pass and the copy that it leaves does not start FATAL:  could not locate required checkpoint record at 0/08000080
+$ pg_basebackup --target=blackhole -X none
+    WARNING:  checksum verification failed in file "./base/5/16384", block 5: calculated 8EC1 but expected D63B
+    WARNING:  file "./base/5/16384" has a total of 1 checksum verification failure
+    NOTICE:  WAL archiving is not enabled; you must ensure that all required WAL segments are copied through other means to complete the backup
+    WARNING:  1 total checksum verification failure
+    pg_basebackup: error: checksum error occurred
+pass the look at every page names page 5 and nothing else 
+
+== Which rows can still be read, and which are missing
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+    NOTICE:  page 5: invalid page in block 5 of relation "base/5/16384"
+pass it names page 5 and no other, and reads all other rows 
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+
+=> SELECT count(*) FROM missing_rows;
+     count 
+    -------
+       141
+    (1 row)
+=> SELECT count(*), min(id), max(id) FROM missing_rows;
+     count | min  | max  
+    -------+------+------
+       141 | 1412 | 1692
+    (1 row)
+pass the primary key still knows which rows are missing ['141', '1412', '1692']
+(meanwhile somebody changes a row, adds one and deletes one)
+
+== The missing rows from the standby, or from the backup
+=> SELECT state, pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS bytes_behind
+FROM pg_stat_replication;
+       state   | bytes_behind 
+    -----------+--------------
+     streaming |            0
+    (1 row)
+pass the standby streams and has replayed everything 
+=> CREATE UNLOGGED TABLE found_rows (LIKE accounts);
+
+$ psql -h standby -c "COPY (SELECT * FROM accounts
+    WHERE ctid >= '(5,0)' AND ctid < '(6,0)') TO STDOUT" |
+  psql -h primary -c "COPY found_rows FROM STDIN"
+    COPY 141
+pass the standby gives all rows of the page 141|67500341900672034503
+$ pg_dump -h primary -t missing_rows | psql -q -h backup
+     set_config 
+    ------------
+     
+    (1 row)
+$ psql -h backup -c "COPY (SELECT * FROM accounts
+    WHERE (id) IN (SELECT id FROM missing_rows)) TO STDOUT" |
+  psql -h primary -c "COPY found_rows FROM STDIN"
+    COPY 141
+pass the backup gives the same rows 
+
+== Clear the damaged page and put the rows back
+=> BEGIN;
+SET LOCAL zero_damaged_pages = on;
+CLUSTER accounts USING accounts_pkey;
+INSERT INTO accounts OVERRIDING SYSTEM VALUE
+  SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+COMMIT;
+    WARNING:  invalid page in block 5 of relation "base/5/16384"; zeroing out page
+pass it says which page it leaves out, and the rows are back 
+pass policies, permissions, triggers, foreign keys, the view and the publication are as before (t,,10,{fillfactor=90},t)|{teller=r/postgres} {teller=r/postgres}|1|3|1|1
+pass the changes made meanwhile are there too 
+=> SELECT id FROM missing_rows EXCEPT SELECT id FROM accounts;
+     id 
+    ----
+    (0 rows)
+pass no row is missing any more 
+pass the trigger ran for these rows, and a subscriber gets them a second time 
+=> DROP FUNCTION IF EXISTS readable_rows;
+DROP TABLE IF EXISTS missing_rows, known_rows, found_rows;
+
+pass the helpers are gone 
+pass a backup that checks every page ends without an error 
+pass and so does pg_dump 
+$ pg_checksums --check -D /var/lib/postgresql/19/main
+    Checksum operation completed
+    Files scanned:   1573
+    Blocks scanned:  8936
+    Bad checksums:  0
+    Data checksum version: 1
+pass no page of the server is damaged 
+pass a generated column needs a list of the others ERROR:  cannot insert a non-DEFAULT value into column "twice"
+pass and then goes in, with its identity 1 2, 2 4, 3 6
+
+== Instead of a repair: move to a standby, here one that was made from the backup and all WAL since then
+$ pg_dump -h standby -t accounts -f /dev/null
+
+pass the standby reads the whole table without an error 
+pass the primary cannot do that 
+$ pg_controldata -D /var/lib/postgresql/19/main | grep 'Latest checkpoint location'
+psql -h standby -c "SELECT pg_last_wal_replay_lsn()"
+    Latest checkpoint location:           0/06030750
+     pg_last_wal_replay_lsn 
+    ------------------------
+     0/060307D0
+    (1 row)
+pass the standby has received everything when the primary has stopped 
+=> SELECT pg_promote();
+     pg_promote 
+    ------------
+     t
+    (1 row)
+pass it has all rows, the last change too, and takes new ones 
+
+== The damaged page itself, in the copy
+$ pg_basebackup --no-verify-checksums --format=tar -D /mnt/other-disk/damaged
+
+$ mkdir -m 700 /var/lib/postgresql/19/copy
+tar -xf /mnt/other-disk/damaged/base.tar -C /var/lib/postgresql/19/copy
+tar -xf /mnt/other-disk/damaged/pg_wal.tar -C /var/lib/postgresql/19/copy/pg_wal
+
+=> SET ignore_checksum_failure = on;
+SELECT * FROM accounts WHERE ctid >= '(5,0)' AND ctid < '(6,0)';
+    WARNING:  ignoring checksum failure in block 5 of relation "base/5/16384"
+      id  |     owner     | balance 
+    ------+---------------+---------
+     1412 | bustomer 1412 |    1000
+     1414 | customer 1414 |    1000
+     1416 | customer 1416 |    1000
+    (139 more lines)
+pass ignore_checksum_failure gives all rows of the page, and one of them is wrong {'1412 | bustomer 1412 | 1000'} instead of {'1412 | customer 1412 | 1000'}
+$ pg_waldump --quiet --save-fullpage=/mnt/other-disk/pages \
+  --relation=1663/5/16384 --block=5 --path=/var/lib/postgresql/19/main/pg_wal \
+  000000010000000000000001 000000010000000000000003
+
+pass the WAL has whole pages of the table ['00000001-00000000-06002108.1663.5.16384.0_vm', '00000001-00000000-06002108.1663.5.16384.5_main', '00000001-00000000-06007F98.1663.5.16384.5_main', '00000001-00000000-06009CD8.1663.5.16384.0_vm']
+pass the copy has the damaged page 
+$ dd if="$(ls /mnt/other-disk/pages/*_main | tail -n 1)" bs=8192 seek=5 conv=notrunc \
+  of=/var/lib/postgresql/19/copy/base/5/16384
+    1+0 records in
+    1+0 records out
+    8192 bytes (8.2 kB, 8.0 KiB) copied, 0.0001197 s, 68.4 MB/s
+=> SET ignore_checksum_failure = on;
+SELECT * FROM accounts WHERE ctid >= '(5,0)' AND ctid < '(6,0)';
+    WARNING:  ignoring checksum failure in block 5 of relation "base/5/16384"
+    WARNING:  page is not marked all-visible but visibility map bit is set
+      id  |     owner     | balance 
+    ------+---------------+---------
+    (142 more lines)
+pass with the page from the WAL every row is right, the last change too 141 rows
+
+== The two settings that read a damaged page
+=> SET ignore_checksum_failure = on;
+SELECT * FROM accounts WHERE ctid >= '(5,0)' AND ctid < '(6,0)';
+    WARNING:  ignoring checksum failure in block 5 of relation "base/5/16384"
+      id  |     owner     | balance 
+    ------+---------------+---------
+    (142 more lines)
+pass then every other session reads the damaged page without an error 100000
+pass until a restart 
+=> SET zero_damaged_pages = on;
+SELECT count(*) FROM accounts;
+    WARNING:  invalid page in block 5 of relation "base/5/16384"; zeroing out page
+     count 
+    -------
+     99859
+    (1 row)
+pass zero_damaged_pages leaves the rows of the page out 
+pass then every other session gets the smaller number without an error 99859
+=> SELECT balance FROM accounts WHERE id = 1412;
+     balance 
+    ---------
+    (0 rows)
+pass a question for a lost row finds nothing, also without an error 
+pass until a restart 
+pass but the index has forgotten the row that was asked for 140|0
+pass with a broken header ignore_checksum_failure does not help ERROR:  invalid page in block 5 of relation "base/5/16384"
+
+== Three damaged pages in a table with a trigger and a subscriber
+=> SELECT count(*) FROM accounts;
+    ERROR:  3 invalid pages among blocks 31..46 of relation "base/5/16384"
+    DETAIL:  Block 40 held the first invalid page.
+    HINT:  See server log for the other 2 invalid block(s).
+pass one error can stand for several pages 
+pass and the log names each of them 
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+    NOTICE:  page 40: invalid page in block 40 of relation "base/5/16384"
+    NOTICE:  page 41: invalid page in block 41 of relation "base/5/16384"
+    NOTICE:  page 43: invalid page in block 43 of relation "base/5/16384"
+pass the function names all three 
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+
+=> CREATE UNLOGGED TABLE found_rows (LIKE accounts);
+
+pass a range of pages has the missing rows and others 2256 rows, 423 are missing
+=> BEGIN;
+SET LOCAL zero_damaged_pages = on;
+CLUSTER accounts USING accounts_pkey;
+SET LOCAL session_replication_role = replica;
+ALTER PUBLICATION pub DROP TABLE accounts;
+INSERT INTO accounts OVERRIDING SYSTEM VALUE
+  SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+ALTER PUBLICATION pub ADD TABLE accounts;
+COMMIT;
+    WARNING:  invalid page in block 40 of relation "base/5/16384"; zeroing out page
+    WARNING:  invalid page in block 41 of relation "base/5/16384"; zeroing out page
+    WARNING:  invalid page in block 43 of relation "base/5/16384"; zeroing out page
+pass the same box repairs all of them 
+pass no trigger ran, and the subscriber gets nothing 
+pass after it both work as before 
+
+== The box breaks off, and is run again
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+    NOTICE:  page 5: invalid page in block 5 of relation "base/5/16384"
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+
+=> BEGIN;
+SET LOCAL zero_damaged_pages = on;
+CLUSTER accounts USING accounts_pkey;
+INSERT INTO accounts OVERRIDING SYSTEM VALUE
+  SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+COMMIT;
+    WARNING:  invalid page in block 5 of relation "base/5/16384"; zeroing out page
+    ERROR:  relation "found_rows" does not exist
+    LINE 2:   SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+                            ^
+pass without found_rows it ends with an error 
+pass the server then takes the page for an empty one 99859
+pass until a restart 
+pass but the index has forgotten the lost rows, so a second list is empty 0
+=> CREATE UNLOGGED TABLE found_rows (LIKE accounts);
+
+$ pg_dump -h primary -t missing_rows | psql -q -h backup
+     set_config 
+    ------------
+     
+    (1 row)
+$ psql -h backup -c "COPY (SELECT * FROM accounts
+    WHERE (id) IN (SELECT id FROM missing_rows)) TO STDOUT" |
+  psql -h primary -c "COPY found_rows FROM STDIN"
+    COPY 141
+=> BEGIN;
+SET LOCAL zero_damaged_pages = on;
+CLUSTER accounts USING accounts_pkey;
+INSERT INTO accounts OVERRIDING SYSTEM VALUE
+  SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+COMMIT;
+
+pass with the first list the second try brings all rows back 
+
+== The list while others write
+pass in one view of the table it has every row 100000 of 100000
+pass without the first line of the box it does not 96173 of 100000
+
+== The page was changed after the last VACUUM
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+    NOTICE:  page 5: invalid page in block 5 of relation "base/5/16384"
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+    ERROR:  invalid page in block 5 of relation "base/5/16384"
+pass the list of the missing rows ends with the same error 
+=> CREATE UNLOGGED TABLE found_rows (LIKE accounts);
+
+$ pg_dump -h primary -t known_rows | psql -q -h backup
+psql -h backup -c "CREATE UNLOGGED TABLE missing_rows AS
+    SELECT id FROM accounts EXCEPT SELECT id FROM known_rows"
+     set_config 
+    ------------
+     
+    (1 row)
+    
+    SELECT 142
+$ psql -h backup -c "COPY (SELECT * FROM accounts
+    WHERE (id) IN (SELECT id FROM missing_rows)) TO STDOUT" |
+  psql -h primary -c "COPY found_rows FROM STDIN"
+    COPY 142
+pass the backup gives the rows as they were then, and the deleted one 142|1|1
+
+== A page of a TOAST table, in a table with long values
+=> SELECT oid::regclass AS name, relkind FROM pg_class
+WHERE oid = pg_filenode_relation(1663, 16410);
+              name           | relkind 
+    -------------------------+---------
+     pg_toast.pg_toast_16405 | t
+    (1 row)
+pass it is a TOAST table 
+=> SELECT oid::regclass AS name FROM pg_class
+WHERE reltoastrelid = pg_filenode_relation(1663, 16410);
+       name   
+    ----------
+     accounts
+    (1 row)
+pass it belongs to the table accounts 
+=> CREATE UNLOGGED TABLE missing_rows AS SELECT id FROM accounts WITH NO DATA;
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT ctid, id FROM accounts LOOP
+    BEGIN
+      PERFORM length(a::text) FROM accounts a WHERE a.ctid = r.ctid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      INSERT INTO missing_rows SELECT id FROM accounts a WHERE a.ctid = r.ctid;
+    END;
+  END LOOP;
+END $$;
+
+=> SELECT count(*), min(id), max(id) FROM missing_rows;
+     count | min | max 
+    -------+-----+-----
+         1 |  21 |  21
+    (1 row)
+pass a few rows have a value that cannot be read 1
+=> CREATE UNLOGGED TABLE found_rows (LIKE accounts);
+
+$ pg_dump -h primary -t missing_rows | psql -q -h backup
+     set_config 
+    ------------
+     
+    (1 row)
+$ psql -h backup -c "COPY (SELECT * FROM accounts
+    WHERE (id) IN (SELECT id FROM missing_rows)) TO STDOUT" |
+  psql -h primary -c "COPY found_rows FROM STDIN"
+    COPY 1
+(the backup does not have row 21)
+=> SET zero_damaged_pages = on;
+UPDATE accounts a SET body = f.body FROM found_rows f WHERE (a.id) = (f.id);
+VACUUM FULL accounts;
+RESET zero_damaged_pages;
+    WARNING:  invalid page in block 20 of relation "base/16404/16410"; zeroing out page
+    ERROR:  missing chunk number 0 for toast value 16434 in pg_toast_16405
+pass a value that the backup does not have stops it 
+=> UPDATE accounts SET body = '(lost)' WHERE (id) IN
+  (SELECT id FROM missing_rows EXCEPT SELECT id FROM found_rows);
+
+=> SET zero_damaged_pages = on;
+UPDATE accounts a SET body = f.body FROM found_rows f WHERE (a.id) = (f.id);
+VACUUM FULL accounts;
+RESET zero_damaged_pages;
+
+pass with something in its place the others are right again 
+=> DROP FUNCTION IF EXISTS readable_rows;
+DROP TABLE IF EXISTS missing_rows, known_rows, found_rows;
+    NOTICE:  function readable_rows() does not exist, skipping
+    NOTICE:  table "known_rows" does not exist, skipping
+pass the helpers are gone there too 
+pass no page of the server is damaged 
+
+== One bit of a page of the index is wrong
+=> SELECT balance FROM accounts WHERE id = 3128;
+    ERROR:  invalid page in block 6 of relation "base/5/16392"
+pass the query ends with the same error 
+=> SELECT oid::regclass AS name, relkind FROM pg_class
+WHERE oid = pg_filenode_relation(1663, 16392);
+         name      | relkind 
+    ---------------+---------
+     accounts_pkey | i
+    (1 row)
+pass this time the number leads to an index 
+=> REINDEX INDEX CONCURRENTLY accounts_pkey;
+
+pass the new index is good and no row is lost 
+
+== The last 10 pages of the table are missing in the file
+=> SELECT count(*) FROM accounts;
+     count 
+    -------
+     98700
+    (1 row)
+pass the table counts fewer rows and gives no error 98700
+=> SELECT balance FROM accounts WHERE id = 200000;
+    ERROR:  could not read blocks 709..709 in file "base/5/16384": read only 0 of 8192 bytes
+pass asked for by its key, a missing row gives the error 
+$ pg_checksums --check -D /var/lib/postgresql/19/main
+    Checksum operation completed
+    Files scanned:   1572
+    Blocks scanned:  8901
+    Bad checksums:  0
+    Data checksum version: 1
+pass pg_checksums finds nothing 
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+
+=> SELECT count(*), min(id), max(id) FROM missing_rows;
+     count |  min   |  max   
+    -------+--------+--------
+      1300 | 197402 | 200000
+    (1 row)
+pass the primary key knows which rows are missing 
+=> CREATE UNLOGGED TABLE found_rows (LIKE accounts);
+
+$ pg_dump -h primary -t missing_rows | psql -q -h backup
+     set_config 
+    ------------
+     
+    (1 row)
+$ psql -h backup -c "COPY (SELECT * FROM accounts
+    WHERE (id) IN (SELECT id FROM missing_rows)) TO STDOUT" |
+  psql -h primary -c "COPY found_rows FROM STDIN"
+    COPY 1300
+=> BEGIN;
+SET LOCAL zero_damaged_pages = on;
+CLUSTER accounts USING accounts_pkey;
+INSERT INTO accounts OVERRIDING SYSTEM VALUE
+  SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+COMMIT;
+    ERROR:  could not read blocks 700..700 in file "base/5/16384": read only 0 of 8192 bytes
+    ERROR:  current transaction is aborted, commands ignored until end of transaction block
+pass the box stops at an index that leads to pages that are gone 
+=> REINDEX TABLE accounts;
+
+=> BEGIN;
+SET LOCAL zero_damaged_pages = on;
+CLUSTER accounts USING accounts_pkey;
+INSERT INTO accounts OVERRIDING SYSTEM VALUE
+  SELECT * FROM found_rows ON CONFLICT DO NOTHING;
+COMMIT;
+
+pass after a REINDEX it brings the rows back 
+=> SELECT * FROM accounts WHERE id = 200000;
+       id   |    owner     | balance 
+    --------+--------------+---------
+     301300 | new customer |       5
+    (1 row)
+pass after new rows the question for a lost one is answered with a new one 
+=> REINDEX TABLE accounts;
+
+=> SELECT balance FROM accounts WHERE id = 200000;
+     balance 
+    ---------
+    (0 rows)
+pass after REINDEX the error is gone, and so is the row 
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+
+=> SELECT count(*), min(id), max(id) FROM missing_rows;
+     count | min | max 
+    -------+-----+-----
+         0 |     |    
+    (1 row)
+pass and nothing knows any more that rows are missing 
+=> SELECT * FROM payments p
+WHERE NOT EXISTS (SELECT FROM accounts a WHERE (a.id) = (p.account));
+     account 
+    ---------
+      200000
+    (1 row)
+pass a row of another table still refers to a lost one 
+pass and a restore of a pg_dump fails there set_config 
+=> SELECT count(*) FROM accounts;
+     count 
+    -------
+     20000
+    (1 row)
+pass with wide rows a plain count looks right, because it reads the index 
+=> CREATE UNLOGGED TABLE known_rows AS SELECT id FROM accounts WITH NO DATA;
+
+CREATE FUNCTION readable_rows() RETURNS SETOF known_rows LANGUAGE plpgsql AS $$
+BEGIN
+  FOR p IN 0 .. pg_relation_size('accounts') / 8192 - 1 LOOP
+    BEGIN
+      RETURN QUERY SELECT id FROM accounts
+        WHERE ctid >= format('(%s,0)', p)::tid AND ctid < format('(%s,0)', p + 1)::tid;
+    EXCEPTION WHEN data_corrupted OR io_error THEN
+      RAISE NOTICE 'page %: %', p, SQLERRM;
+    END;
+  END LOOP;
+END $$;
+
+=> BEGIN ISOLATION LEVEL REPEATABLE READ;
+INSERT INTO known_rows SELECT * FROM readable_rows();
+COMMIT;
+
+=> BEGIN;
+SET LOCAL enable_seqscan = off;
+SET LOCAL enable_bitmapscan = off;
+CREATE UNLOGGED TABLE missing_rows AS
+  SELECT id FROM accounts EXCEPT SELECT id FROM known_rows;
+COMMIT;
+
+=> SELECT count(*), min(id), max(id) FROM missing_rows;
+     count |  min  |  max  
+    -------+-------+-------
+       116 | 19885 | 20000
+    (1 row)
+pass the list of the missing rows is right there too 116
+
+== Which program finds which damage: ten pages of a table and ten pages of its index for each kind
+$ pg_amcheck --all --install-missing --heapallindexed
+
+pass nothing is wrong before the damage 
+$ pg_amcheck --all --install-missing --heapallindexed --parent-check
+    NOTICE:  extension "amcheck" already exists, skipping
+    NOTICE:  extension "amcheck" already exists, skipping
+    NOTICE:  extension "amcheck" already exists, skipping
+    NOTICE:  extension "amcheck" already exists, skipping
+pass nothing is wrong before the damage 
+table | a page with one wrong bit               | pg_checksums names 10 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  invalid page in block 5 of relation "base/5/16384"
+table | a page of which only a part was written | pg_checksums names 10 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  invalid page in block 5 of relation "base/5/16384"
+table | another page of the same file           | pg_checksums names 10 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  invalid page in block 5 of relation "base/5/16384"
+table | a page of another file                  | pg_checksums names  0 of 10 | asked by key: 0 right, 0 errors, 10 wrong | pg_amcheck: finds it ERROR:  heap tuple (5,1) from table "accounts" lacks matching index tuple within index "accounts_pkey"
+table | only zeros                              | pg_checksums names  0 of 10 | asked by key: 0 right, 0 errors, 10 wrong | pg_amcheck: finds nothing 
+table | the page from before the last write     | pg_checksums names  0 of 10 | asked by key: 0 right, 0 errors, 10 wrong | pg_amcheck: finds nothing 
+index | a page with one wrong bit               | pg_checksums names 10 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  invalid page in block 12 of relation "base/5/16392"
+index | a page of which only a part was written | pg_checksums names 10 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  invalid page in block 12 of relation "base/5/16392"
+index | another page of the same file           | pg_checksums names 10 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  invalid page in block 12 of relation "base/5/16392"
+index | a page of another file                  | pg_checksums names  0 of 10 | asked by key: 0 right, 0 errors, 10 wrong | pg_amcheck: finds it ERROR:  cross page item order invariant violated for index "accounts_pkey"
+index | only zeros                              | pg_checksums names  0 of 10 | asked by key: 0 right, 10 errors, 0 wrong | pg_amcheck: finds it ERROR:  index "accounts_pkey" contains unexpected zero page at block 12
+index | the page from before the last write     | pg_checksums names  0 of 10 | asked by key: 0 right, 0 errors, 10 wrong | pg_amcheck: finds it ERROR:  heap tuple (709,32) from table "accounts" lacks matching index tuple within index "accounts_pkey"
+| A page with one wrong bit | 10 of 10 | finds it | finds it | 10 errors |
+| A page of which only a part was written | 10 of 10 | finds it | finds it | 10 errors |
+| Another page of the same file | 10 of 10 | finds it | finds it | 10 errors |
+| A page of another file | 0 of 10 | finds it | finds it | 10 wrong answers |
+| Only zeros | 0 of 10 | finds nothing | finds it | 10 wrong answers |
+| The page from before the last write | 0 of 10 | finds nothing | finds it | 10 wrong answers |
+pass pg_amcheck with --parent-check finds the same kinds [True, True, True, True, True, True, True, True, True, True, True, True]
+pass pg_checksums finds the first three kinds and none of the last three 
+
+== Turning checksums on writes a fitting checksum on a damaged page too
+$ pg_checksums --disable -D /var/lib/postgresql/19/main
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums disabled in cluster
+$ pg_checksums --enable -D /var/lib/postgresql/19/main
+    Checksum operation completed
+    Files scanned:   1572
+    Blocks scanned:  8911
+    Files written:  1
+    Blocks written: 1
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums enabled in cluster
+pass it reports no damage 
+$ pg_checksums --check -D /var/lib/postgresql/19/main
+    Checksum operation completed
+    Files scanned:   1572
+    Blocks scanned:  8911
+    Bad checksums:  0
+    Data checksum version: 1
+pass and finds none afterwards 
+pass the wrong value is read without an error bustomer 1412
+$ pg_dumpall -f /dev/null
+pg_amcheck --all --install-missing --heapallindexed
+    pg_dumpall: error: could not fsync file "/dev/null": Invalid argument
+pass a changed letter is found by neither of them 
+
+== Checksums at the standby first, then a change of roles
+$ pg_checksums --disable -D /var/lib/postgresql/19/main
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums disabled in cluster
+$ pg_checksums --enable -D /var/lib/postgresql/19/main
+    Checksum operation completed
+    Files scanned:   1572
+    Blocks scanned:  8911
+    Files written:  0
+    Blocks written: 0
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums enabled in cluster
+pass the standby gets its checksums while the primary works 
+pass it takes what it has missed 
+$ pg_controldata -D /var/lib/postgresql/19/main | grep 'Latest checkpoint location'
+psql -h standby -c "SELECT pg_last_wal_replay_lsn()"
+    Latest checkpoint location:           0/06170958
+     pg_last_wal_replay_lsn 
+    ------------------------
+     0/061709D8
+    (1 row)
+pass nothing is left behind 
+=> SELECT pg_promote();
+     pg_promote 
+    ------------
+     t
+    (1 row)
+=> SELECT pg_create_physical_replication_slot('old_primary');
+     pg_create_physical_replication_slot 
+    -------------------------------------
+     (old_primary,)
+    (1 row)
+$ pg_checksums --enable -D /var/lib/postgresql/19/main
+touch /var/lib/postgresql/19/main/standby.signal
+    Checksum operation completed
+    Files scanned:   1572
+    Blocks scanned:  8911
+    Files written:  2
+    Blocks written: 201
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums enabled in cluster
+pass the old primary follows the new one 
+pass no page of either has a wrong checksum 
+
+== How much WAL the first look at new rows writes
+with checksums: 4345560 bytes of WAL for a table of 5292032 bytes
+without checksums: 0 bytes of WAL for a table of 5242880 bytes
+pass checksums make the WAL larger {'with': 4345560, 'without': 0}
+
+== Turning checksums on
+=> SHOW data_checksums;
+     data_checksums 
+    ----------------
+     on
+    (1 row)
+$ pg_checksums --check -D /var/lib/postgresql/19/main
+    pg_checksums: error: cluster must be shut down
+pass not while the server runs 
+=> SELECT pg_enable_data_checksums();
+    ERROR:  function pg_enable_data_checksums() does not exist
+    LINE 1: SELECT pg_enable_data_checksums();
+                   ^
+    DETAIL:  There is no function of that name.
+pass PostgreSQL 19.0 has no function for it 
+the old server: postgres (PostgreSQL) 17.12
+$ /usr/lib/postgresql/19/bin/initdb -D /var/lib/postgresql/19/main
+
+    (25 more lines)
+$ /usr/lib/postgresql/19/bin/pg_upgrade --check \
+  -b /usr/lib/postgresql/17/bin -B /usr/lib/postgresql/19/bin \
+  -d /var/lib/postgresql/17/main -D /var/lib/postgresql/19/main
+    Performing Consistency Checks
+    -----------------------------
+    Checking cluster versions                                     ok
+    
+    old cluster does not use data checksums but the new one does
+    Failure, exiting
+pass pg_upgrade refuses a cluster without checksums 
+$ /usr/lib/postgresql/19/bin/initdb -D /var/lib/postgresql/19/main --no-data-checksums
+
+    (25 more lines)
+$ /usr/lib/postgresql/19/bin/pg_upgrade --check \
+  -b /usr/lib/postgresql/17/bin -B /usr/lib/postgresql/19/bin \
+  -d /var/lib/postgresql/17/main -D /var/lib/postgresql/19/main
+    Performing Consistency Checks
+    -----------------------------
+    Checking cluster versions                                     ok
+    Checking database connection settings                         ok
+    Checking for unsupported encodings                            ok
+    Checking names of databases, roles, and tablespaces           ok
+    Checking database user is the install user                    ok
+    Checking for prepared transactions                            ok
+    Checking oldestXID and oldestMultiXid consistency             ok
+    Checking for contrib/isn with bigint-passing mismatch         ok
+    Checking logical replication slots                            ok
+    Checking subscription state                                   ok
+    Checking data type usage                                      ok
+    Checking for objects affected by Unicode update               ok
+    Checking for not-null constraint inconsistencies              ok
+    Checking for uses of gist_inet_ops/gist_cidr_ops              ok
+    Checking for presence of required libraries                   ok
+    Checking database user is the install user                    ok
+    Checking for prepared transactions                            ok
+    Checking new cluster tablespace directories                   ok
+    
+    *Clusters are compatible*
+pass it accepts a new cluster without checksums 
+$ pg_checksums --enable -D /var/lib/postgresql/19/main
+    Checksum operation completed
+    Files scanned:   950
+    Blocks scanned:  2923
+    Files written:  781
+    Blocks written: 2923
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums enabled in cluster
+pass and turns them on later 
+$ /usr/lib/postgresql/17/bin/pg_checksums --enable -D /var/lib/postgresql/17/main
+    Checksum operation completed
+    Files scanned:   948
+    Blocks scanned:  2838
+    Files written:  780
+    Blocks written: 2838
+    pg_checksums: syncing data directory
+    pg_checksums: updating control file
+    Checksums enabled in cluster
+pass checksums are on in the old cluster 
+$ /usr/lib/postgresql/19/bin/initdb -D /var/lib/postgresql/19/main
+
+    (25 more lines)
+$ /usr/lib/postgresql/19/bin/pg_upgrade --check \
+  -b /usr/lib/postgresql/17/bin -B /usr/lib/postgresql/19/bin \
+  -d /var/lib/postgresql/17/main -D /var/lib/postgresql/19/main
+    Performing Consistency Checks
+    -----------------------------
+    Checking cluster versions                                     ok
+    Checking database connection settings                         ok
+    Checking for unsupported encodings                            ok
+    Checking names of databases, roles, and tablespaces           ok
+    Checking database user is the install user                    ok
+    Checking for prepared transactions                            ok
+    Checking oldestXID and oldestMultiXid consistency             ok
+    Checking for contrib/isn with bigint-passing mismatch         ok
+    Checking logical replication slots                            ok
+    Checking subscription state                                   ok
+    Checking data type usage                                      ok
+    Checking for objects affected by Unicode update               ok
+    Checking for not-null constraint inconsistencies              ok
+    Checking for uses of gist_inet_ops/gist_cidr_ops              ok
+    Checking for presence of required libraries                   ok
+    Checking database user is the install user                    ok
+    Checking for prepared transactions                            ok
+    Checking new cluster tablespace directories                   ok
+    
+    *Clusters are compatible*
+pass now a new cluster with checksums fits 
+
+== Every command, answer and row in the guides is from the test above
+pass data-checksums.md 13 commands
+pass invalid-page-in-block.md 34 commands
+pass the table of the guide is complete 
+
+ALL GOOD

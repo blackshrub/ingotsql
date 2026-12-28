@@ -9,8 +9,10 @@ import Standby from '../components/Standby.astro';
 import Switch from '../components/Switch.astro';
 import Try from '../components/Try.astro';
 import { ownTests } from '../data/evidence.ts';
+import { home } from '../lib/search.ts';
+const description = 'Free and open source. IngotSQL notices old, empty and swapped pages that PostgreSQL’s checksums accept, and repairs them from the standby. Still PostgreSQL 19.';
 ---
-<Base title="IngotSQL: PostgreSQL that does not take the disk's word for it" description="When the disk returns an old page, an empty page or a page of another table, IngotSQL notices and answers with the right copy from the standby. It is still PostgreSQL 19.">
+<Base title="IngotSQL: PostgreSQL that finds and repairs corrupted pages" description={description} data={home(description)}>
   <section class="hero wrap">
     <h1>PostgreSQL that does not take the disk’s word for it</h1>
     <p class="early">Free and open source. Early work: try it with a copy of your server, and keep production data where it is.</p>

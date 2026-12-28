@@ -342,6 +342,18 @@ older layouts on that page come from our code and were not tested.
 | --- | --- | --- | --- | --- |
 | 42 | A program of 168 lines that shares no code with the server finds every damaged page of a stopped one | 9 of 9 named, and none of the 20,495 others with an entry | `pg_checksums` names 3 of 9, those with a flipped bit | [output](2026-12-28-file-format.txt) |
 
+### What the programs of PostgreSQL find by themselves
+
+Two guides on the website are for people with plain PostgreSQL: [fix "invalid page in
+block"](https://ingotsql.com/invalid-page-in-block) and [data checksums](https://ingotsql.com/data-checksums).
+[guides.py](../bench/damage/guides.py) runs every command in them on PostgreSQL 19.0. It fails when a guide has a command, an
+answer or a row of its table that is not from this run. It also damages ten pages of a table and ten pages of its index in each
+of six ways, and asks `pg_checksums`, `pg_amcheck` and ten queries.
+
+| # | Claim | IngotSQL | PostgreSQL 19.0 | Raw data |
+| --- | --- | --- | --- | --- |
+| 43 | The programs of PostgreSQL do not find a lost write or an emptied page in a table | not asked here, see row 1 and 2 | `pg_checksums` names 0 of 20 pages, `pg_amcheck` finds nothing, and 20 of 20 queries give a wrong answer. In an index `pg_amcheck` finds both | [output](2026-12-28-guides.txt) |
+
 ## What it costs
 
 Extra time with the map on, compared with the same build with the map off and with PostgreSQL 19.0. All three ran at the
@@ -666,6 +678,7 @@ for v in pg19 ours; do make -C extension/table_sum PG_CONFIG=$I/$v/bin/pg_config
 CPUS=8 LIMIT=280 sh $T/sandbox.sh bench/switch/switch.py $W/run/switch --vanilla $I/pg19/bin --ours $I/ours/bin --earlier $PG17/bin --seconds 6
 CPUS=8 LIMIT=200 sh $T/sandbox.sh bench/switch/moment.py $W/run/moment --vanilla $I/pg19/bin --ours $I/ours/bin --times 100
 LIMIT=600 sh $T/sandbox.sh $T/read_map_test.py $W/run/format --vanilla $I/pg19/bin --ours $I/ours/bin
+LIMIT=600 sh $T/sandbox.sh $T/guides.py $W/run/guides --vanilla $I/pg19/bin --older $I/pg17/bin --guides $PWD/site/src/guides
 for old in $PG15 $PG16 $PG17 $PG18; do
   LIMIT=900 sh $T/sandbox.sh bench/switch/older.py $W/run/from-${old##*/} --old $old/bin --ours $I/ours/bin --seconds 1
   LIMIT=500 sh $T/sandbox.sh bench/switch/moment.py $W/run/moment-${old##*/} --old $old/bin --ours $I/ours/bin --times 30

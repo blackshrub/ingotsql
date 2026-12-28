@@ -7,7 +7,9 @@ const madeFrom = {
   evidence: ['site/src/pages/evidence.astro', 'site/src/data', 'evidence/claims.md'],
 };
 
-const pages = Object.keys(import.meta.glob('./*.astro')).map((file) => file.slice(2, -6)).filter((page) => page !== '404');
+const guides = Object.keys(import.meta.glob('../guides/*.md')).map((file) => file.slice('../guides/'.length, -'.md'.length));
+for (const guide of guides) madeFrom[guide] = [`site/src/guides/${guide}.md`];
+const pages = [...Object.keys(import.meta.glob('./*.astro')).map((file) => file.slice(2, -6)).filter((page) => !['404', '[guide]'].includes(page)), ...guides];
 
 function changed(page) {
   const from = madeFrom[page];

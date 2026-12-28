@@ -9,7 +9,9 @@ four commands, and go back the same way](#switch-and-go-back)**.
 
 Early work. Try it with a copy of your server first, and do not keep production data on it yet.
 
-The main numbers in pictures: [ingotsql.com](https://ingotsql.com).
+The main numbers in pictures: [ingotsql.com](https://ingotsql.com). Two guides there are for any PostgreSQL server:
+[fix the error "invalid page in block"](https://ingotsql.com/invalid-page-in-block), and [turn on data checksums and see what
+they miss](https://ingotsql.com/data-checksums).
 
 <p>
 <picture>

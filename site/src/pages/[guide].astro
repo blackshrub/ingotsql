@@ -1,0 +1,32 @@
+---
+// A page for every file in ../guides. What they say about PostgreSQL comes from bench/damage/guides.py, and the numbers of the damage test from its raw data.
+import type { MarkdownInstance } from 'astro';
+import Base from '../layouts/Base.astro';
+import Guide from '../components/Guide.astro';
+import { total, tried } from '../data/recording.ts';
+import { filled, lead, onSite, withoutTitle, withYours } from '../lib/doc.ts';
+import { article } from '../lib/search.ts';
+interface Front { title: string; description: string; published: string; updated?: string }
+interface Props { guide: MarkdownInstance<Front> }
+
+export function getStaticPaths() {
+  const guides = import.meta.glob<MarkdownInstance<Front>>('../guides/*.md', { eager: true });
+  return Object.entries(guides).map(([file, guide]) => ({ params: { guide: file.slice('../guides/'.length, -'.md'.length) }, props: { guide } }));
+}
+const { guide } = Astro.props;
+const { title, description, published, updated = published } = guide.frontmatter;
+const numbers = { tried, wrong: total('postgresql', 'wrong'), errors: total('postgresql', 'error'), right: total('ingotsql', 'right'), alone: total('alone', 'error') };
+if (numbers.right !== tried || numbers.alone !== tried) throw new Error('the guides say that no answer of IngotSQL was wrong');
+const [first, rest] = lead(withYours(onSite(filled(withoutTitle(await guide.compiledContent()), numbers), 'site/src/guides')));
+const headings = guide.getHeadings();
+const day = new Date(updated).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+---
+<Base title={title} description={description} data={article({ heading: headings[0].text, description, published, updated, address: new URL(Astro.url.pathname, Astro.site).href })}>
+  <header class="title wrap">
+    <h1>{headings[0].text}</h1>
+    <p class="tested">Tested on PostgreSQL 19.0, <time datetime={updated}>{day}</time></p>
+    <div class="prose" set:html={first} />
+  </header>
+  <Guide html={rest} headings={headings} />
+  <script src="../scripts/yours.ts"></script>
+</Base>
