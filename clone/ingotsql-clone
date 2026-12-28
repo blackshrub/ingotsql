@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""Makes a second server out of a running one, on the same machine, with the content of this moment.
+
+  ingotsql-clone SOURCE NEW --port 5433
+
+SOURCE is a connection string such as "host=/run/postgresql user=postgres". NEW is the data directory of the second
+server. It must be empty or missing, and on the same file system as the source. Run this as the user who runs the source.
+
+The file system (XFS or Btrfs) lets both servers share every block until one of them changes it. So this takes seconds and
+almost no space at first, and the source goes on working. The second server has the same roles and passwords. It has a number
+of its own, follows nobody, archives nothing and runs no scheduled jobs. When you are done, stop it and delete its directory.
+"""
+import argparse, ctypes, errno, fcntl, os, pwd, re, shutil, socket, struct, subprocess, sys, tempfile, time
+from pathlib import Path
+
+FICLONE = 0x40049409
+CLEAN = {x: y for x, y in os.environ.items() if not x.startswith("PG")}      # for the second server: PGDATA, PGPORT and PGOPTIONS are about the first
+# The lists of basebackup.c. The server makes all of this new
+EMPTY = set("pg_stat_tmp pg_replslot pg_dynshmem pg_notify pg_integrity pg_serial pg_snapshots pg_subtrans".split())
+SKIP = re.compile(r"pgsql_tmp|pg_internal\.init|t\d+_\d+([_.]|$)|(postgresql\.auto\.conf\.tmp|current_logfiles(\.tmp)?|backup_label|tablespace_map|"
+                  r"backup_manifest|postmaster\.pid|postmaster\.opts|\.DS_Store)$")
+# Settings that lead to files, archives and servers of the source. All have a harmless default
+LEAVE = re.compile(r"(data_directory|config_file|hba_file|ident_file|external_pid_file|port|listen_addresses|cluster_name|event_source|bonjour|bonjour_name|log_directory|"
+                   r"archive_.*|restore_command|recovery_.*|primary_.*|synchronous_standby_names|synchronized_standby_slots|sync_replication_slots)$")
+# Libraries that only watch or check. Others can run jobs (pg_cron) or speak to other servers (pglogical, Citus) as if they were the source
+HARMLESS = set("auth_delay auto_explain passwordcheck pg_hint_plan pg_overexplain pg_prewarm pg_qualstats pg_stat_kcache pg_stat_statements pg_wait_sampling pgaudit "
+               "plpgsql_check sepgsql set_user".split())
+# Stands in the place of postgresql.conf until every file is on the disk. A server that is started before stops at the second line and prints it
+HALF = ("# This copy is not complete, files can be missing or old. Delete the directory, then run ingotsql-clone again.\n"
+        "include 'NOT COMPLETE, delete this directory and run ingotsql-clone again'\n")
+KERNEL = tuple(int(x) for x in re.findall(r"\d+", os.uname().release)[:2])
+
+
+class Problem(Exception):
+    pass
+
+
+class Session:
+    "A psql that stays open, because a backup ends with the connection that began it."
+    def __init__(self, server, env=None):
+        if "://" not in server and "dbname" not in server:
+            server += " dbname=postgres"
+        try:
+            self.psql = subprocess.Popen(["psql", "-XAtqw", "-F", "\x1f", "-v", "ON_ERROR_STOP=1", "-d", server], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, text=True, env=env)
+        except FileNotFoundError:
+            raise Problem("psql is not in the PATH.")
+        self.ask("SET client_min_messages = warning; SET search_path = pg_catalog, pg_temp; SET default_transaction_read_only = off")
+
+    def ask(self, sql):
+        "The rows of the answer."
+        try:
+            print(f"{sql};\n\\echo -- end --", file=self.psql.stdin, flush=True)
+        except BrokenPipeError:
+            pass      # the loop finds out why
+        lines = []
+        for line in self.psql.stdout:
+            if line == "-- end --\n":
+                return [x.split("\x1f") for x in lines]
+            lines.append(line.rstrip("\n"))
+        raise Problem(" ".join(lines) or "The connection was closed.")
+
+    def close(self):
+        try:
+            self.psql.stdin.close()
+        except BrokenPipeError:
+            pass
+        self.psql.wait()
+
+
+def quoted(text):
+    "For a value in a connection string."
+    return "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def setting(name, value):
+    "A line for postgresql.conf."
+    return f"{name} = '" + str(value).replace("\\", "\\\\").replace("'", "''") + "'\n"
+
+
+def save(path, text):
+    "Writes a small file. After a power failure it is there in full, or the one before is."
+    with open(f"{path}.new", "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(f"{path}.new", path)
+    folder = os.open(path.parent, os.O_RDONLY)
+    os.fsync(folder)
+    os.close(folder)
+
+
+def flush(folder):
+    """Brings everything that the file system of this open directory has in memory to the disk, also what the source has written there.
+    From Linux 5.8 on it fails when any write has failed since the directory was opened."""
+    if ctypes.CDLL(None, use_errno=True).syncfs(folder):
+        raise OSError(ctypes.get_errno(), "The file system could not write everything to the disk")
+
+
+def lsn(text):
+    high, low = text.split("/")
+    return int(high, 16) << 32 | int(low, 16)
+
+
+def walk(top, at, leave):
+    "What belongs into a copy: the path from top, and whether it is a directory."
+    try:
+        found = {x.name: x for x in os.scandir(top / at)}
+    except FileNotFoundError:      # a database was dropped in this moment. The WAL tells the copy about it, and about dropped tables
+        return
+    for name, x in found.items():
+        path = f"{at}/{name}" if at else name
+        # These come at the end. With the settings of the source half a copy could start the source: they can name its data directory and its port
+        if SKIP.match(name) or path in ("pg_wal", "global/pg_control", "postgresql.conf", "postgresql.auto.conf"):
+            continue
+        if (m := re.match(r"(\d+)(_fsm|_vm)?(\.\d+)?$", name)) and m[1] + "_init" in found:      # an unlogged table is empty after recovery
+            continue
+        if path in leave:
+            yield path, True
+        elif x.is_symlink() and x.is_dir():
+            if at != "pg_tblspc":
+                raise Problem(f"{top / path} is a link to another directory. Only pg_wal and tablespaces can be links.")
+        elif x.is_dir():
+            yield path, True
+            yield from walk(top, path, leave)
+        elif x.is_file():
+            yield path, False
+
+
+def share(old, new, copy=False):
+    "Gives the new file the blocks of the old one. The kernel does that between two writes, so no page is half old and half new."
+    with open(old, "rb", buffering=0) as a, open(new, "xb", buffering=0) as b:
+        if copy:
+            shutil.copyfileobj(a, b, 1 << 20)
+        else:
+            fcntl.ioctl(b, FICLONE, a.fileno())
+        return b.seek(0, os.SEEK_END)
+
+
+def checksum(data):
+    "CRC-32C after every byte."
+    crc = 0xFFFFFFFF
+    for x in data:
+        crc ^= x
+        for _ in range(8):
+            crc = crc >> 1 ^ (0x82F63B78 if crc & 1 else 0)
+        yield crc ^ 0xFFFFFFFF
+
+
+def control(data, number):
+    "The control file of the source, with another number. Its checksum stands after the fields, at a place that depends on the version."
+    for _ in range(5):
+        text = bytearray((data / "global/pg_control").read_bytes())
+        for at, crc in enumerate(checksum(text[:1024]), 1):
+            if at > 100 and at % 4 == 0 and struct.unpack_from("=I", text, at)[0] == crc:
+                old, text[:8] = bytes(text[:8]), number
+                *_, crc = checksum(text[:at])
+                struct.pack_into("=I", text, at, crc)
+                return old, bytes(text)
+        time.sleep(0.1)      # read while the server wrote it
+    raise Problem("The checksum of global/pg_control does not match.")
+
+
+def clone(o):
+    began, new = time.monotonic(), Path(os.path.abspath(o.new))
+    here = Session(o.source)
+    if here.ask("SELECT current_setting('is_superuser')") != [["on"]]:
+        raise Problem("SOURCE needs a superuser.")
+    here.ask("SELECT set_config(name, '0', false) FROM pg_settings WHERE name IN ('statement_timeout', 'lock_timeout', 'transaction_timeout', "
+             "'idle_in_transaction_session_timeout', 'idle_session_timeout')")      # this session is silent while the files are cloned
+    (version, standby, data, role, database, started, catalog, libraries, buffers, segment, listen, sockets, logs, hba, ident), = here.ask(
+        "SELECT current_setting('server_version_num'), pg_is_in_recovery(), current_setting('data_directory'), session_user, current_database(), "
+        "extract(epoch FROM pg_postmaster_start_time())::bigint, catalog_version_no, current_setting('shared_preload_libraries'), "
+        "pg_size_bytes(current_setting('shared_buffers')), pg_size_bytes(current_setting('wal_segment_size')), current_setting('listen_addresses'), "
+        "current_setting('unix_socket_directories'), current_setting('log_directory'), current_setting('hba_file'), current_setting('ident_file') FROM pg_control_system()")
+    if int(version) < 150000:
+        raise Problem("The source must have version 15 or later.")
+    if standby == "t":
+        raise Problem("The source is a standby. This version can clone only a server that accepts changes.")
+    for family, address in [(socket.AF_INET, ("127.0.0.1", o.port))] + [(socket.AF_UNIX, f"{x.strip()}/.s.PGSQL.{o.port}") for x in sockets.split(",") if x.strip()]:
+        with socket.socket(family) as x:
+            if x.connect_ex(address) == 0:
+                raise Problem(f"Port {o.port} is in use.")
+    data, segment = Path(data), int(segment)
+    try:
+        if data.stat().st_uid != os.geteuid():
+            raise Problem(f"Run this as {pwd.getpwuid(data.stat().st_uid).pw_name}, the user who runs the source.")
+        pid, _, at = (data / "postmaster.pid").read_text().split("\n")[:3]
+    except (FileNotFoundError, PermissionError):
+        at = 0
+    if abs(int(at) - int(started)) > 5:      # a standby of the source can have the same directory on this machine
+        raise Problem(f"The source is not on this machine, or {data} is not open to you.")
+    programs = Path(o.bin or os.path.dirname(os.readlink(f"/proc/{pid}/exe")))
+
+    # Replaying a CREATE TABLESPACE would lead the copy into the directory of the source, so nobody makes one until we have the WAL
+    here.ask("BEGIN; LOCK TABLE pg_tablespace IN SHARE MODE")
+    places, spaces, folder = dict(o.tablespace), {}, f"PG_{int(version) // 10000}_{catalog}"
+    for oid, location in here.ask("SELECT oid, pg_tablespace_location(oid) FROM pg_tablespace WHERE pg_tablespace_location(oid) LIKE '/%'"):
+        spaces[oid] = Path(location), Path(os.path.abspath(places.pop(location, f"{location}-{new.name}")))
+    if places:
+        raise Problem(f"The source has no tablespace in {next(iter(places))}.")
+    leave = EMPTY | {logs}
+    parts, made = [], []
+    for old, at, to in [(data, "", new)] + [(x, folder, y) for x, y in spaces.values()]:
+        if to.resolve().is_relative_to(data.resolve()):
+            raise Problem(f"{to} is inside the source.")
+        if to.exists() and any(to.iterdir()):
+            raise Problem(f"{to} is not empty.")
+        if not to.exists():
+            to.mkdir()
+            made.append(to)
+        copy, first = False, next((x for x, inner in walk(old, at, leave) if not inner), None)
+        if first:      # try it now, before the source has any work with this
+            try:
+                share(old / first, to / "try")
+            except OSError as x:
+                copy = True
+                if x.errno not in (errno.EOPNOTSUPP, errno.EXDEV, errno.EINVAL, errno.ENOTTY, errno.ENOSYS):
+                    raise
+                reason = f"{to} is not on the same file system as {old}" if x.errno == errno.EXDEV else f"The file system of {old} cannot share blocks between files (XFS and Btrfs can)"
+            (to / "try").unlink(missing_ok=True)
+        if copy and not o.copy:
+            for x in reversed(made):
+                x.rmdir()
+            raise Problem(f"{reason}. With --copy you get a full copy, which needs the time and the space for all data.")
+        parts.append((old, at, to, copy))
+
+    try:
+        finish(o, new, here, began, parts, spaces, leave, data, segment, programs, role, database, libraries, int(buffers), listen, sockets, hba, ident)
+    except (Problem, OSError, KeyboardInterrupt) as x:
+        if (new / "postmaster.pid").exists():
+            subprocess.run([programs / "pg_ctl", "-D", new, "-s", "-m", "immediate", "stop"], env=CLEAN)
+        raise Problem(f"{x or 'Stopped.'}\n{new} is not complete. Delete it" + "".join(f", and {y}" for _, y in spaces.values()) + ".")
+
+
+def finish(o, new, here, began, parts, spaces, leave, data, segment, programs, role, database, libraries, buffers, listen, sockets, hba, ident):
+    clock = [time.monotonic()]
+    disks = {to.stat().st_dev: os.open(to, os.O_RDONLY) for _, _, to, _ in parts}      # before the first write, see flush
+    save(new / "postgresql.conf", HALF)
+    # Without the slot a checkpoint could take away the WAL that the copy needs. It ends with this session
+    here.ask(f"SELECT pg_create_physical_replication_slot('ingotsql_clone_{os.getpid()}', true, true)")
+    here.ask("SELECT pg_backup_start('ingotsql-clone', fast => true)")
+    clock.append(time.monotonic())
+    files = size = 0
+    for old, at, to, copy in parts:
+        if at:
+            (to / at).mkdir()
+        for path, inner in walk(old, at, leave):
+            if inner:
+                (to / path).mkdir()
+                continue
+            try:
+                size += share(old / path, to / path, copy)
+                files += 1
+            except FileNotFoundError:
+                pass
+    fresh = time.time_ns() // 1000      # made as initdb makes it
+    fresh = struct.pack("=Q", fresh // 10**6 << 32 | fresh % 10**6 << 12 | os.getpid() & 0xFFF)
+    number, text = control(data, fresh)
+    (moment, stop, label), = here.ask("SELECT clock_timestamp()::timestamptz(0), lsn, encode(convert_to(labelfile, 'UTF8'), 'hex') FROM pg_backup_stop(wait_for_archive => false)")
+    clock.append(time.monotonic())
+
+    label = bytes.fromhex(label)
+    start, line = re.match(r"START WAL LOCATION: (\S+) \(file (\w{8})", label.decode()).groups()
+    (new / "pg_wal/archive_status").mkdir(parents=True)
+    names = [f"{line}{x // (2**32 // segment):08X}{x % (2**32 // segment):08X}" for x in range(lsn(start) // segment, (lsn(stop) - 1) // segment + 1)]
+    for name in names + [x.name for x in (data / "pg_wal").glob("*.history")]:
+        to = new / "pg_wal" / name
+        try:
+            share(data / "pg_wal" / name, to)
+        except OSError:      # pg_wal is often on a disk of its own, and these are few files
+            to.unlink(missing_ok=True)
+            share(data / "pg_wal" / name, to, True)
+        (new / "pg_wal/archive_status" / f"{name}.done").touch()
+        if name in names:      # the first page of every WAL file has the number of the server too
+            with open(to, "r+b") as f:
+                f.seek(24)
+                if f.read(8) != number:
+                    raise Problem(f"{name} does not have the number of the source where it should stand.")
+                f.seek(24)
+                f.write(fresh)
+    theirs = dict(here.ask("SELECT name, setting FROM pg_file_settings WHERE name IS NOT NULL ORDER BY seqno")
+                  + here.ask("SELECT name, current_setting(name) FROM pg_settings WHERE source = 'command line'"))
+    here.close()
+
+    for oid, (_, place) in spaces.items():
+        os.symlink(place, new / "pg_tblspc" / oid)
+    out = [x for x in re.split(r"[\s,]+", libraries) if x and re.sub(r"\.so$", "", x.strip('"').split("/")[-1]) not in HARMLESS]
+    own = {"port": o.port, "listen_addresses": listen and "localhost", "cluster_name": f"clone_{o.port}", "syslog_ident": f"clone_{o.port}",
+           "shared_buffers": f"{min(buffers >> 10, 512 << 10)}kB", "huge_pages": "try", "max_logical_replication_workers": 0,
+           "shared_preload_libraries": ", ".join(x for x in re.split(r"[\s,]+", libraries) if x and x not in out)}
+    for name, x in ("hba_file", Path(hba)), ("ident_file", Path(ident)):
+        own[name] = new / x.relative_to(data) if x.is_relative_to(data) else x
+    own.update(o.set)
+    settings = (f"# Written by ingotsql-clone: the settings of {data} on {moment}\n" + "".join(setting(x, y) for x, y in theirs.items() if not LEAVE.match(x))
+                + "\n# What is different here. Subscriptions are off, so that this server never takes changes that belong to the source\n"
+                + "".join(setting(x, y) for x, y in own.items()))
+    (new / "postgresql.auto.conf").write_text("# Do not edit this file manually!\n# It will be overwritten by the ALTER SYSTEM command.\n")
+    (new / "backup_label").write_bytes(label)
+    (new / "global/pg_control").write_bytes(text)      # last: no server starts without it
+
+    clock.append(time.monotonic())
+
+    log = new / "server.log"
+
+    def server(*words, keep=()):
+        r = subprocess.run([programs / "pg_ctl", "-D", new, "-s", "-w", "-t", "86400", *words], env=CLEAN, stdin=subprocess.DEVNULL, capture_output=True, text=True, pass_fds=keep)
+        if r.returncode:      # the reason is at the end of the newest log
+            newest = max((x for x in (log, *(new / "log").glob("*")) if x.exists()), key=lambda x: x.stat().st_mtime, default=None)
+            raise Problem("The second server does not work: " + (" / ".join(newest.read_text(errors="replace").splitlines()[-4:]) if newest else r.stderr.strip()))
+
+    # The first start is for us alone, with every library, because WAL can need one, but without anything that works on its own. It does not wait for the disk,
+    # because one flush at its end is much faster than thousands. Older kernels do not report there that a write has failed
+    with tempfile.TemporaryDirectory(prefix="ingotsql-clone-", dir="/tmp" if os.access("/tmp", os.W_OK) else None) as private:      # short, a socket path has 107 characters
+        Path(private, "hba").write_text("local all all trust\n")
+        closed = {"listen_addresses": "", "unix_socket_directories": private, "hba_file": f"{private}/hba", "shared_preload_libraries": libraries, "max_worker_processes": 0,
+                  "autovacuum": "off", "logging_collector": "off", "log_destination": "stderr", "fsync": "off" if KERNEL >= (5, 8) else "on"}
+        # Its settings are only in memory and under a number that nobody else uses. From a file "pg_ctl restart" could repeat this start when we are gone
+        memory = fcntl.fcntl(os.memfd_create("settings"), fcntl.F_DUPFD, 700)
+        os.write(memory, (settings + "".join(setting(x, y) for x, y in closed.items())).encode())
+        server("-l", log, "-o", f"-c config_file=/proc/self/fd/{memory}", "start", keep=[memory])
+        inside = lambda x: Session(f"host={private} port={o.port} user={quoted(role)} dbname={quoted(x)}", CLEAN)
+        first, ended = inside(database), []
+        for where, name in first.ask("SELECT database, quote_literal(gid) FROM pg_prepared_xacts"):      # nobody will come to end them here, and they hold locks
+            ended.append((where, f"prepared transaction {name}", [f"ROLLBACK PREPARED {name}"]))
+        for where, name in first.ask("SELECT datname, quote_ident(subname) FROM pg_subscription JOIN pg_database d ON d.oid = subdbid"):
+            ended.append((where, f"subscription {name}", [f"ALTER SUBSCRIPTION {name} DISABLE", f"ALTER SUBSCRIPTION {name} SET (slot_name = NONE)"]))
+        first.close()
+        for where, _, orders in ended:
+            x = inside(where)
+            for order in orders:
+                x.ask(order)
+            x.close()
+        server("-m", "fast", "stop")
+    clock.append(time.monotonic())
+
+    # Now it looks like a server that was stopped in good order, but its files are not on the disk yet. So it gets its settings after the flush
+    for x in disks.values():
+        flush(x)
+    save(new / "postgresql.conf", settings)
+    clock.append(time.monotonic())
+    server("-l", log, "start")
+
+    how = "Copied" if any(x[3] for x in parts) else "Shared"
+    print(f"{how} {size / 1e9:.2f} GB in {files} files. Everything took {time.monotonic() - began:.1f} s: checkpoint of the source {clock[1] - clock[0]:.1f}, "
+          f"files {clock[2] - clock[1]:.2f}, WAL {clock[3] - clock[2]:.1f}, first start {clock[4] - clock[3]:.1f}, flush {clock[5] - clock[4]:.1f}, second start {time.monotonic() - clock[5]:.1f}.")
+    print(f"The second server has what the source had on {moment}. Unlogged tables are empty.")
+    if ended:
+        print("Ended there, not in the source: " + ", ".join(x[1] for x in ended) + ".")
+    if out:
+        print(f"Not loaded there, because it could run jobs or speak to other servers: {', '.join(out)}. With --set shared_preload_libraries=... you decide yourself.")
+    print(f"When both servers change everything, they need {size / 1e9:.2f} GB more. {shutil.disk_usage(new).free / 1e9:.2f} GB are free.")
+    print(f'Connect:  psql "host={sockets.split(",")[0].strip() or "localhost"} port={o.port} user={role}"')
+    print(f"Stop it:  {programs}/pg_ctl -D {new} stop    Then delete {new}" + "".join(f" and {y}" for _, y in spaces.values()))
+
+
+def pair(text):
+    name, sign, value = text.partition("=")
+    if not sign:
+        raise argparse.ArgumentTypeError("needs the form NAME=VALUE")
+    return name, value
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("source", metavar="SOURCE")
+    p.add_argument("new", metavar="NEW")
+    p.add_argument("--port", type=int, required=True)
+    p.add_argument("--tablespace", type=pair, action="append", default=[], metavar="OLD=NEW", help="another place for a tablespace. Without this it is OLD with the name of NEW behind it")
+    p.add_argument("--set", type=pair, action="append", default=[], metavar="NAME=VALUE", help="a setting for the second server. It gets at most 512 MB of shared_buffers without this")
+    p.add_argument("--bin", metavar="DIRECTORY", help="programs for the second server, to try another build of the same version")
+    p.add_argument("--copy", action="store_true", help="copy everything where the file system cannot share blocks")
+    os.umask(0o077)
+    try:
+        clone(p.parse_args())
+    except (Problem, OSError, KeyboardInterrupt) as x:
+        sys.exit(f"ingotsql-clone: {x or 'Stopped.'}")

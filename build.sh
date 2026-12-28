@@ -26,7 +26,7 @@ one() {      # "set -e" does not work in here, because the caller looks at the r
   make -s install-world-bin &&
   cp -R "$here/extension/table_sum" "$work/build/$1/" &&
   make -s -C "$work/build/$1/table_sum" PG_CONFIG="$work/inst/$1/bin/pg_config" install &&
-  { [ "$1" = pg19 ] || cp "$here/switch/ingotsql-switch" "$work/inst/$1/bin/"; } &&
+  { [ "$1" = pg19 ] || cp "$here/switch/ingotsql-switch" "$here/clone/ingotsql-clone" "$work/inst/$1/bin/"; } &&
   "$work/inst/$1/bin/postgres" --version >&3
 }
 exec 3>&1
