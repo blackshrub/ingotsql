@@ -34,9 +34,11 @@ as "initdb -D $D/src -U postgres -A trust" > /dev/null || exit 2
 printf "port = 5460\nlisten_addresses = ''\nunix_socket_directories = '%s'\nmax_wal_size = 4GB\n" "$D/s" >> "$D/src/postgresql.conf"
 up src || stop "The source does not start: $(tail -n 2 "$D/src.log")"
 as "createdb -h $D/s -p 5460 -U postgres bench"; as "pgbench -i -q -s 10 -h $D/s -p 5460 -U postgres bench" > /dev/null 2>&1; echo "       $("$I/postgres" --version), $(uname -r), the sums of the source: $(sums 5460)"
+sync -f "$D"      # a source that has run for a while has its settings on the disk
 
 load; as "$W/ingotsql-clone '$FROM' $D/m --port 5461" > "$W/m.txt" 2>&1 &
 for _ in $(seq 6000); do grep -qs 'system is shut down' "$D/m/server.log" && break; sleep 0.01; done; power
+[ -s "$D/m/postmaster.pid" ] || rm -f "$D/m/postmaster.pid"      # the failure can leave it empty, and pg_ctl then asks to remove it
 if up m; then no "before the flush: it starts"
 elif grep -q 'NOT COMPLETE, delete this directory' "$D/m.log"; then ok "before the flush: it does not start and says: $(grep -m 1 'NOT COMPLETE' "$D/m.log" | cut -c1-230)"
 else no "before the flush: it does not start, but not because of us: $(tail -n 2 "$D/m.log" | cut -c1-230)"; fi

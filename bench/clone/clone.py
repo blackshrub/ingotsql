@@ -6,6 +6,7 @@ the server has confirmed. Passed: no line says FAIL. The parts:
   flush   by turns with a copy of the tool that waits for the disk with every file: the slowest transaction of the source, where recovery starts, and the tool
           killed before the files are on the disk
   blocks  both servers have their data at the same place on the disk until one of them writes
+  inside  what PostgreSQL 19 does itself: a second database in the same server, and only while nobody is in the first one
   size    how much more space a clone needs, and pg_basebackup beside it. Needs about 15 GB
   debian  PostgreSQL 16 of Ubuntu 24.04 with a job in pg_cron, from the packages postgresql-16 and postgresql-16-cron. As the user postgres
   ext4    what the tool says where blocks cannot be shared. The server "16 main" of that package has to be on ext4. As the user postgres
@@ -26,7 +27,7 @@ for x in "--other", "--tmp":
 ap.add_argument("--tool", type=Path, default=Path(__file__).resolve().parents[2] / "clone/ingotsql-clone")
 ap.add_argument("--copy", action="store_true")
 ap.add_argument("--times", type=int, default=20)
-ap.add_argument("part", nargs="+", choices="money kill flush blocks size debian ext4 plain".split())
+ap.add_argument("part", nargs="+", choices="money kill flush blocks inside size debian ext4 plain".split())
 args = ap.parse_args()
 
 W, OURS, PLAIN = args.work.absolute(), args.ours.absolute(), args.vanilla.absolute()
@@ -185,7 +186,7 @@ def shares(old, new, least):
 
 def blocks():
     "the place of each block of 4 kB on the disk in both servers, the used space, all rows in both before and after writes on each side, the checksum of each page"
-    make(OURS, "b", 5460)
+    make(SOURCE, "b", 5460)
     run(OURS / "pgbench", "-i", "-q", "-s", 10, "-h", S, "-p", 5460, "-U", "postgres", "postgres")
     sql(5460, "CHECKPOINT")
     data, before = int(sql(5460, "SELECT sum(pg_database_size(oid)) FROM pg_database")) / 1e6, used(W)
@@ -211,11 +212,45 @@ def blocks():
     say(rows(5460, rest) == rows(5461, rest), "the rows that nobody changed are the same in both:", rows(5461, rest))
     if MODE == "share":
         print("   after the writes {3:.1f} of {2:.1f} MB lie at the same place".format(*together(W / "b", W / "b_c")))
+        sql(5460, "CREATE TABLE loaded WITH (autovacuum_enabled = off) AS SELECT g, repeat(md5(g::text), 8) t FROM generate_series(1, 200000) g")
+        clone(5460, W / "b_d", 5462)
+        table, rows = sql(5460, "SELECT pg_relation_filepath('loaded')"), "SELECT count(*), sum(hashtextextended(l::text, 0)) FROM loaded l"
+        here, before = places(W / "b_d" / table)[0], places(W / "b" / table)[0]
+        sql(5460, "VACUUM loaded")
+        sql(5460, "CHECKPOINT")
+        after = places(W / "b" / table)[0]
+        same = [sum(x.get(k) == v for k, v in here.items()) * 4096 / 1e6 for x in (before, after)]
+        size = len(here) * 4096 / 1e6
+        say(same[0] > 0.9 * size and same[1] < 0.1 * size, f"the first VACUUM of a new table in the source writes it anew: {same[0]:.1f} of {size:.1f} MB at the same place before, {same[1]:.1f} after")
+        say(sql(5460, rows) == sql(5462, rows), "and both servers have the same rows in it")
+        ctl(SOURCE, W / "b_d", "stop")
     for x in "b", "b_c":
-        ctl(OURS, W / x, "stop")
+        ctl(SOURCE, W / x, "stop")
         r = run(OURS / "pg_checksums", "--check", "-D", W / x, ok=False).stdout
         n, broken = (int(re.search(rf"{y}:\s+(\d+)", r)[1]) for y in ("Blocks scanned", "Bad checksums"))
         say(n > 10000 and not broken, f"checksums of {x}: {n} pages, {broken} wrong")
+
+
+def inside():
+    "the answer of an unmodified PostgreSQL 19 with one session open and with none, the used space, and how many rows the second database has"
+    make(PLAIN, "i", 5480, "file_copy_method = clone")
+    sql(5480, "CREATE DATABASE shop")
+    run(OURS / "pgbench", "-i", "-q", "-s", 10, "-h", S, "-p", 5480, "-U", "postgres", "shop")
+    sql(5480, "CHECKPOINT")
+    ask = [OURS / "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-h", S, "-p", "5480", "-U", "postgres", "postgres", "-c", "CREATE DATABASE second TEMPLATE shop STRATEGY file_copy"]
+    guest = subprocess.Popen([OURS / "psql", "-XAtq", "-h", S, "-p", "5480", "-U", "postgres", "shop"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    print("SELECT 1;", file=guest.stdin, flush=True)
+    guest.stdout.readline()
+    r = run(*ask, ok=False)
+    say(r.returncode and "is being accessed by other users" in r.stdout, "with one open session PostgreSQL 19 refuses:", " ".join(r.stdout.split()))
+    guest.stdin.close()
+    guest.wait()
+    data, before = int(sql(5480, "SELECT pg_database_size('shop')")) / 1e6, used(W)
+    r = run(*ask, ok=False)
+    more = (used(W) - before) / 1e6
+    say(not r.returncode and more < data / 4, f"with none it makes a second database in the same server: {more:.0f} MB more on the disk for {data:.0f} MB", r.stdout.strip())
+    say(sql(5480, "SELECT count(*) FROM pgbench_accounts", "second") == "1000000", "the second database has all rows")
+    ctl(PLAIN, W / "i", "stop")
 
 
 def confirmed(clients):
@@ -256,8 +291,8 @@ def money():
         lines.append(text.split("\n")[0])
         bad = wrong(port, before)
         COUNT["compared"] += 18      # 15 settings and objects, and the writes in both directions
-        if MODE == "share" and k in (0, CLONES - 1):
-            shares(W / "a", new, 0.5)
+        if MODE == "share" and k in (0, CLONES - 1):      # no verdict: every block that the source has written since lies at a new place. "blocks" asks a source that rests
+            print("   the source goes on writing: {3:.1f} of {2:.1f} MB of the clone still lie at the same place, {4:.1f} MB are shared with the source or another clone".format(*together(W / "a", new)))
         found = sql(port, "SELECT concat_ws(',', current_setting('archive_mode'), current_setting('synchronous_standby_names'), current_setting('primary_conninfo'), "
                           "current_setting('primary_slot_name'), current_setting('cluster_name'), current_setting('external_pid_file'), current_setting('data_directory'), "
                           "current_setting('log_directory'), current_setting('cron.nonsense'), (SELECT count(*) FROM pg_prepared_xacts), (SELECT v FROM doubt), (SELECT count(*) FROM quick), "
@@ -277,6 +312,12 @@ def money():
             told = [x for x in r.stdout.split("\n") if x and "already exists, skipping" not in x]
             say(not r.returncode and not told, f"pg_amcheck in clone {k}: exit {r.returncode}", told[-3:] or "")
             ctl(SOURCE, new, "restart")
+        if SOURCE == PLAIN and k == 2:      # the trial that costs nothing: IngotSQL opens the clone of an unmodified server
+            ctl(PLAIN, new, "stop")
+            print("   pg_checksums --map:", run(OURS / "pg_checksums", "--map", "-D", new).stdout.strip().split("\n")[-1])
+            ctl(OURS, new, "start")
+            found = wrong(port, before)
+            say(not found and sql(port, "SHOW integrity_map") == "on", "IngotSQL opens this clone, and everything is in it", found or "")
         ctl(OURS, new, "stop")
         right += not bad
         if bad:
