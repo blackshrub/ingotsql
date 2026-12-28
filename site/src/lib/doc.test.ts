@@ -7,6 +7,7 @@ const link = (to: string, folder = 'site/src/guides') => onSite(`<a href="${to}"
 
 test('a link to a page of this site stays, and one to a file goes to the repository or to its page here', () => {
   for (const to of ['/data-checksums#what-they-find-and-what-they-miss', '/#try', '#put-the-rows-back', 'https://www.postgresql.org/']) assert.equal(link(to), to);
+  assert.equal(link('https://ingotsql.com/evidence'), '/evidence');
   assert.match(link('../../../bench/damage/guides.py'), /^https:\/\/github\.com\/.*\/bench\/damage\/guides\.py$/);
   assert.equal(link('../../../docs/switch.md#try'), '/switch#try');
 });

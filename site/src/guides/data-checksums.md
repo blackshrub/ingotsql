@@ -88,7 +88,7 @@ Many posts from 2026 say that it can, with `pg_enable_data_checksums()`. The fea
 ERROR:  function pg_enable_data_checksums() does not exist
 ```
 
-If you are going to move to version 19 anyway, do both at once: a new server has checksums from the start, and logical replication brings the rows over while people work. IngotSQL has [a program for this](/switch#from-postgresql-15-to-18), which also compares every table.
+If you are going to move to version 19 anyway, do both at once: a new server has checksums from the start, and logical replication brings the rows over while people work. IngotSQL has [a program for this](https://ingotsql.com/switch#from-postgresql-15-to-18), which also compares every table.
 
 ## pg_upgrade: “old cluster does not use data checksums but the new one does”
 
@@ -158,6 +158,6 @@ With `--parent-check` it looks at more, and holds up the writes to each table me
 
 An emptied or an old page of a table looks right in itself. Only something outside the page can show that it is wrong, for example a second server that still has the right one. PostgreSQL has no program that compares the two.
 
-IngotSQL is PostgreSQL 19 that keeps a fingerprint of every page in a second place and compares it at every read. We damaged {{tried}} pages in the six ways above. PostgreSQL 19.0 gave {{wrong}} wrong answers and {{errors}} errors. IngotSQL gave {{right}} right answers with a standby, and {{alone}} errors and no wrong answer without one. It is free and still early work. [Try it on one machine](/#try), or look at [the test](/evidence).
+IngotSQL is PostgreSQL 19 that keeps a fingerprint of every page in a second place and compares it at every read. We damaged {{tried}} pages in the six ways above. PostgreSQL 19.0 gave {{wrong}} wrong answers and {{errors}} errors. IngotSQL gave {{right}} right answers with a standby, and {{alone}} errors and no wrong answer without one. It is free and still early work. [Try it on one machine](https://ingotsql.com/#try), or look at [the test](https://ingotsql.com/evidence).
 
-If a query already ends with an error, here is how to [fix “invalid page in block”](/invalid-page-in-block).
+If a query already ends with an error, here is how to [fix “invalid page in block”](https://ingotsql.com/invalid-page-in-block).

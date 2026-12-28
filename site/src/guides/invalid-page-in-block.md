@@ -426,10 +426,10 @@ pg_checksums --check -D /var/lib/postgresql/19/main
 
 Both look at the files of one server only: a clean standby says nothing about the disk of the primary.
 
-These programs find different damage, and some of it none of them finds: [what data checksums miss](/data-checksums#what-they-find-and-what-they-miss).
+These programs find different damage, and some of it none of them finds: [what data checksums miss](https://ingotsql.com/data-checksums#what-they-find-and-what-they-miss).
 
 ## When there is no error at all
 
 With this error PostgreSQL has at least noticed. A disk can also return zeros, a page of another table, or the page from before the last write. Then the checksum fits, and the query gives a wrong answer without an error.
 
-IngotSQL is PostgreSQL 19 with a fingerprint of every page kept outside the page. It notices these cases too, and answers with the right page from the standby. We damaged {{tried}} pages in six ways: PostgreSQL 19.0 gave {{wrong}} wrong answers and {{errors}} errors, IngotSQL gave {{right}} right answers. It is free and still early work. [Try it on one machine](/#try), or look at [the test](/evidence).
+IngotSQL is PostgreSQL 19 with a fingerprint of every page kept outside the page. It notices these cases too, and answers with the right page from the standby. We damaged {{tried}} pages in six ways: PostgreSQL 19.0 gave {{wrong}} wrong answers and {{errors}} errors, IngotSQL gave {{right}} right answers. It is free and still early work. [Try it on one machine](https://ingotsql.com/#try), or look at [the test](https://ingotsql.com/evidence).

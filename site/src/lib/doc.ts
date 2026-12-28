@@ -13,6 +13,8 @@ function named(table: string) {
 
 export function onSite(html: string, folder: string) {
   return html
+    // A guide names a page of this site by its whole address, so that the link is right in the repository too.
+    .replace(/ href="https:\/\/ingotsql\.com(?=\/)/g, ' href="')
     .replace(/ href="(?!#|\/|https?:|mailto:)([^"#]*)(#[^"]*)?"/g, (_, to: string, part = '') => {
       const path = new URL(to, `file:///${folder}/`).pathname.slice(1);
       return ` href="${PAGES[path] ? PAGES[path] + part : file(path) + part}"`;
