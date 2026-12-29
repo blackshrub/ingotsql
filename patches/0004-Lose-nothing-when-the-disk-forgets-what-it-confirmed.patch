@@ -127,7 +127,7 @@ index 11a9e83..452b8db 100644
 + * asks the standby for what comes next.  With synchronous replication the
 + * standby has every transaction that a client was told about.
 + *
-  * SPDX-License-Identifier: Apache-2.0
+  * SPDX-License-Identifier: LGPL-3.0-only
   *
   * IDENTIFICATION
 @@ -22,15 +27,30 @@
@@ -1027,7 +1027,7 @@ index 0000000..5b2e8a8
 + * same disk sector.  The tools and the server of an unmodified PostgreSQL write
 + * zeroes there, which tells this server that somebody else was at work.
 + *
-+ * SPDX-License-Identifier: Apache-2.0
++ * SPDX-License-Identifier: LGPL-3.0-only
 + *
 + * IDENTIFICATION
 + *	  src/backend/access/transam/crashmargin.c
@@ -3272,7 +3272,7 @@ index 0000000..0053d38
 + * crashmargin.h
 + *	  Keeps recovery away from what a disk may have lost.
 + *
-+ * SPDX-License-Identifier: Apache-2.0
++ * SPDX-License-Identifier: LGPL-3.0-only
 + *
 + * src/include/access/crashmargin.h
 + *

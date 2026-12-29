@@ -213,10 +213,11 @@ pg_selfheal.source = 'host=one.example,two.example dbname=postgres'
 Add `synchronous_standby_names = '*'`. With it, [1,175 power cuts](#what-we-measured) on a disk that forgot its last 20
 flushes cost no confirmed transaction. The rest is in [docs/setup.md](docs/setup.md).
 
-## One edition
+## Open source
 
-Everything is in this repository, our own code under Apache-2.0 and what comes from PostgreSQL under its license. We sell no
-edition with more in it. What others keep for paying customers is [on our roadmap](ROADMAP.md#one-edition).
+Everything we have built so far is in this repository under the LGPL, free for every business.
+[What the license means for you](LICENSING.md). We plan a paid edition with more features, and none of it exists yet. What
+others keep for paying customers is [on our roadmap](ROADMAP.md#what-others-keep-for-paying-customers).
 
 ## What is missing
 
@@ -239,4 +240,5 @@ We want to beat PostgreSQL, CockroachDB, YugabyteDB, TiDB, Vitess, ClickHouse an
 
 ## License
 
-[LICENSE](LICENSE) and [patches/COPYRIGHT](patches/COPYRIGHT). IngotSQL is not affiliated with the PostgreSQL project.
+[LGPLv3](COPYING.LESSER) for our own code and [the PostgreSQL License](patches/COPYRIGHT) for what comes from PostgreSQL.
+IngotSQL is not affiliated with the PostgreSQL project.

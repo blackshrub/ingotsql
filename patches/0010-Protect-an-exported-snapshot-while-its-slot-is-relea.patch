@@ -121,7 +121,7 @@ index 0000000..3e9afee
 --- /dev/null
 +++ b/src/test/recovery/t/063_export_snapshot_gap.pl
 @@ -0,0 +1,91 @@
-+# Copyright (c) 2026, PostgreSQL Global Development Group
++# SPDX-License-Identifier: LGPL-3.0-only
 +
 +# The rows visible to a snapshot exported by CREATE_REPLICATION_SLOT must stay
 +# protected while the slot is released.  The slot gives up its xmin there, and

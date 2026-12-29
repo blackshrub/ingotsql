@@ -127,10 +127,10 @@ lost.
 
 Security (S1 to S4) and compatibility (P1 to P3) are part of every step.
 
-## One edition
+## What others keep for paying customers
 
-Everything is in this repository. Our own code is under Apache-2.0, and what comes from PostgreSQL stays under its license.
-We sell no edition with more in it. Features that other databases keep for paying customers go on the list of this one:
+Everything we have built so far is in this repository, open source [under the LGPL](LICENSING.md). Features that other
+databases keep for paying customers are on our list too. We plan a paid edition, and have not decided which of them go into it:
 
 1. Encryption on disk. Not built yet. S1 measures it.
 2. An audit log. Not built yet. S2 measures it.

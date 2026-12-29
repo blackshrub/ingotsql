@@ -11,6 +11,8 @@
  * FORMAT.md describes the form for people who want to compute the number
  * without this code. Changing anything in it changes every sum. Then a new
  * version is needed that can still compute the old ones.
+ *
+ * SPDX-License-Identifier: LGPL-3.0-only
  */
 #include "postgres.h"
 

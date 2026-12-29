@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-only
 """Makes a second server out of a running one, on the same machine, with the content of this moment.
 
   ingotsql-clone SOURCE NEW --port 5433

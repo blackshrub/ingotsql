@@ -1403,7 +1403,7 @@ index 0000000..dd46f42
 +++ b/src/bin/pg_checksums/t/003_map.pl
 @@ -0,0 +1,274 @@
 +
-+# Copyright (c) 2026, PostgreSQL Global Development Group
++# SPDX-License-Identifier: LGPL-3.0-only
 +
 +# Test pg_checksums --map, which fills the integrity map from the pages on disk.
 +
@@ -1759,7 +1759,7 @@ index 0000000..a0f75cc
 + * both use this.  How the map works is described in integrity.c.  Whoever
 + * changes the layout has to change CONTROL_EXTRA_MAGIC too.
 + *
-+ * SPDX-License-Identifier: Apache-2.0
++ * SPDX-License-Identifier: LGPL-3.0-only
 + *
 + * src/include/storage/integrity_layout.h
 + *

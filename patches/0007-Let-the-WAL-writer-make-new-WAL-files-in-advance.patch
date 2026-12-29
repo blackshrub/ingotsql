@@ -429,7 +429,7 @@ index 0000000..b9a41c0
 --- /dev/null
 +++ b/src/test/recovery/t/061_new_wal_file_name.pl
 @@ -0,0 +1,145 @@
-+# Copyright (c) 2026, PostgreSQL Global Development Group
++# SPDX-License-Identifier: LGPL-3.0-only
 +
 +# Other processes can see and open a new WAL file a moment before its name is
 +# safe on disk.  A power cut in that moment can take the name back, and

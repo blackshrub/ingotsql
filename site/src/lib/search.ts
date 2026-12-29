@@ -8,7 +8,7 @@ export const home = (description: string) => ({ '@context': 'https://schema.org'
   project,
   { '@type': 'WebSite', '@id': `${HOME}#site`, name: 'IngotSQL', url: HOME, inLanguage: 'en', publisher: { '@id': project['@id'] } },
   { '@type': 'SoftwareApplication', '@id': `${HOME}#software`, name: 'IngotSQL', url: HOME, description, applicationCategory: 'DeveloperApplication', applicationSubCategory: 'Relational database',
-    operatingSystem: 'Linux', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, license: file('LICENSE'), sameAs: [REPO], publisher: { '@id': project['@id'] } },
+    operatingSystem: 'Linux', isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' }, license: file('LICENSING.md'), sameAs: [REPO], publisher: { '@id': project['@id'] } },
 ] });
 
 export const article = (a: { heading: string; description: string; published: string; updated: string; address: string }) => ({ '@context': 'https://schema.org', '@type': 'TechArticle',

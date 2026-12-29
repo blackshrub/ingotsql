@@ -123,7 +123,7 @@ index 0000000..11a9e83
 + *
 + * When no standby can help, the read fails with the original error.
 + *
-+ * SPDX-License-Identifier: Apache-2.0
++ * SPDX-License-Identifier: LGPL-3.0-only
 + *
 + * IDENTIFICATION
 + *	  contrib/pg_selfheal/pg_selfheal.c
@@ -799,7 +799,7 @@ index 0000000..a7acdc8
 + * Free space maps are not covered, they are hints.  Reads of unlogged and
 + * temporary relations do not consult the map, a crash resets them anyway.
 + *
-+ * SPDX-License-Identifier: Apache-2.0
++ * SPDX-License-Identifier: LGPL-3.0-only
 + *
 + * IDENTIFICATION
 + *	  src/backend/storage/smgr/integrity.c
@@ -1661,7 +1661,7 @@ index 0000000..a7b2211
 + * integrity.h
 + *	  Integrity map: remembers which version of every page was last written.
 + *
-+ * SPDX-License-Identifier: Apache-2.0
++ * SPDX-License-Identifier: LGPL-3.0-only
 + *
 + * src/include/storage/integrity.h
 + *
